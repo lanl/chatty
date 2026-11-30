@@ -26,6 +26,15 @@ class RAGSource:
     snippet: str = ""
     full_text: str = ""
     score: float | None = None
+    source_path: str | None = None
+    page: int | None = None
+
+
+def source_location(path: str | None, page: int | None) -> str:
+    """Format a corpus-relative filename and optional physical PDF page."""
+    if not path:
+        return ""
+    return f"{path}, p. {page}" if page is not None else path
 
 
 @dataclass

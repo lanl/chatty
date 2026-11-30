@@ -31,10 +31,10 @@ Open a fresh terminal (on Windows, close all Windows Terminal windows first).
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
 The 2026.11.3 installer above supplies Chatty 0.4.7, text-fetch 0.3.3 and LitKit 0.3.35.
 
-Your first paper search needs no API key. Download the two public embedding models
-once, then use LitKit to index the bundled sample article on your laptop.
-`chatty retrieve` searches that index locally and prints matching passages from
-the article. To generate an answer with `chatty chat`, configure an LLM endpoint
+Your first corpus search needs no API key. Download the two public embedding models
+once, import a folder of Markdown, TXT or searchable PDF files with text-fetch,
+and index it with LitKit. The suite includes a small sample folder.
+`chatty retrieve` prints matching passages with their filenames and physical PDF pages. To generate an answer with `chatty chat`, configure an LLM endpoint
 and API key. Follow the [laptop quickstart](docs/laptop-quickstart.md) for the commands.
 
 **Reinstall or upgrade.** Rerun the same command to check the installed suite. To

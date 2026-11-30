@@ -459,6 +459,18 @@ class TestLitkitProviderFormatting:
         assert metadata.retrieval_time_s == 1.2
         assert metadata.chunk_count == 5
 
+    def test_pdf_source_location(self, provider: Any) -> None:
+        from chatty.rag.litkit_provider import RetrievedChunk
+
+        chunk = RetrievedChunk(
+            2, "Level the base.", "Gauge setup", source_path="north/gauge.pdf", page=2
+        )
+        assert "[3.1] Gauge setup · north/gauge.pdf, p. 2" in provider._format_context(
+            [chunk], turn=3
+        )
+        (source,) = provider._build_metadata([chunk], total_chunks=1, retrieval_time_s=0.1).sources
+        assert (source.source_path, source.page) == ("north/gauge.pdf", 2)
+
     def test_build_metadata_truncates_long_snippets(self, provider: Any) -> None:
         """_build_metadata truncates long snippets in metadata."""
         from chatty.rag.litkit_provider import RetrievedChunk

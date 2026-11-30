@@ -10,6 +10,7 @@ from chatty.config import format_config_with_sources, load_config
 from chatty.diagnostics import check_models, format_doctor_result, run_doctor
 from chatty.rag.litkit_provider import LitkitError, LitkitProvider
 from chatty.rag.models import MODELS, model_cache
+from chatty.rag.provider import source_location
 
 
 def version_callback(value: bool) -> None:
@@ -128,21 +129,34 @@ def chat(
 @app.command()
 def workspace(
     example: Annotated[
-        bool, typer.Option("--example", help="Copy the bundled JATS article into example/articles.")
+        bool,
+        typer.Option(
+            "--example",
+            help="Copy the sample corpus into example/documents and the JATS article into example/articles.",
+        ),
     ] = False,
 ) -> None:
     """Print the absolute workspace path shared with LitKit."""
     path = load_config().config.get_rag_workspace().resolve()
     if example:
-        target = path / "example" / "articles" / "rain-gauge.xml"
-        article = (Path(__file__).parent / "examples" / target.name).read_bytes()
+        examples = Path(__file__).parent / "examples"
+        documents = examples / "documents"
+        # Keep the original XML example available to existing workspace scripts.
+        files = [(examples / "rain-gauge.xml", Path("articles/rain-gauge.xml"))]
+        files.extend(
+            (file, file.relative_to(examples)) for file in documents.rglob("*") if file.is_file()
+        )
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.exists():
-                with target.open("xb") as output:
-                    output.write(article)
-            elif target.read_bytes() != article:
-                raise OSError(f"Existing example has different content: {target}")
+            for file, relative in files:
+                target = path / "example" / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                content = file.read_bytes()
+                try:
+                    with target.open("xb") as output:
+                        output.write(content)
+                except FileExistsError:
+                    if target.read_bytes() != content:
+                        raise OSError(f"Existing example has different content: {target}") from None
         except OSError as exc:
             typer.echo(f"Could not prepare the example: {exc}", err=True)
             raise typer.Exit(1) from exc
@@ -190,7 +204,17 @@ def retrieve(
         typer.echo("No passages found.", err=True)
         raise typer.Exit(1)
     for chunk in chunks:
-        source = " · ".join(filter(None, [chunk.paper_title, chunk.pmcid, chunk.pmid]))
+        source = " · ".join(
+            filter(
+                None,
+                [
+                    chunk.paper_title,
+                    chunk.pmcid,
+                    chunk.pmid,
+                    source_location(chunk.source_path, chunk.page),
+                ],
+            )
+        )
         typer.echo(f"{source or 'Untitled source'} [chunk {chunk.chunk_id}]\n{chunk.text}\n")
 
 

@@ -431,7 +431,7 @@ def verify(target: str, evidence: Path) -> None:
             "reinstall": "reused runtime",
             "repair": "replaced runtime with missing FAISS extensions",
             "invalid_manifest": "rejected, prior runtime still active",
-            "quickstart": "published install, cold model cache, native JATS, CPU retrieval",
+            "quickstart": "published install, cold model cache, Markdown/TXT/PDF import, CPU retrieval, physical PDF page citation",
             "upgrade": upgrade,
             "pip": report["pip_version"],
             "runtime": runtime,
