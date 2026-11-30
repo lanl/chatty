@@ -8,6 +8,6 @@
   "projects": {
     "chatty": {"version": "0.4.8", "revision": "6604b84cc846ae4ad99f89bb823c1b22801029ee"},
     "text-fetch": {"version": "0.3.4", "revision": "2e72bd3a9b1b7f3fa6659b1210644892eec0f1fb"},
-    "litkit": {"version": "0.3.45", "revision": "62d01833bf8c65e239da1da38344547121ac86bc"}
+    "litkit": {"version": "0.3.36", "revision": "62d01833bf8c65e239da1da38344547121ac86bc"}
   }
 }
