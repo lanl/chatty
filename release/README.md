@@ -75,7 +75,7 @@ today's package index is only part of cutting a **new** set.
    PATH. The verifier checks the published installer bytes, all reported wheels,
    fresh-shell command discovery, the managed Python and Chatty's LitKit imports.
    On a fresh install it runs the guide with an empty model cache, builds the
-   bundled JATS article and retrieves the expected passage. It then installs
+   index from the bundled Markdown, TXT and PDF folder and retrieves a short passage with its PDF filename and physical page. It then installs
    the previous published suite, creates a separate index, user settings and a
    session, and retrieves the same passage before and after upgrade. It checks
    the file hashes, reopens the session, exercises retrieval with an IVF-PQ

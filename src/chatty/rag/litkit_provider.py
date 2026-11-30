@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from chatty.client.openai_client import Message
 from chatty.core.citations import cited_turns
 from chatty.core.conversation import Conversation
-from chatty.rag.provider import RAGMetadata, RAGSource
+from chatty.rag.provider import RAGMetadata, RAGSource, source_location
 from chatty.rag.rewriter import MODE_NEW_TOPIC, MODE_REFERENCE, QueryRewriter
 
 if TYPE_CHECKING:
@@ -71,12 +71,16 @@ def read_chunks(conn, chunk_ids):
             paper_title = chunk_data.get("paper_title", chunk_data.get("title", ""))
             pmid = chunk_data.get("pmid")
             pmcid = chunk_data.get("pmcid")
+            source_path = chunk_data.get("source_path")
+            page = chunk_data.get("page")
         else:
             chunk_id = getattr(chunk_data, "id", chunk_ids[i] if i < len(chunk_ids) else 0)
             text = getattr(chunk_data, "text", "")
             paper_title = getattr(chunk_data, "paper_title", getattr(chunk_data, "title", ""))
             pmid = getattr(chunk_data, "pmid", None)
             pmcid = getattr(chunk_data, "pmcid", None)
+            source_path = getattr(chunk_data, "source_path", None)
+            page = getattr(chunk_data, "page", None)
 
         chunks.append({
             "chunk_id": int(chunk_id) if chunk_id else 0,
@@ -84,6 +88,8 @@ def read_chunks(conn, chunk_ids):
             "paper_title": str(paper_title),
             "pmid": str(pmid) if pmid else None,
             "pmcid": str(pmcid) if pmcid else None,
+            "source_path": source_path,
+            "page": page,
         })
 
     return chunks
@@ -207,6 +213,8 @@ class RetrievedChunk:
     paper_title: str
     pmid: str | None = None
     pmcid: str | None = None
+    source_path: str | None = None
+    page: int | None = None
 
 
 class LitkitProvider:
@@ -409,6 +417,8 @@ class LitkitProvider:
                     paper_title=d["paper_title"],
                     pmid=d["pmid"],
                     pmcid=d["pmcid"],
+                    source_path=d.get("source_path"),
+                    page=d.get("page"),
                 )
                 for d in chunk_dicts
             ]
@@ -594,7 +604,7 @@ class LitkitProvider:
         if not chunks:
             return ""
 
-        context_parts = ["The following excerpts from scientific papers may be relevant:\n"]
+        context_parts = ["The following excerpts from the corpus may be relevant:\n"]
 
         for i, chunk in enumerate(chunks, 1):
             # Use [T.N] format for turn-disambiguated citations
@@ -603,6 +613,9 @@ class LitkitProvider:
                 source_info += f" (PMID: {chunk.pmid})"
             elif chunk.pmcid:
                 source_info += f" (PMCID: {chunk.pmcid})"
+
+            if location := source_location(chunk.source_path, chunk.page):
+                source_info += f" · {location}"
 
             context_parts.append(f"{source_info}\n{chunk.text}\n")
 
@@ -806,6 +819,8 @@ class LitkitProvider:
                 title=chunk.paper_title,
                 pmid=chunk.pmid,
                 pmcid=chunk.pmcid,
+                source_path=chunk.source_path,
+                page=chunk.page,
                 snippet=snippet,
                 full_text=chunk.text,  # Store complete chunk text
             )

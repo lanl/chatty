@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -26,7 +27,9 @@ def check(workspace: Path) -> None:
     # Exercise an explicit config and a non-ASCII name in an ordinary Windows pipe.
     config = cwd / "profile.toml"
     config.write_text(
-        f"rag_workspace = {json.dumps(str(workspace), ensure_ascii=False)}\n", encoding="utf-8"
+        f"rag_workspace = {json.dumps(str(workspace), ensure_ascii=False)}\n"
+        "rag_top_papers = 2\nrag_top_chunks = 1\n",
+        encoding="utf-8",
     )
     env["CHATTY_CONFIG"] = str(config)
     if windows:
@@ -54,14 +57,22 @@ def check(workspace: Path) -> None:
     sys.stdout.buffer.write(result.stdout)
     sys.stdout.flush()
     result.check_returncode()
-    assert (workspace / "example/tars/sample.tar.gz").is_file(), workspace
+    with tarfile.open(workspace / "example/tars/sample.tar.gz") as archive:
+        assert set(archive.getnames()) == {
+            "cedar.md.xml",
+            "logbook.txt.xml",
+            "manuals/gauge.pdf.xml",
+        }
     assert (workspace / "indices/papers.faiss").is_file(), workspace
     assert (workspace / "indices/chunks.faiss").is_file(), workspace
     assert "allenai/specter2_base: missing or incomplete" in output
     assert "sentence-transformers/all-mpnet-base-v2: missing or incomplete" in output
     assert "All checks passed." in output
-    assert "Rainfall at the cedar grove [chunk" in output
-    assert "The copper rain gauge collected seventeen millimeters of rain" in output
+    assert re.search(
+        r"^Rain gauge setup · manuals/gauge\.pdf, p\. 2 \[chunk \d+\]\r?\nLevel the base\.\r?$",
+        output,
+        re.MULTILINE,
+    ), output
 
 
 if __name__ == "__main__":

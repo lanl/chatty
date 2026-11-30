@@ -19,6 +19,8 @@ from textual.containers import VerticalScroll
 from textual.content import Content
 from textual.widgets import Collapsible, Static, TextArea
 
+from chatty.rag.provider import source_location
+
 if TYPE_CHECKING:
     from textual.app import ComposeResult
 
@@ -695,6 +697,9 @@ class CitationsWidget(Static):
         # Add full title (no truncation - user can widen terminal)
         if source.title:
             title_parts.append(f" | {source.title}")
+
+        if location := source_location(source.source_path, source.page):
+            title_parts.append(f" | {location}")
 
         # Collapsible takes a markup string. Quote every opening bracket, including
         # partial tags and the bracketed titles used for translated articles.

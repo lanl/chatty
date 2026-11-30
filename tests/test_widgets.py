@@ -623,6 +623,11 @@ class TestCitationsWidget:
         # PMID should be in the title
         assert "PMID:12345678" in citation.title
 
+    def test_local_pdf_citation(self) -> None:
+        source = RAGSource(title="Gauge setup", source_path="manuals/gauge.pdf", page=2)
+        widget = CitationsWidget(sources=[source])
+        assert "manuals/gauge.pdf, p. 2" in widget._build_citation(1, source).title
+
     def test_build_citation_with_pmcid(self) -> None:
         """_build_citation() includes PMCID in title."""
         source = RAGSource(title="Paper", pmcid="PMC9876543")

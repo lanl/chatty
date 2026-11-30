@@ -17,24 +17,24 @@ user account and internet access are sufficient.
 
 <!-- install-macos-arm64 -->
 ```bash
-(installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/76ede2768754afce4f81d59a2b1e23ec09fdddf5/release/install.sh) && /bin/sh -c "$installer")
+(installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/1d8c3f6045b91e648fd57760cb6085a2b8e3428a/release/install.sh) && /bin/sh -c "$installer")
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/76ede2768754afce4f81d59a2b1e23ec09fdddf5/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/1d8c3f6045b91e648fd57760cb6085a2b8e3428a/release/install.ps1)))
 ```
 
 Open a fresh terminal (on Windows, close all Windows Terminal windows first).
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
-The 2026.11.3 installer above supplies Chatty 0.4.7, text-fetch 0.3.3 and LitKit 0.3.35.
+The 2026.11.4 installer above supplies Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36.
 
-Your first paper search needs no API key. Download the two public embedding models
-once, then use LitKit to index the bundled sample article on your laptop.
-`chatty retrieve` searches that index locally and prints matching passages from
-the article. To generate an answer with `chatty chat`, configure an LLM endpoint
+Your first corpus search needs no API key. Download the two public embedding models
+once, import a folder of Markdown, TXT or searchable PDF files with text-fetch,
+and index it with LitKit. The suite includes a small sample folder.
+`chatty retrieve` prints matching passages with their filenames and physical PDF pages. To generate an answer with `chatty chat`, configure an LLM endpoint
 and API key. Follow the [laptop quickstart](docs/laptop-quickstart.md) for the commands.
 
 **Reinstall or upgrade.** Rerun the same command to check the installed suite. To
@@ -51,7 +51,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.11.3 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.11.3/manifest.json)
+The [laptop-2026.11.4 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.11.4/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 
