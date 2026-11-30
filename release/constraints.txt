@@ -10,6 +10,8 @@ typer==0.21.1
 certifi==2026.10.23
 charset-normalizer==3.5.2
 filelock==4.2.12
+httpx==0.28.1
+narwhals==2.29.0
 packaging==26.3
 platformdirs==4.14.7
 pyyaml==6.0.3
