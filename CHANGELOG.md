@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.8] - 2026-11-30
+
+- The laptop quickstart imports a folder of Markdown, TXT and searchable PDFs before building the two-stage index. It includes a mixed-format example and retrieves a short instruction from the second page of a manual.
+- Local passage citations in `chatty retrieve`, chat context and the citation panel include the corpus-relative filename and physical PDF page when available. Rebuild older indexes from their source archives to populate these fields.
+
 ## [0.4.7] - 2026-11-25
 
 ### Changed
