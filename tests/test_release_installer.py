@@ -155,6 +155,7 @@ print(f"Created virtual environment at {{candidate}}")
             "readlink",
             "cat",
             "tar",
+            "gzip",
             "ln",
             "grep",
             "awk",

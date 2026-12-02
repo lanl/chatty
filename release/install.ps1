@@ -14,7 +14,7 @@ param(
     $ProgressPreference = 'SilentlyContinue'
 
     $tag = 'laptop-2026.12.1'
-    $manifestSha = '196420ea5612ff1121fdd51683c55d435ce160aa694e660c00d090c9c36d12a9'
+    $manifestSha = '110a06dfde7d98828826ee915e105a527a7df21f2553adbefd832e88bac6bd5c'
     $uvSha = 'edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb'
     $suiteCommands = @('chatty', 'text-fetch', 'litkit')
 

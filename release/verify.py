@@ -199,9 +199,9 @@ def check_mac_shells(
         result = subprocess.check_output([shell, mode, command], cwd=work, env=env, text=True)
         path, *commands = result.strip().splitlines()
         assert path.split(os.pathsep).count(str(bin_dir)) == 1, (shell, mode, path)
-        assert commands == [str(bin_dir / name) for name in ("chatty", "text-fetch", "litkit")], (
-            result
-        )
+        assert commands == [
+            str(bin_dir / name) for name in ("chatty", "text-fetch", "litkit")
+        ], result
 
 
 def check_mac_uninstall(
