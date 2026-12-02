@@ -33,6 +33,7 @@ Separate user-invoked commands from private runtime internals, matching `~/.conf
 - **Migration from `Application Support`:** On macOS upgrade, detect existing `~/Library/Application Support/ChattySuite`, replace the legacy `# Chatty laptop suite commands` profile block with `~/.local/bin` (if needed), and remove or offer to clean up the legacy directory after the new runtime passes health checks.
 
 ### 2. Extend the suite installer to Linux (`linux-x86_64` and `linux-arm64`)
+Linux release and verification work is tracked in [#61](https://github.com/lanl/chatty/issues/61). The macOS and Windows lifecycle changes are tracked in [#60](https://github.com/lanl/chatty/issues/60).
 - Generalize `release/install.sh` to support:
   - `Darwin arm64` (macOS 14+)
   - `Linux x86_64` and `Linux aarch64` (glibc-based standard desktop distributions)
@@ -40,11 +41,12 @@ Separate user-invoked commands from private runtime internals, matching `~/.conf
 - Replace macOS-only `plutil` JSON extraction in `install.sh` with a minimal portable fallback (or bootstrap via the verified `uv` + managed Python once fetched, using `plutil`/`python3`/`awk` only for the pre-`uv` manifest tag check).
 
 ### 3. Add lifecycle management: pruning, status, cleanup, and uninstall
+- Install, clean, and uninstall take an exclusive lock for the suite home. Windows records the selected runtime independently of the user PATH, including installations made with `-NoModifyPath`.
 - **Automatic runtime pruning:** After an atomic switch succeeds, retain the newly active runtime plus at most 1 previous runtime (for rollback / in-flight sessions) and delete older `runtimes/suite.*` directories automatically.
 - **Lifecycle subcommands / flags:** Provide `install.sh --uninstall` (and expose `chatty-suite status | clean | uninstall` or `chatty doctor --install`):
   - `status`: reports suite tag, tool versions, install paths, and disk footprint.
   - `clean`: removes inactive older runtimes and reports reclaimed space.
-  - `uninstall`: deletes `$CHATTY_SUITE_HOME`, removes only `~/.local/bin` symlinks owned by Chatty Suite, strips the `# Chatty laptop suite commands` block from shell rc files, and explicitly confirms user config (`~/.config/chatty`) and data (`~/Chatty/workspace`) were preserved.
+  - `uninstall`: removes verified suite-owned entries and deletes the suite home if empty, removes only `~/.local/bin` symlinks owned by Chatty Suite, strips the `# Chatty laptop suite commands` block from shell rc files, and explicitly confirms user config (`~/.config/chatty`) and data (`~/Chatty/workspace`) were preserved.
 
 ### 4. Improve installer output, diagnostics, and shell hygiene
 - **Structured progress:** Display 5 concise progress steps on stdout; write verbose `shasum`/`ensurepip`/`pip` logs to `install.log` and print the tail automatically on failure (or stream live with `--verbose`).
@@ -60,7 +62,8 @@ Separate user-invoked commands from private runtime internals, matching `~/.conf
   - Hint at `HTTPS_PROXY` / `CURL_CA_BUNDLE` if initial `curl` fetches fail.
 
 ### 5. Simplify installer distribution URLs
-- Publish `install.sh` and `install.ps1` as immutable release assets on each GitHub Release tag (verified by `release/promote.py` alongside `manifest.json`) so users run a readable tag URL (`.../releases/download/laptop-YYYY.MM.N/install.sh`) instead of a 40-character raw Git commit SHA.
+- Pin bootstrap commands to the full installer commit while release assets are mutable. The native release jobs compare the pinned bytes with the reviewed installers and run the published commands.
+- When immutable release publication is enabled and verified for the target release, publish `install.sh` and `install.ps1` as immutable release assets on each GitHub Release tag (verified by `release/promote.py` alongside `manifest.json`) so users run a readable tag URL (`.../releases/download/laptop-YYYY.MM.N/install.sh`) instead of a 40-character raw Git commit SHA.
 - *(Follow-up option)* Maintain a Homebrew tap (`brew install lanl/tap/chatty-suite`) for macOS/Linux users who already use Homebrew, while keeping `install.sh` as the zero-prerequisite universal path.
 
 ## Consequences

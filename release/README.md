@@ -1,7 +1,8 @@
 # Laptop suite releases
 
 Chatty hosts the three application wheels, two pip requirements files, the JSON
-manifest and runner evidence together. A suite tag such as `laptop-2026.11.1`
+manifest, the self-contained installers (`install.sh`, `install.ps1`) and runner
+evidence together. A suite tag such as `laptop-2026.11.1`
 identifies one set of bytes independently of the three Python package versions.
 The tag points at the Chatty application revision in the manifest. Each release's
 notes link the revision of the release tooling and the build and verification runs.
@@ -11,8 +12,7 @@ notes link the revision of the release tooling and the build and verification ru
 Use the copy of this directory linked in the release notes. The SHA-256 in
 `manifest.sha256` anchors the manifest, which in turn identifies the source commit,
 wheel URL and digest of every application, and the exact wheel of every runtime
-dependency on each platform. The README links to self-contained installers at a
-specific Git commit. Each installer verifies its uv archive, the suite manifest
+dependency on each platform. The README pins both self-contained installers to a full Git commit. The release also carries copies whose digests are checked before promotion. Each installer verifies its uv archive, the suite manifest
 and its platform requirements file before invoking pip. `--no-index` and explicit
 wheel URLs select the intended projects even when the same names exist on PyPI. The suite requests
 `chatty[rag]` and supplies the LANL LitKit wheel explicitly. The source-development
@@ -50,10 +50,13 @@ today's package index is only part of cutting a **new** set.
    on main. Linux builds the wheels once. The two native runners resolve from
    those wheels with binary-only pip. The assemble job checks both reports
    against the built wheels and emits `laptop-release`.
-3. Download that artifact to a new directory. Record the manifest digest in
-   the release PR. Stage the six files together as a public GitHub prerelease
-   so the native verification jobs can use the advertised URLs. The following
-   commands use Bash with `prepare_run` set to the successful Actions run ID:
+3. Download that artifact to a new directory. Set the suite tag and manifest
+   SHA-256 in `release/install.sh` and `release/install.ps1` (and update uv's
+   version and archive SHA-256 if changing uv). Record the manifest digest in
+   `release/manifest.sha256` and stage the eight files (wheels, locks, manifest,
+   and both installers) together as a public GitHub prerelease so the native
+   verification jobs can use the advertised tag URLs. The following commands
+   use Bash with `prepare_run` set to the successful Actions run ID:
 
    ```bash
    gh run download "$prepare_run" -R lanl/chatty -n laptop-release -D candidate
@@ -61,25 +64,30 @@ today's package index is only part of cutting a **new** set.
    tag=$(jq -r .tag candidate/manifest.json)
    revision=$(jq -r '.projects.chatty.revision' candidate/manifest.json)
    gh release create "$tag" candidate/*.whl candidate/*.txt candidate/manifest.json \
+     release/install.sh release/install.ps1 \
      -R lanl/chatty --target "$revision" --prerelease --title "Laptop suite $tag" \
      --notes "Candidate for the Python 3.12 laptop suite. Build run $prepare_run."
    ```
 
-4. Set the suite tag and manifest SHA-256 in `install.sh` and `install.ps1`.
-   If changing uv, update its version and archive SHA-256 for each platform.
-   Commit the installers and `manifest.sha256` with `git commit -s` and push.
-   In a second commit, pin both marked README commands to that installer commit's
-   full SHA. This keeps each release installable after the next upgrade.
+4. Commit the updated installers and manifest digest with `git commit -s`.
+   In the next commit, point every README install and lifecycle command to
+   `https://raw.githubusercontent.com/lanl/chatty/<full-installer-commit>/release/<installer>`.
+   Keep the manifest URL on the suite tag. If the installers change during
+   review, repeat the pin update and refresh both copies on the candidate
+   prerelease before promotion.
    **Verify published laptop wheels** runs the literal commands from outside a
    checkout as standard users on both targets. Only OS tools are on the install
    PATH. The verifier checks the published installer bytes, all reported wheels,
+   symlink collision guards in `~/.local/bin`, shell hygiene (no unsolicited
+   Bash dotfiles on zsh-only Macs, fish support, normal dotfile umask),
    fresh-shell command discovery, the managed Python and Chatty's LitKit imports.
    On a fresh install it runs the guide with an empty model cache, builds the
-   index from the bundled Markdown, TXT and PDF folder and retrieves a short passage with its PDF filename and physical page. It then installs
+   index from the bundled Markdown, TXT and PDF folder and retrieves a short passage with its PDF filename and physical page, verifies `--status` and `--uninstall`, then installs
    the previous published suite, creates a separate index, user settings and a
-   session, and retrieves the same passage before and after upgrade. It checks
+   session, and retrieves the same passage before and after upgrade (including
+   macOS migration from `~/Library/Application Support/ChattySuite`). It checks
    the file hashes, reopens the session, exercises retrieval with an IVF-PQ
-   index, and checks reinstall and repair. Both platforms retain their logs
+   index, and checks reinstall, repair, automatic runtime pruning, and `--clean`. Both platforms retain their logs
    as Actions artifacts on failure.
 
 5. Add release notes to the prerelease with the installer instructions, quickstart,
@@ -92,8 +100,10 @@ today's package index is only part of cutting a **new** set.
    ```
 
    The promotion job runs after the Linux rebuild and both native verifiers pass.
-   It checks the public asset digests against the manifest and the two evidence
-   files against this run before attaching them and marking the suite as latest.
+   It checks the public asset digests (wheels, locks, manifest, and both
+   `install.sh` and `install.ps1`) against the manifest and repository files,
+   and checks the two evidence files against this run before attaching them and
+   marking the suite as latest.
    Monitor the workflow through promotion and confirm the resulting release.
 
 The evidence JSON files remain available as release assets after Actions
