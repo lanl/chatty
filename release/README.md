@@ -12,8 +12,7 @@ notes link the revision of the release tooling and the build and verification ru
 Use the copy of this directory linked in the release notes. The SHA-256 in
 `manifest.sha256` anchors the manifest, which in turn identifies the source commit,
 wheel URL and digest of every application, and the exact wheel of every runtime
-dependency on each platform. The README links to the immutable `install.sh` and
-`install.ps1` release assets published on each tag. Each installer verifies its uv archive, the suite manifest
+dependency on each platform. The README pins both self-contained installers to a full Git commit. The release also carries copies whose digests are checked before promotion. Each installer verifies its uv archive, the suite manifest
 and its platform requirements file before invoking pip. `--no-index` and explicit
 wheel URLs select the intended projects even when the same names exist on PyPI. The suite requests
 `chatty[rag]` and supplies the LANL LitKit wheel explicitly. The source-development
@@ -70,9 +69,12 @@ today's package index is only part of cutting a **new** set.
      --notes "Candidate for the Python 3.12 laptop suite. Build run $prepare_run."
    ```
 
-4. Point both marked README commands and the manifest link to the new release
-   tag, commit the updated installers, `manifest.sha256`, and `README.md` with
-   `git commit -s`, and push.
+4. Commit the updated installers and manifest digest with `git commit -s`.
+   In the next commit, point every README install and lifecycle command to
+   `https://raw.githubusercontent.com/lanl/chatty/<full-installer-commit>/release/<installer>`.
+   Keep the manifest URL on the suite tag. If the installers change during
+   review, repeat the pin update and refresh both copies on the candidate
+   prerelease before promotion.
    **Verify published laptop wheels** runs the literal commands from outside a
    checkout as standard users on both targets. Only OS tools are on the install
    PATH. The verifier checks the published installer bytes, all reported wheels,

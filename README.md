@@ -17,14 +17,14 @@ user account and internet access are sufficient.
 
 <!-- install-macos-arm64 -->
 ```bash
-(installer=$(curl -fsSL https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.sh) && /bin/sh -c "$installer")
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.ps1)))
 ```
 
 Open a fresh terminal (or run the `export PATH` command printed at the end of the macOS install; on Windows, close all Windows Terminal windows first).
@@ -41,23 +41,23 @@ and API key. Follow the [laptop quickstart](docs/laptop-quickstart.md) for the c
 (`chatty`, `text-fetch`, `litkit`, refusing to overwrite unrelated files), and the private Python
 and versioned runtimes live under `${XDG_DATA_HOME:-~/.local/share}/chatty-suite` (override with
 `CHATTY_SUITE_HOME` / `--prefix`, `--bin-dir`, `--no-modify-path`, or `--verbose`; full install logs
-are written to `install.log`). On Windows, runtimes live under `%LOCALAPPDATA%\ChattySuite`.
+are written to `install.log`). On Windows, runtimes live under `%LOCALAPPDATA%\ChattySuite`. Use `-NoModifyPath` to run them by their printed paths.
 Rerun the command to check or repair the installed suite, or run the command for a newer release to
 upgrade. Existing macOS installs under `~/Library/Application Support/ChattySuite` migrate
 automatically on upgrade after the new runtime passes health checks. After activation, the installer
 automatically prunes older runtimes (keeping the active runtime and at most one previous runtime).
 
 Pass `--status`, `--clean`, or `--uninstall` to inspect the installation, remove inactive runtimes,
-or uninstall the suite while preserving `~/.config/chatty` and user workspaces:
+or uninstall suite-owned files while preserving other files in the installation prefix, `~/.config/chatty` and user workspaces:
 
 ```bash
 # macOS (replace --status with --clean or --uninstall)
-(installer=$(curl -fsSL https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.sh) && /bin/sh -c "$installer" sh --status)
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working

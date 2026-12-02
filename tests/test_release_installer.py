@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -658,7 +659,7 @@ def test_preflight_rosetta_disk_space_and_download_hint(harness: FakeInstallerHa
     assert "CURL_CA_BUNDLE" in net_fail.stderr
 
 
-def test_promote_verifies_immutable_installer_assets(
+def test_promote_checks_published_installer_digests(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = importlib.util.spec_from_file_location("release_promote", RELEASE_DIR / "promote.py")
@@ -818,13 +819,28 @@ def test_promote_verifies_immutable_installer_assets(
 
 def test_readme_and_installers_release_contract() -> None:
     sources = json.loads((RELEASE_DIR / "sources.json").read_text(encoding="utf-8"))
-    tag = sources["tag"]
     manifest_sha = (RELEASE_DIR / "manifest.sha256").read_text().split()[0]
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
-    base = f"https://github.com/lanl/chatty/releases/download/{tag}"
-    assert f"{base}/install.sh" in readme
-    assert f"{base}/install.ps1" in readme
+    links = re.findall(r"https?://[^\s)'\x22]+/install\.(?:sh|ps1)\b", readme)
+    pins = [
+        re.fullmatch(
+            r"https://raw\.githubusercontent\.com/lanl/chatty/([0-9a-f]{40})/release/(install\.(?:ps1|sh))",
+            link,
+        )
+        for link in links
+    ]
+    assert len(pins) == 4 and all(pins), links
+    assert len({pin[1] for pin in pins if pin}) == 1
+    assert sorted(pin[2] for pin in pins if pin) == [
+        "install.ps1",
+        "install.ps1",
+        "install.sh",
+        "install.sh",
+    ]
+    assert (
+        f"https://github.com/lanl/chatty/releases/download/{sources['tag']}/manifest.json" in readme
+    )
     assert INSTALL_SH.read_text(encoding="utf-8").count(manifest_sha) == 1
     assert INSTALL_PS1.read_text(encoding="utf-8").count(manifest_sha) == 1
 

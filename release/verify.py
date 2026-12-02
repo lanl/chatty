@@ -558,9 +558,13 @@ def verify(target: str, evidence: Path) -> None:
     installer = "install.ps1" if WINDOWS else "install.sh"
     sources = json.loads((HERE / "sources.json").read_text())
     base = f"https://github.com/lanl/chatty/releases/download/{sources['tag']}"
-    expected_url = f"{base}/{installer}"
-    assert expected_url in command, f"README must reference release asset {expected_url}"
-    checked_download(expected_url, hashlib.sha256((HERE / installer).read_bytes()).hexdigest())
+    urls = re.findall(r"https?://[^\s'\x22)]+", command)
+    assert len(urls) == 1 and re.fullmatch(
+        r"https://raw\.githubusercontent\.com/lanl/chatty/[0-9a-f]{40}/release/"
+        + re.escape(installer),
+        urls[0],
+    ), f"README must pin {installer} to a full Git commit"
+    checked_download(urls[0], hashlib.sha256((HERE / installer).read_bytes()).hexdigest())
     manifest_sha = (HERE / "manifest.sha256").read_text().split()[0]
     manifest = json.loads(checked_download(f"{base}/manifest.json", manifest_sha))
     assert manifest["tag"] == sources["tag"]
