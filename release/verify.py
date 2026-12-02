@@ -240,9 +240,8 @@ def check_posix_shells(
         result = subprocess.check_output([shell, mode, command], cwd=work, env=env, text=True)
         path, *commands = result.strip().splitlines()
         assert path.split(os.pathsep).count(str(bin_dir)) == 1, (shell, mode, path)
-        assert commands == [str(bin_dir / name) for name in ("chatty", "text-fetch", "litkit")], (
-            result
-        )
+        expected = [str(bin_dir / name) for name in ("chatty", "text-fetch", "litkit")]
+        assert commands == expected, result
 
 
 def check_posix_uninstall(
@@ -283,11 +282,9 @@ def check_posix_uninstall(
 
 
 def installer_command(readme: str, target: str) -> str:
-    for targets, command in re.findall(
-        r"<!-- install-([\w -]+) -->\n```\w+\n(.*?)\n```", readme, re.S
-    ):
-        if target in targets.split():
-            return command
+    for block in re.finditer(r"<!-- install-([\w -]+) -->\n```\w+\n(.*?)\n```", readme, re.S):
+        if target in block[1].split():
+            return block[2]
     raise ValueError(f"No published installer command for {target}")
 
 
