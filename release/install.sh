@@ -5,9 +5,9 @@ set -eu
 install_suite() (
     orig_umask=$(umask)
 
-    tag=laptop-2026.12.1
-    manifest_sha=110a06dfde7d98828826ee915e105a527a7df21f2553adbefd832e88bac6bd5c
-    uv_sha=5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca
+    tag=laptop-2026.12.2
+    manifest_sha=579a7dc8b6843791f374d145b376a72f469bd74a3befc53fc3c66728f55b6072
+    python_version=3.12.12
     suite_commands="chatty text-fetch litkit"
 
     action=install
@@ -184,11 +184,15 @@ EOF
         for entry in "$1"/.install.*; do
             if [ ! -L "$entry" ] && [ -f "$entry/.chatty-suite-stage" ]; then rm -rf "$entry"; fi
         done
-        if [ -L "$1/$2" ]; then
-            case "$(readlink "$1/$2")" in
-                runtimes/suite.*/commands|"$1"/runtimes/suite.*/commands) rm -f "$1/$2" ;;
+        for runtime_link in current bin; do
+            if [ "$runtime_link" = bin ]; then
+                [ "$os_name" = Darwin ] && [ "$1" -ef "$legacy_root" ] || continue
+            fi
+            [ -L "$1/$runtime_link" ] || continue
+            case "$(readlink "$1/$runtime_link")" in
+                runtimes/suite.*/commands|"$1"/runtimes/suite.*/commands) rm -f "$1/$runtime_link" ;;
             esac
-        fi
+        done
         if [ -f "$1/install.log" ] && grep -q '^=== Chatty Suite laptop-' "$1/install.log"; then
             rm -f "$1/install.log"
         fi
@@ -222,8 +226,7 @@ EOF
             "$root/current/$cmd") return 0 ;;
             "$root"/runtimes/suite.*/commands/"$cmd") return 0 ;;
             "$root/bin/$cmd") return 0 ;;
-            "$legacy_root/bin/$cmd") return 0 ;;
-            "$legacy_root"/runtimes/suite.*/commands/"$cmd") return 0 ;;
+            "$legacy_root/bin/$cmd"|"$legacy_root"/runtimes/suite.*/commands/"$cmd") [ "$os_name" = Darwin ] && return 0 ;;
         esac
         return 1
     }
@@ -401,7 +404,10 @@ end
     # exits. The kernel releases it on process exit, including an interrupted install.
     lock_directory() {
         perl -MFcntl=:flock -e '
-            flock(STDIN, LOCK_EX | LOCK_NB) or die "Another Chatty Suite operation is in progress at $ARGV[0]. Retry after it finishes.\n";
+            unless (flock(STDIN, LOCK_EX | LOCK_NB)) {
+                die "Another Chatty Suite operation is in progress at $ARGV[0]. Retry after it finishes.\n" if $!{EWOULDBLOCK} || $!{EAGAIN};
+                die "Cannot lock suite home $ARGV[0]: $!. Try a --prefix on a local filesystem.\n";
+            }
             my @held = stat(STDIN);
             my @path = stat($ARGV[0]);
             die "Suite home changed. Retry the operation.\n" unless @path && $held[0] == $path[0] && $held[1] == $path[1];
@@ -507,13 +513,12 @@ $rc
 
         removed_root=0
         if owned_home "$root"; then
-            if [ "$root" -ef "$legacy_root" ]; then remove_suite_files "$root" bin
-            else remove_suite_files "$root" current; fi
+            remove_suite_files "$root"
             removed_root=1
         fi
         removed_legacy=0
         if [ "$os_name" = "Darwin" ] && [ "$root" = "$default_root" ] && [ "$legacy_root" != "$root" ] && owned_home "$legacy_root"; then
-            remove_suite_files "$legacy_root" bin
+            remove_suite_files "$legacy_root"
             removed_legacy=1
         fi
 
@@ -547,8 +552,8 @@ $rc
     # Step 1: Pre-flight checks
     echo "[1/5] Checking environment and fetching release manifest ($tag)..."
 
+    arch_name=$(uname -m)
     if [ "$os_name" = "Darwin" ]; then
-        arch_name=$(uname -m)
         translated=$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)
         if [ "$arch_name" != "arm64" ] && [ "$translated" = "1" ]; then
             cat >&2 <<'EOF'
@@ -565,8 +570,30 @@ EOF
             echo 'The laptop suite requires macOS 14 or later in a native Apple Silicon terminal.' >&2
             exit 1
         fi
+        platform_id=macos-arm64
+        uv_archive=uv-aarch64-apple-darwin
+        uv_sha=5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca
+    elif [ "$os_name" = Linux ]; then
+        case "$arch_name" in
+            x86_64)
+                platform_id=linux-x86_64
+                uv_archive=uv-x86_64-unknown-linux-gnu
+                uv_sha=a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5 ;;
+            aarch64)
+                platform_id=linux-arm64
+                uv_archive=uv-aarch64-unknown-linux-gnu
+                uv_sha=0797542018e541a9288855df555c8077eed06f7a47d206362030480e8ecc9f3d ;;
+            *) echo "Unsupported Linux architecture: $arch_name (expected x86_64 or aarch64)." >&2; exit 1 ;;
+        esac
+        if ! getconf GNU_LIBC_VERSION 2>/dev/null | awk '
+            $1 == "glibc" { split($2, v, "."); ok = v[1]+0 > 2 || (v[1]+0 == 2 && v[2]+0 >= 34) }
+            END { exit !ok }
+        '; then
+            echo "The Linux laptop suite requires glibc 2.34 or later." >&2
+            exit 1
+        fi
     else
-        echo 'The laptop suite requires macOS 14 or later in a native Apple Silicon terminal.' >&2
+        echo "Unsupported platform: $os_name $arch_name." >&2
         exit 1
     fi
 
@@ -711,23 +738,36 @@ If you are on an institutional or corporate network, check your proxy and TLS CA
 EOF
             return 1
         fi
-        printf '%s  %s\n' "$fetch_sha" "$fetch_dest" | run_logged shasum -a 256 -c -
+        if [ "$os_name" = Linux ]; then
+            printf '%s  %s\n' "$fetch_sha" "$fetch_dest" | run_logged sha256sum -c -
+        else
+            printf '%s  %s\n' "$fetch_sha" "$fetch_dest" | run_logged shasum -a 256 -c -
+        fi
     }
 
-    field() { plutil -extract "$1" raw -expect string manifest.json; }
+    field() {
+        field_python="$1/bin/python"
+        shift
+        "$field_python" -I -c '
+import json, sys
+with open("manifest.json", encoding="utf-8") as stream:
+    value = json.load(stream)
+for key in sys.argv[1:]:
+    value = value[key]
+if not isinstance(value, str):
+    sys.exit("Expected a string in the suite manifest")
+print(value)
+' "$@"
+    }
 
     fetch "https://github.com/lanl/chatty/releases/download/$tag/manifest.json" manifest.json "$manifest_sha"
-    [ "$(field tag)" = "$tag" ]
-    python_version=$(field python)
-    lock=platforms.macos-arm64.requirements
-    fetch "$(field "$lock.url")" requirements.txt "$(field "$lock.sha256")"
 
     healthy() {
         "$1/bin/python" -I -m pip --isolated check &&
             "$1/bin/python" -I -c 'from torch import tensor; from faiss import IndexFlatIP; import litkit.cli' || return 1
         for name in $suite_commands; do
             version=$("$1/commands/$name" --version) || return 1
-            [ "${version##* }" = "$(field "projects.$name.version")" ] || return 1
+            [ "${version##* }" = "$(field "$1" projects "$name" version)" ] || return 1
         done
     }
 
@@ -738,26 +778,38 @@ EOF
         run_logged healthy "$prev_runtime"; then
         reused_runtime=1
         echo "[2/5] Private Python ($python_version) is already set up."
+    else
+        check_disk_space
+        echo "[2/5] Setting up private Python ($python_version)..."
+        fetch "https://github.com/astral-sh/uv/releases/download/0.13.9/$uv_archive.tar.gz" uv.tar.gz "$uv_sha"
+        run_logged tar -xzf uv.tar.gz "$uv_archive/uv"
+        candidate=$(mktemp -d "$root/runtimes/suite.XXXXXXXX")
+        export UV_PYTHON_INSTALL_DIR="$root/python"
+        # uv optionally runs install_name_tool for extension builds. On a stock Mac
+        # that executable is a shim that opens the Xcode installation dialog.
+        run_uv_venv() {
+            PATH="$tmp/$uv_archive" "./$uv_archive/uv" venv --quiet \
+                --no-config --no-project --managed-python --python "$python_version" "$candidate"
+        }
+        run_logged run_uv_venv
+        : > "$candidate/.chatty-suite-runtime"
+    fi
+    # The digest is checked before provisioning. Parse with the private Python on every OS.
+    parser_runtime=${candidate:-$prev_runtime}
+    if [ "$(field "$parser_runtime" tag)" != "$tag" ] || [ "$(field "$parser_runtime" python)" != "$python_version" ]; then
+        echo "Unexpected suite tag or Python version in the release manifest." >&2
+        exit 1
+    fi
+    lock_url=$(field "$parser_runtime" platforms "$platform_id" requirements url)
+    lock_sha=$(field "$parser_runtime" platforms "$platform_id" requirements sha256)
+    fetch "$lock_url" requirements.txt "$lock_sha"
+    if [ "$reused_runtime" -eq 1 ]; then
         echo "[3/5] Verified suite packages are already installed."
         echo "[4/5] Verifying commands and runtime housekeeping..."
         if [ ! -f "$prev_runtime/suite-tag" ]; then
             printf '%s\n' "$tag" > "$prev_runtime/suite-tag"
         fi
     else
-        check_disk_space
-        echo "[2/5] Setting up private Python ($python_version)..."
-        fetch 'https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-apple-darwin.tar.gz' uv.tar.gz "$uv_sha"
-        run_logged tar -xzf uv.tar.gz uv-aarch64-apple-darwin/uv
-        candidate=$(mktemp -d "$root/runtimes/suite.XXXXXXXX")
-        export UV_PYTHON_INSTALL_DIR="$root/python"
-        # uv optionally runs install_name_tool for extension builds. On a stock Mac
-        # that executable is a shim that opens the Xcode installation dialog.
-        run_uv_venv() {
-            PATH="$tmp/uv-aarch64-apple-darwin" ./uv-aarch64-apple-darwin/uv venv --quiet \
-                --no-config --no-project --managed-python --python "$python_version" "$candidate"
-        }
-        run_logged run_uv_venv
-        : > "$candidate/.chatty-suite-runtime"
         py="$candidate/bin/python"
         run_logged "$py" -I -m ensurepip
 
@@ -819,7 +871,7 @@ EOF
     # Migrate legacy ~/Library/Application Support/ChattySuite after new runtime is active.
     migrated_legacy=0
     if [ "$os_name" = "Darwin" ] && [ "$legacy_root" != "$root" ] && ! [ "$legacy_root" -ef "$root" ] && owned_home "$legacy_root"; then
-        remove_suite_files "$legacy_root" bin
+        remove_suite_files "$legacy_root"
         migrated_legacy=1
     fi
 

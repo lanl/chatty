@@ -11,25 +11,26 @@ Designed for laptop and HPC environments where browser-based UIs aren't practica
 Run the command for your platform from any directory. The installer downloads uv,
 provisions a private CPython 3.12.12, and verifies the release manifest, the platform
 requirements file, and every wheel before exposing the three commands. A standard
-user account and internet access are sufficient.
+user account and internet access are sufficient on a standard desktop installation.
+Minimal Linux installations also need curl, CA certificates, tar, gzip, Perl and the standard GNU utilities.
 
-**macOS 14 or later on Apple Silicon** (zsh, Bash, or fish)
+**Linux x86_64 or arm64** (glibc 2.34 or later) **and macOS 14 or later on Apple Silicon**
 
-<!-- install-macos-arm64 -->
+<!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.ps1)))
 ```
 
-Open a fresh terminal (or run the `export PATH` command printed at the end of the macOS install; on Windows, close all Windows Terminal windows first).
+Open a fresh terminal (or run the `export PATH` command printed by the Linux or macOS installer; on Windows, close all Windows Terminal windows first).
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
-The 2026.12.1 installer above supplies Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36.
+The 2026.12.2 installer above supplies Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36.
 
 Your first corpus search needs no API key. Download the two public embedding models
 once, import a folder of Markdown, TXT or searchable PDF files with text-fetch,
@@ -37,7 +38,7 @@ and index it with LitKit. The suite includes a small sample folder.
 `chatty retrieve` prints matching passages with their filenames and physical PDF pages. To generate an answer with `chatty chat`, configure an LLM endpoint
 and API key. Follow the [laptop quickstart](docs/laptop-quickstart.md) for the commands.
 
-**Install layout, upgrades, and lifecycle.** On macOS, commands are linked into `~/.local/bin`
+**Install layout, upgrades, and lifecycle.** On Linux and macOS, commands are linked into `~/.local/bin`
 (`chatty`, `text-fetch`, `litkit`, refusing to overwrite unrelated files), and the private Python
 and versioned runtimes live under `${XDG_DATA_HOME:-~/.local/share}/chatty-suite` (override with
 `CHATTY_SUITE_HOME` / `--prefix`, `--bin-dir`, `--no-modify-path`, or `--verbose`; full install logs
@@ -51,13 +52,13 @@ Pass `--status`, `--clean`, or `--uninstall` to inspect the installation, remove
 or uninstall suite-owned files while preserving other files in the installation prefix, `~/.config/chatty` and user workspaces:
 
 ```bash
-# macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+# Linux and macOS (replace --status with --clean or --uninstall)
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/2c029745c674fabfd626afb0256fb388f02f0f18/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
@@ -66,7 +67,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.12.1 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/manifest.json)
+The [laptop-2026.12.2 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.2/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 

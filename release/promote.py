@@ -45,7 +45,14 @@ def promote(evidence_dir: Path) -> None:
         if any(source[key] != value for key, value in expected.items()):
             raise ValueError(f"Unexpected {name} source in {tag}")
         locked[source["url"].rsplit("/", 1)[1]] = source["sha256"]
-    for target in ("macos-arm64", "windows-x64"):
+    baseline = sources["upgrade_from"]
+    prior_url = f"https://github.com/{repo}/releases/download/{baseline['tag']}/manifest.json"
+    with urlopen(prior_url, timeout=60) as response:
+        prior = response.read()
+    if hashlib.sha256(prior).hexdigest() != baseline["manifest_sha256"]:
+        raise ValueError("Upgrade baseline manifest digest mismatch")
+    prior_platforms = json.loads(prior)["platforms"]
+    for target in ("macos-arm64", "windows-x64", "linux-x86_64", "linux-arm64"):
         platform = manifest["platforms"][target]
         req = platform["requirements"]
         locked[req["url"].rsplit("/", 1)[1]] = req["sha256"]
@@ -63,9 +70,11 @@ def promote(evidence_dir: Path) -> None:
             if record[key] != value:
                 raise ValueError(f"{target} evidence has the wrong {key}")
         upgrade = record["upgrade"]
+        fixture = target.startswith("linux-") and target not in prior_platforms
         if (
-            upgrade["from_manifest_sha256"] != sources["upgrade_from"]["manifest_sha256"]
-            or upgrade["from"] != sources["upgrade_from"]["tag"]
+            upgrade["baseline"] != ("first-platform fixture" if fixture else "published release")
+            or upgrade["from_manifest_sha256"] != (None if fixture else baseline["manifest_sha256"])
+            or upgrade["from"] != (None if fixture else baseline["tag"])
             or upgrade["retrieved_before_and_after"] is not True
             or upgrade["ivfpq_retrieval"] != "passed"
         ):
@@ -95,7 +104,7 @@ def promote(evidence_dir: Path) -> None:
         notes.write_text(
             metadata["body"].rstrip()
             + "\n\n"
-            + f"[Verified installation and upgrade on macOS arm64 and Windows x64]({run}) · "
+            + f"[Native installer verification on macOS, Windows and Linux]({run}) · "
             + " · ".join(f"[{p.name.split('.')[0]} evidence]({base}/{p.name})" for p in evidence)
             + "\n",
             encoding="utf-8",
