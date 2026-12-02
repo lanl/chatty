@@ -1,6 +1,6 @@
 # Retrieve your first passage
 
-Use laptop suite 2026.11.4 or later (Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36). Check with `chatty --version` in a fresh terminal. Run these commands from any directory on an Apple Silicon Mac or Windows x64 laptop. Internet access is needed for the initial model download.
+Use laptop suite 2026.11.4 or later (Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36). Check with `chatty --version` in a fresh terminal. Run these commands from any directory on an Apple Silicon Mac, Windows x64 laptop, or Linux x86_64/arm64 workstation (Linux requires suite 2026.12.2 or later). Internet access is needed for the initial model download.
 
 ## Select a workspace
 
@@ -8,7 +8,7 @@ Use laptop suite 2026.11.4 or later (Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0
 
 Start with a folder of Markdown files, UTF-8 text files, or PDFs with a searchable text layer. The commands below use a small folder of all three, installed by `chatty workspace --example` under `example/documents` in the selected workspace. For your own documents, omit `--example` and use your folder as the input to `text-fetch corpus import`. If you already have an index, select its workspace, check the models and skip to retrieval.
 
-**macOS** (zsh or Bash)
+**Linux or macOS** (Bash or zsh)
 
 ```bash
 workspace="$(chatty workspace --example)"
@@ -59,7 +59,7 @@ Existing indexes still support retrieval. To add filenames, PDF pages and previo
 
 ## Connect an endpoint for chat
 
-Edit the top-level settings in your user configuration (`~/.config/chatty/config.toml` on both platforms). Create the directory and file if needed. Use your provider's base URL and model ID.
+Edit the top-level settings in your user configuration (`~/.config/chatty/config.toml`). Create the directory and file if needed. Use your provider's base URL and model ID.
 
 ```toml
 rag_provider = "litkit"
@@ -68,4 +68,4 @@ model = "gpt-4.1"
 api_key_file = "~/.config/chatty/api-key"
 ```
 
-Store the key on its own line in that file. On macOS, run `chmod 600 ~/.config/chatty/api-key`. To supply the key through `OPENAI_API_KEY`, omit the `api_key_file` setting. If you selected a custom workspace with a shell variable, set `rag_workspace` in the same config to use it in future terminals. Run `chatty doctor` to check local retrieval and endpoint connectivity, then `chatty chat` and ask the same question.
+Store the key on its own line in that file. On Linux or macOS, run `chmod 600 ~/.config/chatty/api-key`. To supply the key through `OPENAI_API_KEY`, omit the `api_key_file` setting. If you selected a custom workspace with a shell variable, set `rag_workspace` in the same config to use it in future terminals. Run `chatty doctor` to check local retrieval and endpoint connectivity, then `chatty chat` and ask the same question.

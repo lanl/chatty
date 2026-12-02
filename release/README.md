@@ -1,6 +1,6 @@
 # Laptop suite releases
 
-Chatty hosts the three application wheels, two pip requirements files, the JSON
+Chatty hosts the three application wheels, four platform-specific pip requirements files, the JSON
 manifest, the self-contained installers (`install.sh`, `install.ps1`) and runner
 evidence together. A suite tag such as `laptop-2026.11.1`
 identifies one set of bytes independently of the three Python package versions.
@@ -42,18 +42,20 @@ today's package index is only part of cutting a **new** set.
    record the previous tag, manifest digest, and a README commit containing its published
    installer commands. Allocate a new
    `laptop-YYYY.MM.N` tag and update the manifest link in the top-level README.
-   If Python changes, update `.python-version` and the README version. Review the starter
+   If Python changes, update `.python-version`, the POSIX bootstrap's `python_version`, and the README version. Review the starter
    constraints against the upstream locks, especially the Windows FAISS and CPU
    Torch requirements.
 2. Run **Prepare laptop release** on the release branch. It runs on PRs that
    change the build inputs and can also be dispatched after the workflow lands
-   on main. Linux builds the wheels once. The two native runners resolve from
-   those wheels with binary-only pip. The assemble job checks both reports
+   on main. Linux builds the wheels once. Native runners for Linux x86_64, Linux arm64, macOS arm64 and Windows x64 resolve from
+   those wheels with binary-only pip. Linux uses the SHA-256-pinned CPU Torch wheels from PyTorch.
+   Check that the locked manylinux wheel tags support the glibc minimum in the installer and README.
+   The assemble job checks all four reports
    against the built wheels and emits `laptop-release`.
 3. Download that artifact to a new directory. Set the suite tag and manifest
    SHA-256 in `release/install.sh` and `release/install.ps1` (and update uv's
    version and archive SHA-256 if changing uv). Record the manifest digest in
-   `release/manifest.sha256` and stage the eight files (wheels, locks, manifest,
+   `release/manifest.sha256` and stage the ten files (wheels, locks, manifest,
    and both installers) together as a public GitHub prerelease so the native
    verification jobs can use the advertised tag URLs. The following commands
    use Bash with `prepare_run` set to the successful Actions run ID:
@@ -76,7 +78,7 @@ today's package index is only part of cutting a **new** set.
    review, repeat the pin update and refresh both copies on the candidate
    prerelease before promotion.
    **Verify published laptop wheels** runs the literal commands from outside a
-   checkout as standard users on both targets. Only OS tools are on the install
+   checkout as standard users on all four targets. Only OS tools are on the install
    PATH. The verifier checks the published installer bytes, all reported wheels,
    symlink collision guards in `~/.local/bin`, shell hygiene (no unsolicited
    Bash dotfiles on zsh-only Macs, fish support, normal dotfile umask),
@@ -87,7 +89,9 @@ today's package index is only part of cutting a **new** set.
    session, and retrieves the same passage before and after upgrade (including
    macOS migration from `~/Library/Application Support/ChattySuite`). It checks
    the file hashes, reopens the session, exercises retrieval with an IVF-PQ
-   index, and checks reinstall, repair, automatic runtime pruning, and `--clean`. Both platforms retain their logs
+   index, and checks reinstall, repair, automatic runtime pruning, and `--clean`. For the first Linux release, the verifier uses the verified candidate with a synthetic prior
+   manifest marker to exercise upgrade and data preservation. Evidence identifies this fixture.
+   Future releases use the published baseline once it contains the target. All four jobs retain their logs
    as Actions artifacts on failure.
 
 5. Add release notes to the prerelease with the installer instructions, quickstart,
@@ -99,10 +103,10 @@ today's package index is only part of cutting a **new** set.
    gh workflow run laptop-verify.yml -R lanl/chatty --ref main -f promote=true
    ```
 
-   The promotion job runs after the Linux rebuild and both native verifiers pass.
+   The promotion job runs after the Linux rebuild and all four native verifiers pass.
    It checks the public asset digests (wheels, locks, manifest, and both
    `install.sh` and `install.ps1`) against the manifest and repository files,
-   and checks the two evidence files against this run before attaching them and
+   and checks the four evidence files against this run before attaching them and
    marking the suite as latest.
    Monitor the workflow through promotion and confirm the resulting release.
 
