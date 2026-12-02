@@ -44,10 +44,10 @@ jobs:
         run: |
           uv build --wheel --out-dir dist
           uv sync --locked --python "$(cat release/.python-version)" --extra index --no-dev --no-install-project
-          if [[ "$RUNNER_OS" == Windows ]]; then bin=Scripts; else bin=bin; fi
-          uv pip install --python suite/"$bin"/python --no-deps dist/*.whl
-          uv pip check --python suite/"$bin"/python
-          suite/"$bin"/python -c 'from pathlib import Path; import os,sys; print(Path(sys.executable).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
+          if [[ "$RUNNER_OS" == Windows ]]; then python=suite/Scripts/python.exe; else python=suite/bin/python; fi
+          uv pip install --python "$python" --no-deps dist/*.whl
+          uv pip check --python "$python"
+          "$python" -c 'from pathlib import Path; import os,sys; print(Path(sys.executable).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
       - name: Download both models, build the example and retrieve its passage
         run: python ci/check_quickstart.py
       - uses: actions/upload-artifact@v7

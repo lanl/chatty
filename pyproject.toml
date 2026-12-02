@@ -37,7 +37,7 @@ dependencies = [
 [project.optional-dependencies]
 index = [
     "chatty[rag,litkit]",
-    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@675050425d399523c4e2785bb901231ac891a0ca",
+    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@5ba4f2417a51b2a77afd4c6586b0cce7b1ee9c99",
     "filelock>=3.20.3",
 ]
 rag = [

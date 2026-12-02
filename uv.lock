@@ -257,7 +257,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.12" },
     { name = "pyperclip", specifier = ">=1.11.0" },
     { name = "rich", specifier = ">=13.0" },
-    { name = "text-fetch", extras = ["docling", "ocr-macos"], marker = "extra == 'index'", git = "https://github.com/lanl/text-fetch.git?rev=675050425d399523c4e2785bb901231ac891a0ca" },
+    { name = "text-fetch", extras = ["docling", "ocr-macos"], marker = "extra == 'index'", git = "https://github.com/lanl/text-fetch.git?rev=5ba4f2417a51b2a77afd4c6586b0cce7b1ee9c99" },
     { name = "textual", specifier = ">=3.1" },
     { name = "tiktoken", specifier = ">=0.5" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
@@ -2063,7 +2063,7 @@ wheels = [
 [[package]]
 name = "text-fetch"
 version = "0.3.4"
-source = { git = "https://github.com/lanl/text-fetch.git?rev=675050425d399523c4e2785bb901231ac891a0ca#675050425d399523c4e2785bb901231ac891a0ca" }
+source = { git = "https://github.com/lanl/text-fetch.git?rev=5ba4f2417a51b2a77afd4c6586b0cce7b1ee9c99#5ba4f2417a51b2a77afd4c6586b0cce7b1ee9c99" }
 dependencies = [
     { name = "click" },
     { name = "filelock" },
