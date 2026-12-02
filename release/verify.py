@@ -1,5 +1,7 @@
 """Exercise the published installer and retain its release provenance in a disposable profile."""
 
+from __future__ import annotations
+
 import ctypes
 import hashlib
 import json
