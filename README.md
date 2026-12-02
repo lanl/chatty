@@ -13,23 +13,23 @@ provisions a private CPython 3.12.12, and verifies the release manifest, the pla
 requirements file, and every wheel before exposing the three commands. A standard
 user account and internet access are sufficient.
 
-**macOS 14 or later on Apple Silicon** (zsh or Bash)
+**macOS 14 or later on Apple Silicon** (zsh, Bash, or fish)
 
 <!-- install-macos-arm64 -->
 ```bash
-(installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/1d8c3f6045b91e648fd57760cb6085a2b8e3428a/release/install.sh) && /bin/sh -c "$installer")
+(installer=$(curl -fsSL https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.sh) && /bin/sh -c "$installer")
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/1d8c3f6045b91e648fd57760cb6085a2b8e3428a/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.ps1)))
 ```
 
-Open a fresh terminal (on Windows, close all Windows Terminal windows first).
+Open a fresh terminal (or run the `export PATH` command printed at the end of the macOS install; on Windows, close all Windows Terminal windows first).
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
-The 2026.11.4 installer above supplies Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36.
+The 2026.12.1 installer above supplies Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36.
 
 Your first corpus search needs no API key. Download the two public embedding models
 once, import a folder of Markdown, TXT or searchable PDF files with text-fetch,
@@ -37,13 +37,28 @@ and index it with LitKit. The suite includes a small sample folder.
 `chatty retrieve` prints matching passages with their filenames and physical PDF pages. To generate an answer with `chatty chat`, configure an LLM endpoint
 and API key. Follow the [laptop quickstart](docs/laptop-quickstart.md) for the commands.
 
-**Reinstall or upgrade.** Rerun the same command to check the installed suite. To
-upgrade, run the command documented for the newer release. The installer switches
-commands after checking the new runtime. Running processes can finish using the
-old runtime. On macOS, the next command uses the new runtime in either Bash or
-zsh. On Windows, reopen the terminal to pick up the new PATH. The runtimes live under
-`~/Library/Application Support/ChattySuite/runtimes` on macOS and
-`%LOCALAPPDATA%\ChattySuite\runtimes` on Windows.
+**Install layout, upgrades, and lifecycle.** On macOS, commands are linked into `~/.local/bin`
+(`chatty`, `text-fetch`, `litkit`, refusing to overwrite unrelated files), and the private Python
+and versioned runtimes live under `${XDG_DATA_HOME:-~/.local/share}/chatty-suite` (override with
+`CHATTY_SUITE_HOME` / `--prefix`, `--bin-dir`, `--no-modify-path`, or `--verbose`; full install logs
+are written to `install.log`). On Windows, runtimes live under `%LOCALAPPDATA%\ChattySuite`.
+Rerun the command to check or repair the installed suite, or run the command for a newer release to
+upgrade. Existing macOS installs under `~/Library/Application Support/ChattySuite` migrate
+automatically on upgrade after the new runtime passes health checks. After activation, the installer
+automatically prunes older runtimes (keeping the active runtime and at most one previous runtime).
+
+Pass `--status`, `--clean`, or `--uninstall` to inspect the installation, remove inactive runtimes,
+or uninstall the suite while preserving `~/.config/chatty` and user workspaces:
+
+```bash
+# macOS (replace --status with --clean or --uninstall)
+(installer=$(curl -fsSL https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.sh) && /bin/sh -c "$installer" sh --status)
+```
+
+```powershell
+# Windows (replace -Status with -Clean or -Uninstall)
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/install.ps1))) -Status
+```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
 directory. Chatty reads user settings from `~/.config/chatty/config.toml` and saves
@@ -51,7 +66,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.11.4 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.11.4/manifest.json)
+The [laptop-2026.12.1 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.1/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 

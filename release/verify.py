@@ -7,6 +7,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -41,10 +42,14 @@ def install_environment(tmp: Path) -> dict[str, str]:
         for name in [
             "uname",
             "sw_vers",
+            "sysctl",
+            "df",
             "cut",
             "mkdir",
             "mktemp",
             "rm",
+            "mv",
+            "chmod",
             "curl",
             "shasum",
             "plutil",
@@ -54,6 +59,13 @@ def install_environment(tmp: Path) -> dict[str, str]:
             "ln",
             "locale",
             "grep",
+            "awk",
+            "tail",
+            "du",
+            "ls",
+            "tee",
+            "dirname",
+            "basename",
         ]:
             path = shutil.which(name, path="/usr/bin:/bin:/usr/sbin")
             assert path, name
@@ -101,10 +113,10 @@ def install(command: str, cwd: Path, env: dict[str, str]) -> None:
     subprocess.run([*shell, command], cwd=cwd, env=env, stdin=subprocess.DEVNULL, check=True)
 
 
-def check_mac_destination(root: Path, cwd: Path, env: dict[str, str]) -> None:
-    # A pre-existing file or directory must survive a failed activation.
+def check_mac_destination(root: Path, bin_dir: Path, cwd: Path, env: dict[str, str]) -> None:
+    # Pre-existing unrelated files or symlinks must survive a failed activation.
     root.mkdir(parents=True)
-    dest = root / "bin"
+    dest = root / "current"
     dest.mkdir()
     for entry in (dest / "next", dest):
         entry.write_text("user file")
@@ -117,18 +129,116 @@ def check_mac_destination(root: Path, cwd: Path, env: dict[str, str]) -> None:
         entry.unlink()
         if dest.is_dir():
             dest.rmdir()
+    root.rmdir()
+
+    # Unrelated regular file in ~/.local/bin must not be overwritten.
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    existing_file = bin_dir / "chatty"
+    existing_file.write_text("#!/bin/sh\necho unrelated\n")
+    run = subprocess.run(
+        ["/bin/sh", str(HERE / "install.sh")], cwd=cwd, env=env, capture_output=True, text=True
+    )
+    assert run.returncode and "already exists" in run.stderr, run
+    assert not existing_file.is_symlink() and "unrelated" in existing_file.read_text()
+    assert not (root / "runtimes").exists()
+    existing_file.unlink()
+
+    # Unrelated symlink in ~/.local/bin must not be overwritten.
+    unrelated_target = cwd / "unrelated-litkit"
+    unrelated_target.write_text("#!/bin/sh\necho other\n")
+    existing_link = bin_dir / "litkit"
+    existing_link.symlink_to(unrelated_target)
+    run = subprocess.run(
+        ["/bin/sh", str(HERE / "install.sh")], cwd=cwd, env=env, capture_output=True, text=True
+    )
+    assert run.returncode and "already exists" in run.stderr, run
+    assert existing_link.is_symlink() and os.readlink(existing_link) == str(unrelated_target)
+    assert not (root / "runtimes").exists()
+    existing_link.unlink()
+    unrelated_target.unlink()
 
 
-def check_mac_shells(root: Path, work: Path, env: dict[str, str]) -> None:
-    for shell in ("/bin/bash", "/bin/zsh"):
-        for mode in ("-ic", "-lic"):
-            command = 'printf "%s\\n" "$PATH"; command -v chatty text-fetch litkit'
-            result = subprocess.check_output([shell, mode, command], cwd=work, env=env, text=True)
-            path, *commands = result.strip().splitlines()
-            assert path.split(os.pathsep).count(str(root / "bin")) == 1, (shell, mode, path)
-            assert commands == [
-                str(root / "bin" / name) for name in ("chatty", "text-fetch", "litkit")
-            ], result
+def check_mac_shells(
+    bin_dir: Path,
+    user_home: Path,
+    work: Path,
+    env: dict[str, str],
+    *,
+    expect_bashrc: bool,
+) -> None:
+    zdotdir = user_home / ".config/zsh settings"
+    zshrc = zdotdir / ".zshrc"
+    assert zshrc.is_file(), zshrc
+    # Dotfiles must not be created under umask 077.
+    assert stat.S_IMODE(zshrc.stat().st_mode) & 0o077 != 0, oct(zshrc.stat().st_mode)
+    if not expect_bashrc:
+        assert not (user_home / ".bash_profile").exists(), "Unsolicited .bash_profile created"
+        assert not (user_home / ".bashrc").exists(), "Unsolicited .bashrc created"
+
+    fish_conf = user_home / ".config/fish/conf.d/chatty-suite.fish"
+    assert fish_conf.is_file() and "$HOME/.local/bin" in fish_conf.read_text(), fish_conf
+
+    for rc in (
+        zshrc,
+        user_home / ".bash_login",
+        user_home / ".bashrc",
+        user_home / ".bash_profile",
+    ):
+        if rc.is_file():
+            assert "Application Support/ChattySuite" not in rc.read_text(), rc
+
+    checks: list[tuple[str, str]] = [
+        ("/bin/zsh", "-ic"),
+        ("/bin/zsh", "-lic"),
+        ("/bin/bash", "-lic"),
+    ]
+    if expect_bashrc:
+        checks.append(("/bin/bash", "-ic"))
+    for shell, mode in checks:
+        command = 'printf "%s\\n" "$PATH"; command -v chatty text-fetch litkit'
+        result = subprocess.check_output([shell, mode, command], cwd=work, env=env, text=True)
+        path, *commands = result.strip().splitlines()
+        assert path.split(os.pathsep).count(str(bin_dir)) == 1, (shell, mode, path)
+        assert commands == [str(bin_dir / name) for name in ("chatty", "text-fetch", "litkit")], (
+            result
+        )
+
+
+def check_mac_uninstall(
+    root: Path, bin_dir: Path, user_home: Path, cwd: Path, env: dict[str, str]
+) -> None:
+    unrelated = bin_dir / "unrelated-tool"
+    unrelated.write_text("keep me\n")
+    user_cfg = user_home / ".config/chatty/config.toml"
+    user_cfg.parent.mkdir(parents=True, exist_ok=True)
+    had_cfg = user_cfg.exists()
+    if not had_cfg:
+        user_cfg.write_text("# user config\n")
+
+    run = subprocess.run(
+        ["/bin/sh", str(HERE / "install.sh"), "--uninstall"],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Preserved user configuration" in run.stdout, run.stdout
+    assert not root.exists(), root
+    for name in ("chatty", "text-fetch", "litkit"):
+        link = bin_dir / name
+        assert not link.exists() and not link.is_symlink(), link
+    assert unrelated.read_text() == "keep me\n"
+    unrelated.unlink()
+
+    zdotdir = user_home / ".config/zsh settings"
+    for rc in (zdotdir / ".zshrc", user_home / ".bash_login", user_home / ".bashrc"):
+        if rc.is_file():
+            assert "# Chatty laptop suite commands" not in rc.read_text(), rc
+    assert not (user_home / ".config/fish/conf.d/chatty-suite.fish").exists()
+    assert user_cfg.exists(), "Uninstall removed user config"
+    if not had_cfg:
+        user_cfg.unlink()
 
 
 def installer_command(readme: str, target: str) -> str:
@@ -213,22 +323,30 @@ def exercise_upgrade(
     work: Path,
     env: dict[str, str],
     root: Path,
+    bin_dir: Path | None,
     user_home: Path,
     manifest_sha: str,
     baseline: dict[str, str],
     target: str,
 ) -> tuple[Path, dict[str, object]]:
-    def active_runtime() -> Path:
-        runtime = command_path("chatty", work, env).parent.resolve().parent
-        assert runtime.parent == root.resolve() / "runtimes", runtime
+    legacy_root = user_home / "Library/Application Support/ChattySuite"
+
+    def active_runtime(expected_root: Path | None = None) -> Path:
+        runtime = command_path("chatty", work, env).resolve().parent.parent
+        assert runtime.parent == (expected_root or root).resolve() / "runtimes", runtime
         return runtime
 
     python_path = Path("Scripts/python.exe" if WINDOWS else "bin/python")
     path_command = "$env:Path" if WINDOWS else 'print -r -- "$PATH"'
     initial = active_runtime()
     assert (initial / "manifest.sha256").read_text().strip() == manifest_sha
+    assert (root / "install.log").is_file() and (root / "install.log").stat().st_size > 0
     for name in ("chatty", "text-fetch", "litkit"):
-        assert command_path(name, work, env).parent.resolve() == initial / "commands"
+        resolved = command_path(name, work, env).resolve()
+        assert resolved.parent.parent == initial, (name, resolved, initial)
+        if not WINDOWS:
+            assert bin_dir is not None
+            assert os.readlink(bin_dir / name) == str(root / "current" / name)
 
     # Run the actual guide in the clean install, including its first model downloads.
     quickstart = cwd / "研究 field notes"
@@ -244,15 +362,27 @@ def exercise_upgrade(
         env=fresh_env,
         check=True,
     )
+
+    if not WINDOWS:
+        assert bin_dir is not None
+        status = subprocess.check_output(
+            ["/bin/sh", str(HERE / "install.sh"), "--status"], cwd=cwd, env=env, text=True
+        )
+        assert "Status:    installed" in status and "linked" in status, status
+        check_mac_shells(bin_dir, user_home, work, env, expect_bashrc=False)
+        # Exercise --uninstall on the clean install so baseline installs into a clean legacy state.
+        check_mac_uninstall(root, bin_dir, user_home, cwd, env)
+
     # Reuse the downloaded models and build an independent index with the prior suite.
     previous_versions = install_baseline(baseline, target, cwd, env)
-    original = active_runtime()
+    baseline_root = root if WINDOWS else legacy_root
+    original = active_runtime(baseline_root)
     assert (
         original != initial
         and (original / "manifest.sha256").read_text().strip() == baseline["manifest_sha256"]
     )
     for name, version in previous_versions.items():
-        assert command_path(name, work, env).parent.resolve() == original / "commands"
+        assert command_path(name, work, env).resolve().parent.parent == original
         assert fresh_shell(f"{name} --version", work, env).split()[-1] == version
 
     offline = {
@@ -286,16 +416,23 @@ def exercise_upgrade(
     )
     mismatch = "SHA-256 mismatch" if WINDOWS else "manifest.json: FAILED"
     assert rejected.returncode != 0 and mismatch in rejected.stdout + rejected.stderr, rejected
-    assert active_runtime() == original
+    assert active_runtime(baseline_root) == original
 
     install(command, cwd, env)
     active = active_runtime()
     assert active != original and (active / "manifest.sha256").read_text().strip() == manifest_sha
+    if not WINDOWS:
+        assert not legacy_root.exists(), f"Legacy runtime was not migrated/removed: {legacy_root}"
     path = fresh_shell(path_command, work, env)
-    suite_paths = [
-        Path(p).resolve() for p in path.split(os.pathsep) if Path(p).is_relative_to(root)
-    ]
-    assert suite_paths == [active / "commands"], suite_paths
+    if WINDOWS:
+        suite_paths = [
+            Path(p).resolve() for p in path.split(os.pathsep) if Path(p).is_relative_to(root)
+        ]
+        assert suite_paths == [active / "commands"], suite_paths
+    else:
+        assert bin_dir is not None
+        assert str(bin_dir) in path.split(os.pathsep), path
+        assert not any("Application Support/ChattySuite" in p for p in path.split(os.pathsep)), path
     check_preserved()
     check_passage(work, offline, title, passage)
     fixture_probe(active, "read", work, offline)
@@ -305,7 +442,14 @@ def exercise_upgrade(
     assert active_runtime() == active, "Reinstall duplicated the runtime"
     check_preserved()
     if not WINDOWS:
-        check_mac_shells(root, work, env)
+        assert bin_dir is not None
+        check_mac_shells(bin_dir, user_home, work, env, expect_bashrc=True)
+
+    # Create synthetic stale runtimes before repair to verify automatic pruning (keep active + 1).
+    for stale_name in ("suite.stale000001", "suite.stale000002"):
+        stale = root / "runtimes" / stale_name
+        stale.mkdir(parents=True, exist_ok=True)
+        (stale / "marker").write_text("stale\n")
 
     # Damage a native dependency without changing package metadata or the release marker.
     # A reinstall must repair it even though pip check and the CLI versions still pass.
@@ -317,8 +461,33 @@ def exercise_upgrade(
     install(command, cwd, env)
     repaired = active_runtime()
     assert repaired != active
+    remaining = sorted(p.resolve() for p in (root / "runtimes").glob("suite.*"))
+    assert remaining == sorted([active.resolve(), repaired.resolve()]), remaining
     check_preserved()
     fixture_probe(repaired, "read", work, offline)
+
+    # Verify --clean removes all inactive runtimes.
+    if WINDOWS:
+        subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(HERE / "install.ps1"),
+                "-Clean",
+            ],
+            cwd=cwd,
+            env=env,
+            check=True,
+        )
+    else:
+        subprocess.run(
+            ["/bin/sh", str(HERE / "install.sh"), "--clean"], cwd=cwd, env=env, check=True
+        )
+    assert [p.resolve() for p in (root / "runtimes").glob("suite.*")] == [repaired.resolve()]
+
     return repaired, {
         "from": baseline["tag"],
         "from_manifest_sha256": baseline["manifest_sha256"],
@@ -327,6 +496,8 @@ def exercise_upgrade(
         "passage": passage,
         "retrieved_before_and_after": True,
         "ivfpq_retrieval": "passed",
+        "migrated_legacy_layout": not WINDOWS,
+        "pruning": "auto-pruned to active + 1 previous; --clean removed inactive",
         "preserved_sha256": {p.name: digest for p, digest in digests.items()},
     }
 
@@ -339,15 +510,11 @@ def verify(target: str, evidence: Path) -> None:
     readme = (HERE.parent / "README.md").read_text(encoding="utf-8")
     command = installer_command(readme, target)
     installer = "install.ps1" if WINDOWS else "install.sh"
-    url = re.search(
-        r"https://raw\.githubusercontent\.com/lanl/chatty/[0-9a-f]{40}/release/"
-        + re.escape(installer),
-        command,
-    )
-    assert url, "README must pin the published installer revision"
-    checked_download(url[0], hashlib.sha256((HERE / installer).read_bytes()).hexdigest())
     sources = json.loads((HERE / "sources.json").read_text())
     base = f"https://github.com/lanl/chatty/releases/download/{sources['tag']}"
+    expected_url = f"{base}/{installer}"
+    assert expected_url in command, f"README must reference release asset {expected_url}"
+    checked_download(expected_url, hashlib.sha256((HERE / installer).read_bytes()).hexdigest())
     manifest_sha = (HERE / "manifest.sha256").read_text().split()[0]
     manifest = json.loads(checked_download(f"{base}/manifest.json", manifest_sha))
     assert manifest["tag"] == sources["tag"]
@@ -365,21 +532,35 @@ def verify(target: str, evidence: Path) -> None:
         env = install_environment(cwd)
         user_home = Path(env["USERPROFILE"] if WINDOWS else env["HOME"])
         root = (
-            Path(env["LOCALAPPDATA"]) if WINDOWS else user_home / "Library/Application Support"
-        ) / "ChattySuite"
+            Path(env["LOCALAPPDATA"]) / "ChattySuite"
+            if WINDOWS
+            else user_home / ".local/share/chatty-suite"
+        )
+        bin_dir = None if WINDOWS else user_home / ".local/bin"
         assert not root.exists(), f"Expected a clean test profile: {root}"
         if not WINDOWS:
-            check_mac_destination(root, cwd, env)
-            # A Bash login profile commonly sources .bashrc itself.
-            (user_home / ".bash_login").write_text('. "$HOME/.bashrc"\n')
+            assert bin_dir is not None
+            check_mac_destination(root, bin_dir, cwd, env)
+            # Existing login profile and fish config should be updated; unsolicited bashrc must not be created.
+            (user_home / ".bash_login").write_text('[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"\n')
             (user_home / ".zshenv").write_text('ZDOTDIR="$HOME/.config/zsh settings"\n')
+            (user_home / ".config/fish").mkdir(parents=True)
         print(command, flush=True)
         install(command, cwd, env)
         work = cwd / "research project"
         work.mkdir()
 
         active, upgrade = exercise_upgrade(
-            command, cwd, work, env, root, user_home, manifest_sha, sources["upgrade_from"], target
+            command,
+            cwd,
+            work,
+            env,
+            root,
+            bin_dir,
+            user_home,
+            manifest_sha,
+            sources["upgrade_from"],
+            target,
         )
         python = str(active / ("Scripts/python.exe" if WINDOWS else "bin/python"))
         report = json.loads((active / "pip-report.json").read_text(encoding="utf-8"))
@@ -396,7 +577,7 @@ def verify(target: str, evidence: Path) -> None:
         subprocess.run([python, "-I", "-m", "pip", "check"], cwd=work, env=env, check=True)
         versions = {}
         for name, source in sources["projects"].items():
-            assert command_path(name, work, env).parent.resolve() == active / "commands"
+            assert command_path(name, work, env).resolve().parent.parent == active
             result = fresh_shell(f"{name} --version", work, env)
             assert result.split()[-1] == source["version"], result
             assert "--help" in fresh_shell(f"{name} --help", work, env)
@@ -431,6 +612,8 @@ def verify(target: str, evidence: Path) -> None:
             "reinstall": "reused runtime",
             "repair": "replaced runtime with missing FAISS extensions",
             "invalid_manifest": "rejected, prior runtime still active",
+            "symlink_collision_guard": "passed" if not WINDOWS else "n/a",
+            "uninstall": "passed" if not WINDOWS else "n/a",
             "quickstart": "published install, cold model cache, Markdown/TXT/PDF import, CPU retrieval, physical PDF page citation",
             "upgrade": upgrade,
             "pip": report["pip_version"],

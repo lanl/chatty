@@ -37,6 +37,8 @@ def promote(evidence_dir: Path) -> None:
     if hashlib.sha256(raw).hexdigest() != manifest_sha or manifest["tag"] != tag:
         raise ValueError(f"Manifest mismatch for {tag}")
     locked = {"manifest.json": manifest_sha}
+    for installer in ("install.sh", "install.ps1"):
+        locked[installer] = hashlib.sha256((HERE / installer).read_bytes()).hexdigest()
     evidence = []
     for name, expected in sources["projects"].items():
         source = manifest["projects"][name]
@@ -73,7 +75,7 @@ def promote(evidence_dir: Path) -> None:
         evidence.append(path)
     for filename, digest in locked.items():
         if public.get(filename) != f"sha256:{digest}":
-            raise ValueError(f"Public release asset differs from the tested manifest: {filename}")
+            raise ValueError(f"Public release asset differs from the tested release: {filename}")
 
     subprocess.run(
         [*release, "upload", tag, *map(str, evidence), "--clobber", "-R", repo], check=True
@@ -86,7 +88,7 @@ def promote(evidence_dir: Path) -> None:
         locked[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
     if attached != {name: f"sha256:{sha}" for name, sha in locked.items()}:
         raise ValueError(
-            "Release assets do not match the verified wheels, locks, manifest and evidence"
+            "Release assets do not match the verified wheels, locks, manifest, installers and evidence"
         )
     with TemporaryDirectory() as temp:
         notes = Path(temp) / "notes.md"

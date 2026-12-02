@@ -1,9 +1,9 @@
 {
-  "tag": "laptop-2026.11.4",
+  "tag": "laptop-2026.12.1",
   "upgrade_from": {
-    "tag": "laptop-2026.11.3",
-    "instructions_revision": "2abe0408e069f09381a9571e891cb7db27cf0e1e",
-    "manifest_sha256": "d632342c7114c523239d188f7c990c30569affb27a3b749b599f1559c590d8f9"
+    "tag": "laptop-2026.11.4",
+    "instructions_revision": "65c24623c0aaa6f6548539bc832c473a0dd076a0",
+    "manifest_sha256": "196420ea5612ff1121fdd51683c55d435ce160aa694e660c00d090c9c36d12a9"
   },
   "projects": {
     "chatty": {"version": "0.4.8", "revision": "6604b84cc846ae4ad99f89bb823c1b22801029ee"},

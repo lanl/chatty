@@ -1,42 +1,581 @@
 #!/bin/sh
-# Per-user Apple Silicon installer. Keep this file usable on its own.
+# Per-user Chatty laptop suite installer and lifecycle manager. Keep this file usable on its own.
 set -eu
 
 install_suite() (
-    umask 077
-    if [ "$(uname -sm)" != "Darwin arm64" ] || [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
+    orig_umask=$(umask)
+
+    tag=laptop-2026.12.1
+    manifest_sha=196420ea5612ff1121fdd51683c55d435ce160aa694e660c00d090c9c36d12a9
+    uv_sha=5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca
+    suite_commands="chatty text-fetch litkit"
+
+    action=install
+    prefix_override=
+    bin_dir_override=
+    no_modify_path=0
+    verbose=0
+
+    usage() {
+        cat <<'EOF'
+Usage: install.sh [ACTION] [OPTIONS]
+
+Actions:
+  (default)             Install or upgrade the Chatty laptop suite
+  --status, status      Show installation status, versions, paths, and disk use
+  --clean, clean        Remove inactive runtimes and report reclaimed space
+  --uninstall, uninstall
+                        Remove the suite, owned symlinks, and shell PATH entries
+                        (preserves ~/.config/chatty and user workspaces)
+  -h, --help            Show this help message
+
+Options:
+  --prefix DIR          Install private runtimes in DIR
+                        (default: $CHATTY_SUITE_HOME or ${XDG_DATA_HOME:-$HOME/.local/share}/chatty-suite)
+  --bin-dir DIR         Link commands into DIR (default: $HOME/.local/bin)
+  --no-modify-path      Do not edit shell startup files
+  -v, --verbose         Stream full command output during installation
+EOF
+    }
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --uninstall|uninstall) action=uninstall ;;
+            --status|status) action=status ;;
+            --clean|clean) action=clean ;;
+            --no-modify-path) no_modify_path=1 ;;
+            -v|--verbose) verbose=1 ;;
+            --prefix)
+                shift
+                [ "$#" -gt 0 ] || { echo "Error: --prefix requires a directory argument." >&2; exit 2; }
+                prefix_override=$1
+                ;;
+            --prefix=*)
+                prefix_override=${1#--prefix=}
+                [ -n "$prefix_override" ] || { echo "Error: --prefix requires a directory argument." >&2; exit 2; }
+                ;;
+            --bin-dir)
+                shift
+                [ "$#" -gt 0 ] || { echo "Error: --bin-dir requires a directory argument." >&2; exit 2; }
+                bin_dir_override=$1
+                ;;
+            --bin-dir=*)
+                bin_dir_override=${1#--bin-dir=}
+                [ -n "$bin_dir_override" ] || { echo "Error: --bin-dir requires a directory argument." >&2; exit 2; }
+                ;;
+            -h|--help|help)
+                usage
+                exit 0
+                ;;
+            *)
+                echo "Error: Unknown argument: $1" >&2
+                usage >&2
+                exit 2
+                ;;
+        esac
+        shift
+    done
+
+    normalize_path() {
+        p=$1
+        case "$p" in
+            "~") p=$HOME ;;
+            "~/"*) p="$HOME/${p#~/}" ;;
+        esac
+        case "$p" in
+            /*) ;;
+            *) p="$(pwd)/$p" ;;
+        esac
+        while [ "$p" != "/" ]; do
+            case "$p" in
+                */) p=${p%/} ;;
+                *) break ;;
+            esac
+        done
+        printf '%s\n' "$p"
+    }
+
+    format_kb() {
+        awk -v kb="$1" 'BEGIN {
+            if (kb >= 1048576) printf "%.2f GB", kb / 1048576;
+            else if (kb >= 1024) printf "%.1f MB", kb / 1024;
+            else printf "%d KB", kb;
+        }'
+    }
+
+    escape_dq() {
+        printf '%s' "$1" | awk '
+            {
+                gsub(/\\/, "\\\\");
+                gsub(/"/, "\\\"");
+                gsub(/\$/, "\\$");
+                gsub(/`/, "\\`");
+                if (NR > 1) printf "\n";
+                printf "%s", $0;
+            }
+        '
+    }
+
+    if [ -n "$prefix_override" ]; then
+        root=$(normalize_path "$prefix_override")
+    elif [ -n "${CHATTY_SUITE_HOME:-}" ]; then
+        root=$(normalize_path "$CHATTY_SUITE_HOME")
+    else
+        root=$(normalize_path "${XDG_DATA_HOME:-$HOME/.local/share}/chatty-suite")
+    fi
+
+    if [ -n "$bin_dir_override" ]; then
+        bin_dir=$(normalize_path "$bin_dir_override")
+    elif [ -n "${CHATTY_SUITE_BIN_DIR:-}" ]; then
+        bin_dir=$(normalize_path "$CHATTY_SUITE_BIN_DIR")
+    else
+        bin_dir=$(normalize_path "$HOME/.local/bin")
+    fi
+
+    os_name=$(uname -s)
+    legacy_root="$HOME/Library/Application Support/ChattySuite"
+    fish_dir="${XDG_CONFIG_HOME:-$HOME/.config}/fish"
+    fish_conf="$fish_dir/conf.d/chatty-suite.fish"
+
+    resolve_current_runtime() {
+        if [ -L "$root/current" ]; then
+            cur_target=$(readlink "$root/current" || true)
+            case "$cur_target" in
+                runtimes/suite.*/commands)
+                    printf '%s\n' "$root/${cur_target%/commands}"
+                    return 0
+                    ;;
+                "$root"/runtimes/suite.*/commands)
+                    printf '%s\n' "${cur_target%/commands}"
+                    return 0
+                    ;;
+            esac
+        fi
+        return 1
+    }
+
+    is_legacy_suite_dir() {
+        d=$1
+        [ -d "$d" ] || return 1
+        if [ -d "$d/runtimes" ]; then
+            return 0
+        fi
+        if [ -L "$d/bin" ]; then
+            case "$(readlink "$d/bin" || true)" in
+                "$d"/runtimes/suite.*/commands|runtimes/suite.*/commands) return 0 ;;
+            esac
+        fi
+        return 1
+    }
+
+    is_owned_cmd_link() {
+        link=$1
+        cmd=$2
+        [ -L "$link" ] || return 1
+        target=$(readlink "$link" || true)
+        case "$target" in
+            "$root/current/$cmd") return 0 ;;
+            "$root"/runtimes/suite.*/commands/"$cmd") return 0 ;;
+            "$root/bin/$cmd") return 0 ;;
+            "$legacy_root/bin/$cmd") return 0 ;;
+            "$legacy_root"/runtimes/suite.*/commands/"$cmd") return 0 ;;
+        esac
+        return 1
+    }
+
+    resolve_zdotdir() {
+        if [ -x /bin/zsh ]; then
+            zout=$(/bin/zsh -c 'print -r -- "${ZDOTDIR:-$HOME}"' 2>/dev/null || true)
+            if [ -n "$zout" ]; then
+                printf '%s\n' "$zout"
+                return 0
+            fi
+        fi
+        printf '%s\n' "${ZDOTDIR:-$HOME}"
+    }
+
+    strip_rc_block() {
+        rc_file=$1
+        [ -f "$rc_file" ] || return 1
+        grep -Fqx '# Chatty laptop suite commands' "$rc_file" 2>/dev/null || return 1
+        strip_tmp=$(umask 077; mktemp "${TMPDIR:-/tmp}/chatty-rc.XXXXXXXX")
+        if awk '
+            function flush_pending(i) {
+                if (had_blank) {
+                    print "";
+                    had_blank = 0;
+                }
+                for (i = 1; i <= n; i++) print buf[i];
+                n = 0;
+            }
+            {
+                if (n > 0) {
+                    n++;
+                    buf[n] = $0;
+                    if (n == 2 && $0 !~ /^case ":\$PATH:" in$/) {
+                        flush_pending();
+                    } else if ($0 == "esac" && n >= 3 && n <= 6) {
+                        # Drop managed block and one preceding blank line if present.
+                        had_blank = 0;
+                        n = 0;
+                        removed = 1;
+                    } else if (n >= 6) {
+                        flush_pending();
+                    }
+                    next;
+                }
+                if ($0 == "# Chatty laptop suite commands") {
+                    n = 1;
+                    buf[1] = $0;
+                    next;
+                }
+                if (had_blank) {
+                    print "";
+                    had_blank = 0;
+                }
+                if ($0 == "") {
+                    had_blank = 1;
+                    next;
+                }
+                print $0;
+            }
+            END {
+                if (n > 0) {
+                    flush_pending();
+                } else if (had_blank && !removed) {
+                    print "";
+                }
+                exit(removed ? 0 : 1);
+            }
+        ' "$rc_file" > "$strip_tmp"; then
+            cat "$strip_tmp" > "$rc_file"
+            rm -f "$strip_tmp"
+            return 0
+        fi
+        rm -f "$strip_tmp"
+        return 1
+    }
+
+    # --- Lifecycle action: --status ---
+    if [ "$action" = "status" ]; then
+        active_rt=$(resolve_current_runtime || true)
+        if [ -z "$active_rt" ] || [ ! -d "$active_rt" ]; then
+            echo "Status:    not installed"
+            echo "Home:      $root"
+            echo "Commands:  $bin_dir"
+            if [ "$os_name" = "Darwin" ] && [ "$legacy_root" != "$root" ] && is_legacy_suite_dir "$legacy_root"; then
+                echo "Legacy:    $legacy_root (will migrate automatically on install)"
+            fi
+            exit 0
+        fi
+        installed_tag=unknown
+        if [ -f "$active_rt/suite-tag" ]; then
+            installed_tag=$(cat "$active_rt/suite-tag")
+        fi
+        total_rt=0
+        inactive_rt=0
+        if [ -d "$root/runtimes" ]; then
+            for dir in "$root/runtimes"/suite.*; do
+                [ -d "$dir" ] || continue
+                total_rt=$((total_rt + 1))
+                if [ "$dir" != "$active_rt" ]; then
+                    inactive_rt=$((inactive_rt + 1))
+                fi
+            done
+        fi
+        disk_kb=$(du -sk "$root" 2>/dev/null | awk '{print $1}')
+        disk_human=$(format_kb "${disk_kb:-0}")
+        echo "Status:    installed"
+        echo "Suite tag: $installed_tag"
+        echo "Home:      $root"
+        echo "Active:    $active_rt"
+        echo "Python:    $root/python"
+        echo "Commands:  $bin_dir"
+        for name in $suite_commands; do
+            cmd_ver=unavailable
+            if [ -x "$active_rt/commands/$name" ]; then
+                cmd_ver=$("$active_rt/commands/$name" --version 2>/dev/null || echo unavailable)
+            fi
+            if is_owned_cmd_link "$bin_dir/$name" "$name"; then
+                link_state="linked"
+            elif [ -e "$bin_dir/$name" ] || [ -L "$bin_dir/$name" ]; then
+                link_state="unmanaged file at $bin_dir/$name"
+            else
+                link_state="missing link"
+            fi
+            printf '  - %-10s %s (%s)\n' "$name" "$cmd_ver" "$link_state"
+        done
+        echo "Runtimes:  $total_rt total ($inactive_rt inactive)"
+        echo "Disk use:  $disk_human"
+        if [ -f "$root/install.log" ]; then
+            echo "Log file:  $root/install.log"
+        fi
+        exit 0
+    fi
+
+    # --- Lifecycle action: --clean ---
+    if [ "$action" = "clean" ]; then
+        if [ ! -d "$root/runtimes" ]; then
+            echo "Nothing to clean at $root."
+            exit 0
+        fi
+        active_rt=$(resolve_current_runtime || true)
+        removed_count=0
+        reclaimed_kb=0
+        for dir in "$root/runtimes"/suite.*; do
+            [ -d "$dir" ] || continue
+            if [ -n "$active_rt" ] && [ "$dir" = "$active_rt" ]; then
+                continue
+            fi
+            sz=$(du -sk "$dir" 2>/dev/null | awk '{print $1}')
+            reclaimed_kb=$((reclaimed_kb + ${sz:-0}))
+            rm -rf "$dir"
+            removed_count=$((removed_count + 1))
+        done
+        for stale in "$root"/.install.*; do
+            [ -e "$stale" ] || continue
+            sz=$(du -sk "$stale" 2>/dev/null | awk '{print $1}')
+            reclaimed_kb=$((reclaimed_kb + ${sz:-0}))
+            rm -rf "$stale"
+        done
+        if [ "$removed_count" -eq 0 ] && [ "$reclaimed_kb" -eq 0 ]; then
+            echo "No inactive runtimes to remove."
+        else
+            echo "Removed $removed_count inactive runtime(s), reclaimed $(format_kb "$reclaimed_kb")."
+        fi
+        exit 0
+    fi
+
+    # --- Lifecycle action: --uninstall ---
+    if [ "$action" = "uninstall" ]; then
+        removed_links=0
+        skipped_links=0
+        for name in $suite_commands; do
+            link="$bin_dir/$name"
+            if is_owned_cmd_link "$link" "$name"; then
+                rm -f "$link"
+                removed_links=$((removed_links + 1))
+            elif [ -e "$link" ] || [ -L "$link" ]; then
+                echo "Preserved unrelated file: $link"
+                skipped_links=$((skipped_links + 1))
+            fi
+        done
+
+        zdotdir=$(resolve_zdotdir)
+        stripped_rc=""
+        for rc in "$zdotdir/.zshrc" "$HOME/.zshrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" "$HOME/.bashrc"; do
+            [ -f "$rc" ] || continue
+            case "
+$stripped_rc
+" in
+                *"
+$rc
+"*) continue ;;
+            esac
+            if strip_rc_block "$rc"; then
+                stripped_rc="${stripped_rc:+$stripped_rc
+}$rc"
+            fi
+        done
+        if [ -f "$fish_conf" ] && grep -Fqx '# Chatty laptop suite commands' "$fish_conf" 2>/dev/null; then
+            rm -f "$fish_conf"
+            stripped_rc="${stripped_rc:+$stripped_rc
+}$fish_conf"
+        fi
+
+        removed_root=0
+        if [ -d "$root" ] || [ -L "$root" ]; then
+            rm -rf "$root"
+            removed_root=1
+        fi
+        removed_legacy=0
+        if [ "$os_name" = "Darwin" ] && [ "$legacy_root" != "$root" ] && is_legacy_suite_dir "$legacy_root"; then
+            rm -rf "$legacy_root"
+            removed_legacy=1
+        fi
+
+        if [ "$removed_root" -eq 0 ] && [ "$removed_legacy" -eq 0 ] && [ "$removed_links" -eq 0 ] && [ -z "$stripped_rc" ]; then
+            echo "Chatty Suite does not appear to be installed at $root."
+        else
+            echo "Uninstalled Chatty Suite."
+            if [ "$removed_root" -eq 1 ]; then
+                echo "  Removed runtime home: $root"
+            fi
+            if [ "$removed_legacy" -eq 1 ]; then
+                echo "  Removed legacy home:  $legacy_root"
+            fi
+            if [ "$removed_links" -gt 0 ]; then
+                echo "  Removed $removed_links command symlink(s) from $bin_dir"
+            fi
+            if [ -n "$stripped_rc" ]; then
+                echo "  Cleaned shell PATH entries from:"
+                printf '%s\n' "$stripped_rc" | while IFS= read -r f; do
+                    echo "    - $f"
+                done
+            fi
+        fi
+        echo "Preserved user configuration (~/.config/chatty) and user workspaces (~/Chatty/workspace)."
+        exit 0
+    fi
+
+    # --- Action: install / upgrade ---
+
+    # Step 1: Pre-flight checks
+    echo "[1/5] Checking environment and fetching release manifest ($tag)..."
+
+    if [ "$os_name" = "Darwin" ]; then
+        arch_name=$(uname -m)
+        translated=$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)
+        if [ "$arch_name" != "arm64" ] && [ "$translated" = "1" ]; then
+            cat >&2 <<'EOF'
+Error: This terminal is running under Rosetta 2 (x86_64 emulation) on Apple Silicon.
+Chatty Suite requires a native Apple Silicon (arm64) terminal.
+
+To run natively:
+  1. Start a native shell with: arch -arm64 /bin/zsh
+  2. Or in Finder, select Terminal.app -> Get Info -> uncheck "Open using Rosetta", then reopen Terminal.
+EOF
+            exit 1
+        fi
+        if [ "$arch_name" != "arm64" ] || [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
+            echo 'The laptop suite requires macOS 14 or later in a native Apple Silicon terminal.' >&2
+            exit 1
+        fi
+    else
         echo 'The laptop suite requires macOS 14 or later in a native Apple Silicon terminal.' >&2
         exit 1
     fi
 
-    tag=laptop-2026.11.4
-    manifest_sha=196420ea5612ff1121fdd51683c55d435ce160aa694e660c00d090c9c36d12a9
-    uv_sha=5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca
-    root="$HOME/Library/Application Support/ChattySuite"
     check_destination() {
-        if [ -L "$root/bin" ]; then
-            case "$(readlink "$root/bin")" in
-                "$root"/runtimes/suite.*/commands) return 0 ;;
+        if [ -L "$root/current" ]; then
+            case "$(readlink "$root/current")" in
+                runtimes/suite.*/commands|"$root"/runtimes/suite.*/commands) ;;
+                *)
+                    echo "Cannot activate the suite: $root/current already exists and is not its runtime link." >&2
+                    return 1
+                    ;;
             esac
-        elif [ ! -e "$root/bin" ]; then
-            return 0
+        elif [ -e "$root/current" ]; then
+            echo "Cannot activate the suite: $root/current already exists and is not its runtime link." >&2
+            return 1
         fi
-        echo "Cannot activate the suite: $root/bin already exists and is not its runtime link." >&2
-        return 1
+        if [ -e "$bin_dir" ] && [ ! -d "$bin_dir" ]; then
+            echo "Cannot link commands: $bin_dir already exists and is not a directory." >&2
+            return 1
+        fi
+        for name in $suite_commands; do
+            link="$bin_dir/$name"
+            if [ -L "$link" ]; then
+                if ! is_owned_cmd_link "$link" "$name"; then
+                    echo "Cannot link $name: $link already exists and is not managed by Chatty Suite." >&2
+                    return 1
+                fi
+            elif [ -e "$link" ]; then
+                echo "Cannot link $name: $link already exists and is not managed by Chatty Suite." >&2
+                return 1
+            fi
+        done
+        return 0
     }
+
+    check_disk_space() {
+        min_disk_kb=${CHATTY_SUITE_MIN_DISK_KB:-3145728}
+        probe_dir=$root
+        while [ ! -d "$probe_dir" ]; do
+            parent=$(dirname "$probe_dir")
+            [ "$parent" = "$probe_dir" ] && break
+            probe_dir=$parent
+        done
+        avail_kb=$(df -Pk "$probe_dir" 2>/dev/null | awk 'NR==2 {print $4}')
+        case "$avail_kb" in
+            ''|*[!0-9]*) return 0 ;;
+        esac
+        if [ "$avail_kb" -lt "$min_disk_kb" ]; then
+            avail_human=$(format_kb "$avail_kb")
+            req_human=$(format_kb "$min_disk_kb")
+            echo "Error: Insufficient free disk space at $probe_dir ($avail_human available; at least $req_human required)." >&2
+            echo "Tip: Free disk space or remove older runtimes with: install.sh --clean" >&2
+            exit 1
+        fi
+    }
+
     check_destination
+
+    prev_runtime=$(resolve_current_runtime || true)
+    need_disk_check=1
+    if [ -n "$prev_runtime" ] && [ -f "$prev_runtime/manifest.sha256" ] &&
+        [ "$(cat "$prev_runtime/manifest.sha256")" = "$manifest_sha" ]; then
+        need_disk_check=0
+    fi
+    if [ "$need_disk_check" -eq 1 ]; then
+        check_disk_space
+    fi
+
+    root_parent=$(dirname "$root")
+    (umask "$orig_umask"; mkdir -p "$root_parent")
+    umask 077
     mkdir -p "$root/runtimes"
+    log_file="$root/install.log"
+    printf '=== Chatty Suite %s install ===\n' "$tag" > "$log_file"
     tmp=$(mktemp -d "$root/.install.XXXXXXXX")
     candidate=
-    trap 'rm -rf "$tmp"; if [ -n "$candidate" ]; then rm -rf "$candidate"; fi' EXIT
+    install_succeeded=0
+
+    cleanup() {
+        exit_rc=$?
+        if [ -n "${tmp:-}" ] && [ -d "$tmp" ]; then
+            rm -rf "$tmp"
+        fi
+        if [ -n "${candidate:-}" ] && [ -d "$candidate" ]; then
+            rm -rf "$candidate"
+        fi
+        if [ "$exit_rc" -ne 0 ] && [ "$install_succeeded" -eq 0 ] &&
+            [ -n "${log_file:-}" ] && [ -s "$log_file" ] && [ "$verbose" -eq 0 ]; then
+            echo "--- Last 30 lines of install log ($log_file) ---" >&2
+            tail -n 30 "$log_file" >&2
+            echo "--- Full install log: $log_file ---" >&2
+        fi
+        exit "$exit_rc"
+    }
+    trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
     cd "$tmp"
 
-    fetch() {
-        curl --proto '=https' --fail --silent --show-error --location --retry 3 --output "$2" "$1"
-        printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
+    run_logged() {
+        if [ "$verbose" -eq 1 ]; then
+            status_file="$tmp/cmd.status"
+            rm -f "$status_file"
+            (
+                set +e
+                "$@" 2>&1
+                printf '%s\n' "$?" > "$status_file"
+            ) | tee -a "$log_file"
+            cmd_rc=$(cat "$status_file" 2>/dev/null || echo 1)
+            return "$cmd_rc"
+        else
+            "$@" >> "$log_file" 2>&1
+        fi
     }
+
+    fetch() {
+        fetch_url=$1
+        fetch_dest=$2
+        fetch_sha=$3
+        printf 'Downloading %s\n' "$fetch_url" >> "$log_file"
+        if ! run_logged curl --proto '=https' --fail --silent --show-error --location --retry 3 --output "$fetch_dest" "$fetch_url"; then
+            cat >&2 <<EOF
+Error: Failed to download $fetch_url
+If you are on an institutional or corporate network, check your proxy and TLS CA settings:
+  export HTTPS_PROXY="http://proxy.example:8080"
+  export CURL_CA_BUNDLE="/path/to/institutional-ca.pem"
+EOF
+            return 1
+        fi
+        printf '%s  %s\n' "$fetch_sha" "$fetch_dest" | run_logged shasum -a 256 -c -
+    }
+
     field() { plutil -extract "$1" raw -expect string manifest.json; }
+
     fetch "https://github.com/lanl/chatty/releases/download/$tag/manifest.json" manifest.json "$manifest_sha"
     [ "$(field tag)" = "$tag" ]
     python_version=$(field python)
@@ -46,73 +585,309 @@ install_suite() (
     healthy() {
         "$1/bin/python" -I -m pip --isolated check &&
             "$1/bin/python" -I -c 'from torch import tensor; from faiss import IndexFlatIP; import litkit.cli' || return 1
-        for name in chatty text-fetch litkit; do
+        for name in $suite_commands; do
             version=$("$1/commands/$name" --version) || return 1
             [ "${version##* }" = "$(field "projects.$name.version")" ] || return 1
         done
     }
 
-    active=$(readlink "$root/bin" || true)
-    runtime=${active%/commands}
-    if [ -n "$runtime" ] && [ -f "$runtime/manifest.sha256" ] &&
-        [ "$(cat "$runtime/manifest.sha256")" = "$manifest_sha" ] && healthy "$runtime"; then
-        echo "Using installed $tag."
+    reused_runtime=0
+    active_runtime=$prev_runtime
+    if [ -n "$prev_runtime" ] && [ -f "$prev_runtime/manifest.sha256" ] &&
+        [ "$(cat "$prev_runtime/manifest.sha256")" = "$manifest_sha" ] &&
+        run_logged healthy "$prev_runtime"; then
+        reused_runtime=1
+        echo "[2/5] Private Python ($python_version) is already set up."
+        echo "[3/5] Verified suite packages are already installed."
+        echo "[4/5] Verifying commands and runtime housekeeping..."
+        if [ ! -f "$prev_runtime/suite-tag" ]; then
+            printf '%s\n' "$tag" > "$prev_runtime/suite-tag"
+        fi
     else
+        check_disk_space
+        echo "[2/5] Setting up private Python ($python_version)..."
         fetch 'https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-apple-darwin.tar.gz' uv.tar.gz "$uv_sha"
-        tar -xzf uv.tar.gz uv-aarch64-apple-darwin/uv
+        run_logged tar -xzf uv.tar.gz uv-aarch64-apple-darwin/uv
         candidate=$(mktemp -d "$root/runtimes/suite.XXXXXXXX")
         export UV_PYTHON_INSTALL_DIR="$root/python"
         # uv optionally runs install_name_tool for extension builds. On a stock Mac
         # that executable is a shim that opens the Xcode installation dialog.
-        PATH="$tmp/uv-aarch64-apple-darwin" ./uv-aarch64-apple-darwin/uv venv --quiet \
-            --no-config --no-project --managed-python --python "$python_version" "$candidate"
+        run_uv_venv() {
+            PATH="$tmp/uv-aarch64-apple-darwin" ./uv-aarch64-apple-darwin/uv venv --quiet \
+                --no-config --no-project --managed-python --python "$python_version" "$candidate"
+        }
+        run_logged run_uv_venv
         py="$candidate/bin/python"
-        "$py" -I -m ensurepip
-        "$py" -I -m pip --isolated --disable-pip-version-check install --no-index --only-binary=:all: --require-hashes \
+        run_logged "$py" -I -m ensurepip
+
+        echo "[3/5] Installing verified suite packages (chatty, text-fetch, litkit)..."
+        run_logged "$py" -I -m pip --isolated --disable-pip-version-check install --no-index --only-binary=:all: --require-hashes \
             --report "$candidate/pip-report.json" -r requirements.txt
+
+        echo "[4/5] Verifying runtime health and activating commands..."
         mkdir "$candidate/commands"
-        for name in chatty text-fetch litkit; do
+        for name in $suite_commands; do
             ln -s "../bin/$name" "$candidate/commands/$name"
         done
-        healthy "$candidate"
-        echo "$manifest_sha" > "$candidate/manifest.sha256"
-        ln -s "$candidate/commands" next
+        run_logged healthy "$candidate"
+        printf '%s\n' "$manifest_sha" > "$candidate/manifest.sha256"
+        printf '%s\n' "$tag" > "$candidate/suite-tag"
+        candidate_name=$(basename "$candidate")
+        ln -s "runtimes/$candidate_name/commands" next
         # Replace the link atomically. Keep cleanup armed until the switch succeeds.
         check_destination
         trap '' HUP INT TERM
-        "$py" -I -c 'import os, sys; os.replace("next", sys.argv[1])' "$root/bin" </dev/null
+        "$py" -I -c 'import os, sys; os.replace("next", sys.argv[1])' "$root/current" </dev/null
+        active_runtime=$candidate
         candidate=
         trap 'exit 1' HUP INT TERM
     fi
 
-    add_path() {
-        if ! grep -Fqx '# Chatty laptop suite commands' "$1" 2>/dev/null; then
-            cat >> "$1" <<'PROFILE'
+    # Link chatty, text-fetch, and litkit into $bin_dir atomically (under normal umask).
+    (umask "$orig_umask"; mkdir -p "$bin_dir")
+    for name in $suite_commands; do
+        link_tmp="$bin_dir/.chatty-suite-$name.$$"
+        rm -f "$link_tmp"
+        (umask "$orig_umask"; ln -s "$root/current/$name" "$link_tmp")
+        mv -f "$link_tmp" "$bin_dir/$name"
+    done
 
-# Chatty laptop suite commands
-case ":$PATH:" in
-    *":$HOME/Library/Application Support/ChattySuite/bin:"*) ;;
-    *) export PATH="$HOME/Library/Application Support/ChattySuite/bin:$PATH" ;;
-esac
-PROFILE
-        fi
-    }
-    # A terminal can start either shell regardless of the account's login shell.
-    # zsh reads .zshenv even when ZDOTDIR was never exported to this installer.
-    /bin/zsh -c 'print -r -- "${ZDOTDIR:-$HOME}" > "$1"' zsh "$tmp/zdotdir"
-    zdotdir=$(cat "$tmp/zdotdir")
-    mkdir -p "$zdotdir"
-    add_path "$zdotdir/.zshrc"
-    profile="$HOME/.bash_profile"
-    for name in .bash_profile .bash_login .profile; do
-        if [ -f "$HOME/$name" ] && [ -r "$HOME/$name" ]; then
-            profile="$HOME/$name"
-            break
+    # Auto-prune stale runtimes: retain active + at most 1 previous runtime.
+    pruned_count=0
+    keep_prev=
+    if [ -n "$prev_runtime" ] && [ "$prev_runtime" != "$active_runtime" ] && [ -d "$prev_runtime" ]; then
+        keep_prev=$prev_runtime
+    else
+        # Pick the newest remaining runtime (if any) as the 1 retained previous runtime.
+        keep_prev=$(ls -1dt "$root/runtimes"/suite.* 2>/dev/null | while IFS= read -r d; do
+            [ -d "$d" ] || continue
+            if [ "$d" != "$active_runtime" ]; then
+                printf '%s\n' "$d"
+                break
+            fi
+        done || true)
+    fi
+    for dir in "$root/runtimes"/suite.*; do
+        [ -d "$dir" ] || continue
+        if [ "$dir" != "$active_runtime" ] && [ "$dir" != "$keep_prev" ]; then
+            rm -rf "$dir"
+            pruned_count=$((pruned_count + 1))
         fi
     done
-    add_path "$profile"
-    add_path "$HOME/.bashrc"
-    echo "Installed $tag. Open a new terminal and run chatty --version."
+
+    # Migrate legacy ~/Library/Application Support/ChattySuite after new runtime is active.
+    migrated_legacy=0
+    if [ "$os_name" = "Darwin" ] && [ "$legacy_root" != "$root" ] && is_legacy_suite_dir "$legacy_root"; then
+        rm -rf "$legacy_root"
+        migrated_legacy=1
+    fi
+
+    # Step 5: Shell PATH configuration
+    echo "[5/5] Configuring shell PATH..."
+
+    case ":$PATH:" in
+        *":$bin_dir:"*|*":$bin_dir/:"*) path_has_bin=1 ;;
+        *) path_has_bin=0 ;;
+    esac
+
+    if [ "$bin_dir" = "$HOME/.local/bin" ]; then
+        rc_path_expr='$HOME/.local/bin'
+        fish_path_expr='$HOME/.local/bin'
+    else
+        rc_path_expr=$(escape_dq "$bin_dir")
+        fish_path_expr=$rc_path_expr
+    fi
+
+    write_rc_block() {
+        cat <<EOF
+# Chatty laptop suite commands
+case ":\$PATH:" in
+    *":$rc_path_expr:"*) ;;
+    *) export PATH="$rc_path_expr:\$PATH" ;;
+esac
+EOF
+    }
+
+    expected_rc_line="    *\":$rc_path_expr:\"*) ;;"
+    modified_rc_files=""
+    record_modified_rc() {
+        case "
+$modified_rc_files
+" in
+            *"
+$1
+"*) ;;
+            *) modified_rc_files="${modified_rc_files:+$modified_rc_files
+}$1" ;;
+        esac
+    }
+
+    update_rc_file() {
+        rc_file=$1
+        allow_create=$2
+        need_add=$3
+
+        if [ ! -f "$rc_file" ]; then
+            if [ "$allow_create" -eq 0 ] || [ "$need_add" -eq 0 ]; then
+                return 0
+            fi
+            (umask "$orig_umask"; mkdir -p "$(dirname "$rc_file")")
+            (umask "$orig_umask"; write_rc_block > "$rc_file")
+            record_modified_rc "$rc_file"
+            return 0
+        fi
+
+        has_block=0
+        if grep -Fqx '# Chatty laptop suite commands' "$rc_file" 2>/dev/null; then
+            has_block=1
+        fi
+        has_legacy=0
+        if grep -Fq 'Library/Application Support/ChattySuite/bin' "$rc_file" 2>/dev/null; then
+            has_legacy=1
+        fi
+        has_expected=0
+        if [ "$has_block" -eq 1 ] && [ "$has_legacy" -eq 0 ] &&
+            grep -Fqx "$expected_rc_line" "$rc_file" 2>/dev/null; then
+            has_expected=1
+        fi
+
+        if [ "$need_add" -eq 1 ] && [ "$has_expected" -eq 1 ]; then
+            return 0
+        fi
+        if [ "$need_add" -eq 0 ] && [ "$has_legacy" -eq 0 ]; then
+            return 0
+        fi
+
+        changed=0
+        if [ "$has_block" -eq 1 ]; then
+            if strip_rc_block "$rc_file"; then
+                changed=1
+            fi
+        fi
+        if [ "$need_add" -eq 1 ]; then
+            if [ -s "$rc_file" ]; then
+                printf '\n' >> "$rc_file"
+            fi
+            write_rc_block >> "$rc_file"
+            changed=1
+        fi
+        if [ "$changed" -eq 1 ]; then
+            record_modified_rc "$rc_file"
+        fi
+    }
+
+    update_fish_config() {
+        allow_create=$1
+        need_add=$2
+        if [ "$need_add" -eq 0 ]; then
+            if [ -f "$fish_conf" ] && grep -Fq 'Library/Application Support/ChattySuite/bin' "$fish_conf" 2>/dev/null; then
+                rm -f "$fish_conf"
+                record_modified_rc "$fish_conf"
+            fi
+            return 0
+        fi
+        if [ -d "$fish_dir" ] || [ "$allow_create" -eq 1 ]; then
+            (umask "$orig_umask"; mkdir -p "$fish_dir/conf.d")
+            fish_content=$(cat <<EOF
+# Chatty laptop suite commands
+if not contains -- "$fish_path_expr" \$PATH
+    set -gx PATH "$fish_path_expr" \$PATH
+end
+EOF
+)
+            if [ ! -f "$fish_conf" ] || [ "$(cat "$fish_conf")" != "$fish_content" ]; then
+                (umask "$orig_umask"; printf '%s\n' "$fish_content" > "$fish_conf")
+                record_modified_rc "$fish_conf"
+            fi
+        fi
+    }
+
+    if [ "$no_modify_path" -eq 0 ]; then
+        need_path=1
+        if [ "$path_has_bin" -eq 1 ]; then
+            need_path=0
+        fi
+        login_shell=$(basename "${SHELL:-}")
+        zdotdir=$(resolve_zdotdir)
+
+        zsh_create=0
+        [ "$login_shell" = "zsh" ] && zsh_create=1
+        update_rc_file "$zdotdir/.zshrc" "$zsh_create" "$need_path"
+        if [ "$zdotdir" != "$HOME" ] && [ -f "$HOME/.zshrc" ]; then
+            update_rc_file "$HOME/.zshrc" 0 0
+        fi
+
+        bash_create=0
+        [ "$login_shell" = "bash" ] && bash_create=1
+        found_bash_profile=0
+        for name in .bash_profile .bash_login .profile; do
+            if [ -f "$HOME/$name" ]; then
+                if [ "$found_bash_profile" -eq 0 ]; then
+                    found_bash_profile=1
+                    update_rc_file "$HOME/$name" 0 "$need_path"
+                else
+                    update_rc_file "$HOME/$name" 0 0
+                fi
+            fi
+        done
+        if [ "$found_bash_profile" -eq 0 ] && [ "$bash_create" -eq 1 ]; then
+            update_rc_file "$HOME/.bash_profile" 1 "$need_path"
+        fi
+        update_rc_file "$HOME/.bashrc" "$bash_create" "$need_path"
+
+        fish_create=0
+        [ "$login_shell" = "fish" ] && fish_create=1
+        update_fish_config "$fish_create" "$need_path"
+
+        case "$login_shell" in
+            zsh|bash|fish) ;;
+            *) update_rc_file "$HOME/.profile" 1 "$need_path" ;;
+        esac
+    fi
+
+    # Collect installed tool versions for the completion summary.
+    chatty_ver=$("$active_runtime/commands/chatty" --version)
+    text_fetch_ver=$("$active_runtime/commands/text-fetch" --version)
+    litkit_ver=$("$active_runtime/commands/litkit" --version)
+
+    install_succeeded=1
+
+    echo ""
+    if [ "$reused_runtime" -eq 1 ]; then
+        echo "Using installed $tag."
+    else
+        echo "Installed $tag."
+    fi
+    echo "  Versions:  $chatty_ver | $text_fetch_ver | $litkit_ver"
+    echo "  Commands:  $bin_dir/{chatty,text-fetch,litkit}"
+    echo "  Runtime:   $root"
+    echo "  Log:       $log_file"
+    if [ "$migrated_legacy" -eq 1 ]; then
+        echo "  Migrated:  Removed legacy install at $legacy_root"
+    fi
+    if [ "$pruned_count" -gt 0 ]; then
+        echo "  Pruned:    Removed $pruned_count older runtime(s)"
+    fi
+    if [ "$no_modify_path" -eq 1 ]; then
+        echo "  Shell rc:  Not modified (--no-modify-path)"
+    elif [ -n "$modified_rc_files" ]; then
+        echo "  Shell rc:  Updated:"
+        printf '%s\n' "$modified_rc_files" | while IFS= read -r f; do
+            echo "    - $f"
+        done
+    fi
+    echo ""
+    if [ "$path_has_bin" -eq 1 ]; then
+        echo "$bin_dir is already on your PATH — commands are ready to use now."
+    else
+        echo "To use the commands in this terminal right now, run:"
+        if [ "$(basename "${SHELL:-}")" = "fish" ]; then
+            echo "  set -gx PATH \"$fish_path_expr\" \$PATH"
+        else
+            echo "  export PATH=\"$rc_path_expr:\$PATH\""
+        fi
+        echo "Or open a new terminal and run: chatty --version"
+    fi
 )
 
-install_suite
+install_suite "$@"
