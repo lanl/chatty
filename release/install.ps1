@@ -8,7 +8,7 @@ param(
     [string]$Prefix
 )
 
-& {
+function Invoke-SuiteLifecycle {
     $ErrorActionPreference = 'Stop'
     $PSNativeCommandUseErrorActionPreference = $false
     $ProgressPreference = 'SilentlyContinue'
@@ -18,13 +18,6 @@ param(
     $uvSha = 'edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb'
     $suiteCommands = @('chatty', 'text-fetch', 'litkit')
 
-    if ($Prefix) {
-        $root = [IO.Path]::GetFullPath($Prefix)
-    } elseif ($env:CHATTY_SUITE_HOME) {
-        $root = [IO.Path]::GetFullPath($env:CHATTY_SUITE_HOME)
-    } else {
-        $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ChattySuite'
-    }
     $runtimes = Join-Path $root 'runtimes'
     $logFile = Join-Path $root 'install.log'
     $owned = '^' + [regex]::Escape("$runtimes\") + 'suite\.[0-9a-f]{12}\\commands$'
@@ -63,7 +56,7 @@ param(
                     ((Test-Path -LiteralPath (Join-Path $dir 'pip-report.json') -PathType Leaf) -and
                      (Test-Path -LiteralPath (Join-Path $dir 'commands') -PathType Container) -and
                      (Test-Path -LiteralPath $marker -PathType Leaf) -and
-                     (Get-Content -LiteralPath $marker -Raw).Trim() -match '^[0-9a-f]{64}$')
+                     ([string](Get-Content -LiteralPath $marker -Raw)).Trim() -match '^[0-9a-f]{64}$')
                 )
             }
     }
@@ -82,10 +75,27 @@ param(
         }
     }
 
-    function Get-ActiveRuntime($RegKey, $RawOpt) {
+    function Get-PathRuntime($RegKey, $RawOpt) {
+        if (-not $RegKey) { return $null }
         $userPath = $RegKey.GetValue('Path', '', $RawOpt)
         $activeCmds = $userPath -split ';' | Where-Object { $_ -match $owned } | Select-Object -First 1
         if ($activeCmds) { return (Split-Path -Parent $activeCmds) }
+        return $null
+    }
+
+    # PATH is optional. Store the selected runtime atomically under this suite home.
+    $stateKey = 'HKEY_CURRENT_USER\Software\LANL\ChattySuite\Installations'
+    function Get-ActiveRuntime($RegKey, $RawOpt) {
+        $selected = [Microsoft.Win32.Registry]::GetValue($stateKey, $root, $null)
+        if ($selected -and $selected -match '^suite\.[0-9a-f]{12}$') {
+            $selectedPath = Join-Path $runtimes $selected
+            if (Test-Path -LiteralPath $selectedPath -PathType Container) { return $selectedPath }
+        }
+        $legacy = Get-PathRuntime $RegKey $RawOpt
+        if ($legacy -and (Test-Path -LiteralPath $legacy -PathType Container)) { return $legacy }
+        # Older -NoModifyPath installs may have only a verified runtime on disk.
+        $found = @(Get-ManagedRuntimes)
+        if ($found.Count -eq 1) { return $found[0].FullName }
         return $null
     }
 
@@ -105,7 +115,7 @@ param(
         $registry = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $false)
         $raw = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
         try {
-            $activeRt = if ($registry) { Get-ActiveRuntime $registry $raw } else { $null }
+            $activeRt = Get-ActiveRuntime $registry $raw
         } finally {
             if ($registry) { $registry.Close() }
         }
@@ -145,14 +155,16 @@ param(
         $registry = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $false)
         $raw = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
         try {
-            $activeRt = if ($registry) { Get-ActiveRuntime $registry $raw } else { $null }
+            $activeRt = Get-ActiveRuntime $registry $raw
+            $pathRuntime = Get-PathRuntime $registry $raw
         } finally {
             if ($registry) { $registry.Close() }
         }
+        if (-not $activeRt -and @(Get-ManagedRuntimes).Count) { throw "Cannot identify the active suite. Rerun the installer before cleaning." }
         $removed = 0
         [long]$reclaimed = 0
         foreach ($dir in @(Get-ManagedRuntimes)) {
-            if ($activeRt -and $dir.FullName -eq $activeRt) { continue }
+            if ($dir.FullName -in @($activeRt, $pathRuntime)) { continue }
             $reclaimed += Get-DirectorySize $dir.FullName
             Remove-Item -LiteralPath $dir.FullName -Recurse -Force
             $removed++
@@ -211,6 +223,10 @@ param(
         }
         Remove-EmptyDirectory $runtimes
         Remove-EmptyDirectory $root
+        $state = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\LANL\ChattySuite\Installations', $true)
+        if ($state) {
+            try { $state.DeleteValue($root, $false) } finally { $state.Close() }
+        }
         if ($pathCleaned) { Send-EnvironmentChange }
         Write-Host "Uninstalled Chatty Suite from $root."
         Write-Host 'Preserved user configuration (%USERPROFILE%\.config\chatty) and user workspaces (%USERPROFILE%\Chatty\workspace).'
@@ -381,25 +397,30 @@ param(
             [IO.File]::WriteAllText((Join-Path $candidate 'manifest.sha256'), $manifestSha)
             [IO.File]::WriteAllText((Join-Path $candidate 'suite-tag'), $tag)
 
-            if (-not $NoModifyPath) {
-                # Re-read the user's PATH after the download. Keep unrelated entries and their type.
-                $userPath = $registry.GetValue('Path', $null, $raw)
-                $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
-                if ($null -ne $userPath) { $kind = $registry.GetValueKind('Path') }
-                $others = @($userPath -split ';' | Where-Object { $_ -and $_ -notmatch $owned })
-                $registry.SetValue('Path', (@($commands) + $others -join ';'), $kind)
-                # Tell Explorer to pass the new user environment to newly launched terminals.
-                $notify = "import ctypes; ctypes.windll.user32.SendMessageTimeoutW(65535, 26, 0, 'Environment', 2, 2000, None)"
-                Invoke-Checked $py @('-I', '-c', $notify)
-            }
             $activeRuntime = $candidate
-            $candidate = $null
+        }
+
+        [Microsoft.Win32.Registry]::SetValue($stateKey, $root, (Split-Path -Leaf $activeRuntime))
+        # From this point the selected runtime must survive any PATH notification failure.
+        $candidate = $null
+        $commands = Join-Path $activeRuntime 'commands'
+        $pathRuntime = Get-PathRuntime $registry $raw
+        if (-not $NoModifyPath -and $pathRuntime -ne $activeRuntime) {
+            $userPath = $registry.GetValue('Path', $null, $raw)
+            $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+            if ($null -ne $userPath) { $kind = $registry.GetValueKind('Path') }
+            $others = @($userPath -split ';' | Where-Object { $_ -and $_ -notmatch $owned })
+            $registry.SetValue('Path', (@($commands) + $others -join ';'), $kind)
+            Send-EnvironmentChange
+            $pathRuntime = $activeRuntime
         }
 
         # Auto-prune stale runtimes: retain active + at most 1 previous runtime.
         $prunedCount = 0
         $keepPrev = $null
-        if ($prevRuntime -and $prevRuntime -ne $activeRuntime -and (Test-Path -LiteralPath $prevRuntime)) {
+        if ($pathRuntime -and $pathRuntime -ne $activeRuntime -and (Test-Path -LiteralPath $pathRuntime)) {
+            $keepPrev = $pathRuntime
+        } elseif ($prevRuntime -and $prevRuntime -ne $activeRuntime -and (Test-Path -LiteralPath $prevRuntime)) {
             $keepPrev = $prevRuntime
         } else {
             $other = Get-ManagedRuntimes |
@@ -444,7 +465,11 @@ param(
             Write-Host '  User PATH: Not modified (-NoModifyPath)'
         }
         Write-Host ''
-        Write-Host 'Close Windows Terminal, reopen it, and run: chatty --version'
+        if ($NoModifyPath) {
+            Write-Host "Run the installed commands from $commands."
+        } else {
+            Write-Host 'Close Windows Terminal, reopen it, and run: chatty --version'
+        }
     } catch {
         if (-not $installSucceeded -and -not $VerboseOutput -and (Test-Path -LiteralPath $logFile)) {
             Write-Host "--- Last 30 lines of install log ($logFile) ---"
@@ -457,5 +482,33 @@ param(
         $env:UV_PYTHON_INSTALL_DIR = $pythonDir
         if ($candidate -and (Test-Path -LiteralPath $candidate)) { Remove-Item -LiteralPath $candidate -Recurse -Force }
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    }
+}
+
+& {
+    $ErrorActionPreference = 'Stop'
+    if ($Prefix) {
+        $root = [IO.Path]::GetFullPath($Prefix)
+    } elseif ($env:CHATTY_SUITE_HOME) {
+        $root = [IO.Path]::GetFullPath($env:CHATTY_SUITE_HOME)
+    } else {
+        $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ChattySuite'
+    }
+    $root = [IO.DirectoryInfo]::new($root).FullName
+    if ($root.Length -gt [IO.Path]::GetPathRoot($root).Length) { $root = $root.TrimEnd([char[]]'\/') }
+    if ($Status) { Invoke-SuiteLifecycle; return }
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToUpperInvariant())))
+    } finally { $hash.Dispose() }
+    $mutex = [Threading.Mutex]::new($false, "Global\ChattySuite-$digest")
+    $held = $false
+    try {
+        try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
+        if (-not $held) { throw "Another Chatty Suite operation is in progress at $root. Retry after it finishes." }
+        Invoke-SuiteLifecycle
+    } finally {
+        if ($held) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
     }
 }

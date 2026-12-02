@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -243,8 +244,17 @@ print(cur)
         _write_executable(
             self.tools / "curl",
             f"""#!{sys.executable}
-import os, pathlib, shutil, sys
+import os, pathlib, shutil, sys, time
 
+if gate := os.environ.get("FAKE_CURL_GATE"):
+    gate = pathlib.Path(gate)
+    (gate / "downloading").touch()
+    for _ in range(600):
+        if (gate / "continue").exists():
+            break
+        time.sleep(.05)
+    else:
+        sys.exit("Timed out waiting for the test download")
 if os.environ.get("FAKE_CURL_FAIL") == "1":
     print("curl: (7) Failed to connect", file=sys.stderr)
     sys.exit(7)
@@ -361,6 +371,33 @@ def test_uninstall_preserves_shared_prefix_and_unowned_entries(
     assert sibling.read_text() == "personal workspace"
     assert {p.name for p in prefix.iterdir()} == {"workspace.txt", "runtimes"}
     assert list(other.parents[1].iterdir()) == [other.parent]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_overlapping_lifecycle_commands_preserve_install(harness: FakeInstallerHarness) -> None:
+    gate = harness.tmp_path
+    with subprocess.Popen(
+        ["/bin/sh", str(harness.script)],
+        env=harness.env(FAKE_CURL_GATE=str(gate)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as installing:
+        try:
+            deadline = time.monotonic() + 15
+            while not (gate / "downloading").exists():
+                assert installing.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            for args in (("--clean",), ("--uninstall",), ()):
+                busy = harness.run(*args)
+                assert busy.returncode and "operation is in progress" in busy.stderr, busy
+        finally:
+            (gate / "continue").touch()
+        _, errors = installing.communicate(timeout=30)
+        assert installing.returncode == 0, errors
+    assert "installed" in harness.run("--status").stdout
+    harness.run("--clean").check_returncode()
+    harness.run("--uninstall").check_returncode()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")

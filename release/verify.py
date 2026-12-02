@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -115,6 +116,39 @@ def install(command: str, cwd: Path, env: dict[str, str]) -> None:
         else ["/bin/sh", "-c"]
     )
     subprocess.run([*shell, command], cwd=cwd, env=env, stdin=subprocess.DEVNULL, check=True)
+
+
+def check_windows_no_modify_path(command: str, root: Path, cwd: Path, env: dict[str, str]) -> Path:
+    get_path = "[Environment]::GetEnvironmentVariable('Path','User')"
+    prior_path = fresh_shell(get_path, cwd, env)
+    shell = ["powershell.exe", "-NoProfile", "-NonInteractive"]
+    with subprocess.Popen(
+        [*shell, "-Command", command + " -NoModifyPath"], cwd=cwd, env=env
+    ) as proc:
+        deadline = time.monotonic() + 120
+        while not (root / "install.log").exists():
+            assert proc.poll() is None and time.monotonic() < deadline, "Installer did not start"
+            time.sleep(0.1)
+        busy = subprocess.run(
+            [*shell, "-ExecutionPolicy", "Bypass", "-File", str(HERE / "install.ps1"), "-Clean"],
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert busy.returncode and "operation is in progress" in busy.stderr, busy
+        assert proc.wait(timeout=1200) == 0
+    (active,) = (root / "runtimes").glob("suite.*")
+    stale = root / "runtimes/suite.000000000000"
+    stale.mkdir()
+    (stale / ".chatty-suite-runtime").touch()
+    status = fresh_shell(command + " -Status", cwd, env)
+    assert "Status:    installed" in status and str(active) in status, status
+    install(command + " -Clean", cwd, env)
+    assert list((root / "runtimes").iterdir()) == [active]
+    assert fresh_shell(get_path, cwd, env) == prior_path
+    subprocess.run([str(active / "commands/chatty.exe"), "--version"], cwd=cwd, env=env, check=True)
+    return active
 
 
 def check_mac_destination(root: Path, bin_dir: Path, cwd: Path, env: dict[str, str]) -> None:
@@ -558,7 +592,10 @@ def verify(target: str, evidence: Path) -> None:
             (user_home / ".zshenv").write_text('ZDOTDIR="$HOME/.config/zsh settings"\n')
             (user_home / ".config/fish").mkdir(parents=True)
         print(command, flush=True)
+        manual_runtime = check_windows_no_modify_path(command, root, cwd, env) if WINDOWS else None
         install(command, cwd, env)
+        if manual_runtime:
+            assert command_path("chatty", cwd, env).resolve().parent.parent == manual_runtime
         work = cwd / "research project"
         work.mkdir()
 
@@ -625,7 +662,7 @@ def verify(target: str, evidence: Path) -> None:
             "repair": "replaced runtime with missing FAISS extensions",
             "invalid_manifest": "rejected, prior runtime still active",
             "symlink_collision_guard": "passed" if not WINDOWS else "n/a",
-            "uninstall": "passed" if not WINDOWS else "n/a",
+            "uninstall": "passed",
             "quickstart": "published install, cold model cache, Markdown/TXT/PDF import, CPU retrieval, physical PDF page citation",
             "upgrade": upgrade,
             "pip": report["pip_version"],

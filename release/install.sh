@@ -397,6 +397,41 @@ end
         exit 0
     fi
 
+    # An inherited open directory descriptor holds the kernel lock even after Perl
+    # exits. The kernel releases it on process exit, including an interrupted install.
+    lock_directory() {
+        perl -MFcntl=:flock -e '
+            flock(STDIN, LOCK_EX | LOCK_NB) or die "Another Chatty Suite operation is in progress at $ARGV[0]. Retry after it finishes.\n";
+            my @held = stat(STDIN);
+            my @path = stat($ARGV[0]);
+            die "Suite home changed. Retry the operation.\n" unless @path && $held[0] == $path[0] && $held[1] == $path[1];
+        ' "$1"
+    }
+
+    lock_existing_homes() {
+        exec 9<"$root"
+        lock_directory "$root" <&9
+        if [ "$os_name" = Darwin ] && owned_home "$legacy_root" && ! [ "$root" -ef "$legacy_root" ]; then
+            exec 8<"$legacy_root"
+            lock_directory "$legacy_root" <&8
+        fi
+    }
+
+    temporary_home=0
+    default_root=$(normalize_path "${XDG_DATA_HOME:-$HOME/.local/share}/chatty-suite")
+    if [ "$action" = clean ] || [ "$action" = uninstall ]; then
+        if [ ! -d "$root" ]; then
+            if [ "$action" = uninstall ] && [ "$root" = "$default_root" ] && [ "$os_name" = Darwin ] && owned_home "$legacy_root"; then
+                (umask 077; mkdir -p "$root")
+                temporary_home=1
+            else
+                echo "No suite files at $root."
+                exit 0
+            fi
+        fi
+        lock_existing_homes
+    fi
+
     # --- Lifecycle action: --clean ---
     if [ "$action" = "clean" ]; then
         if ! owned_home "$root"; then
@@ -432,7 +467,7 @@ end
 
     # --- Lifecycle action: --uninstall ---
     if [ "$action" = "uninstall" ]; then
-        if ! owned_home "$root" && { [ "$os_name" != Darwin ] || ! owned_home "$legacy_root"; }; then
+        if ! owned_home "$root" && { [ "$root" != "$default_root" ] || [ "$os_name" != Darwin ] || ! owned_home "$legacy_root"; }; then
             echo "No suite files to uninstall at $root."
             exit 0
         fi
@@ -472,11 +507,12 @@ $rc
 
         removed_root=0
         if owned_home "$root"; then
-            remove_suite_files "$root" current
+            if [ "$root" -ef "$legacy_root" ]; then remove_suite_files "$root" bin
+            else remove_suite_files "$root" current; fi
             removed_root=1
         fi
         removed_legacy=0
-        if [ "$os_name" = "Darwin" ] && [ "$legacy_root" != "$root" ] && owned_home "$legacy_root"; then
+        if [ "$os_name" = "Darwin" ] && [ "$root" = "$default_root" ] && [ "$legacy_root" != "$root" ] && owned_home "$legacy_root"; then
             remove_suite_files "$legacy_root" bin
             removed_legacy=1
         fi
@@ -501,6 +537,7 @@ $rc
                 done
             fi
         fi
+        if [ "${temporary_home:-0}" = 1 ]; then rmdir "$root" 2>/dev/null || :; fi
         echo "Preserved user configuration (~/.config/chatty) and user workspaces (~/Chatty/workspace)."
         exit 0
     fi
@@ -588,6 +625,10 @@ EOF
 
     check_destination
 
+    (umask "$orig_umask"; mkdir -p "$(dirname "$root")")
+    (umask 077; mkdir -p "$root")
+    lock_existing_homes
+    check_destination
     prev_runtime=$(resolve_current_runtime || true)
     need_disk_check=1
     if [ -n "$prev_runtime" ] && [ -f "$prev_runtime/manifest.sha256" ] &&
@@ -598,8 +639,6 @@ EOF
         check_disk_space
     fi
 
-    root_parent=$(dirname "$root")
-    (umask "$orig_umask"; mkdir -p "$root_parent")
     umask 077
     for reserved in "$root" "$root/runtimes" "$root/python" "$root/install.log" "$root/.chatty-suite-home"; do
         [ ! -L "$reserved" ] || { echo "Cannot install through a symbolic link: $reserved" >&2; exit 1; }
@@ -779,7 +818,7 @@ EOF
 
     # Migrate legacy ~/Library/Application Support/ChattySuite after new runtime is active.
     migrated_legacy=0
-    if [ "$os_name" = "Darwin" ] && [ "$legacy_root" != "$root" ] && owned_home "$legacy_root"; then
+    if [ "$os_name" = "Darwin" ] && [ "$legacy_root" != "$root" ] && ! [ "$legacy_root" -ef "$root" ] && owned_home "$legacy_root"; then
         remove_suite_files "$legacy_root" bin
         migrated_legacy=1
     fi
