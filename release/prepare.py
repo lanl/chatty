@@ -16,7 +16,23 @@ HERE = Path(__file__).resolve().parent
 SOURCES = json.loads((HERE / "sources.json").read_text())
 PYTHON = (HERE / ".python-version").read_text().strip()
 BASE = f"https://github.com/lanl/chatty/releases/download/{SOURCES['tag']}"
-PLATFORMS = {("Darwin", "arm64"): "macos-arm64", ("Windows", "AMD64"): "windows-x64"}
+PLATFORMS = {
+    ("Darwin", "arm64"): "macos-arm64",
+    ("Windows", "AMD64"): "windows-x64",
+    ("Linux", "x86_64"): "linux-x86_64",
+    ("Linux", "aarch64"): "linux-arm64",
+}
+# PyPI's Linux x86_64 torch pulls in CUDA. Use the publisher's pinned CPU wheels.
+TORCH_CPU = {
+    "linux-x86_64": (
+        "https://download-r2.pytorch.org/whl/cpu/torch-2.6.0%2Bcpu-cp312-cp312-linux_x86_64.whl",
+        "59e78aa0c690f70734e42670036d6b541930b8eabbaa18d94e090abf14cc4d91",
+    ),
+    "linux-arm64": (
+        "https://download-r2.pytorch.org/whl/cpu/torch-2.6.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "318290e8924353c61b125cdc8768d15208704e279e7757c113b9620740deca98",
+    ),
+}
 
 
 def digest(path: Path) -> str:
@@ -102,6 +118,9 @@ def resolve(out: Path) -> None:
     roots = [
         f"{p}{'[rag]' if p == 'chatty' else ''} @ {wheel_path(out, p).as_uri()}" for p in projects
     ]
+    if target in TORCH_CPU:
+        url, sha = TORCH_CPU[target]
+        roots.append(f"torch @ {url}#sha256={sha}")
     with TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
         subprocess.run(
@@ -140,6 +159,9 @@ def resolve(out: Path) -> None:
             ):
                 raise ValueError(f"Unexpected release wheel for {name}")
             url = f"{BASE}/{wheel.name}"
+        elif name == "torch" and target in TORCH_CPU:
+            if (url, sha) != TORCH_CPU[target]:
+                raise ValueError(f"Unexpected {target} CPU torch wheel")
         elif urlsplit(url).hostname != "files.pythonhosted.org" or not unquote(
             urlsplit(url).path
         ).endswith(".whl"):
