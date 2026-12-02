@@ -19,6 +19,7 @@ from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
+MACOS = sys.platform == "darwin"
 
 
 def checked_download(url: str, expected: str) -> bytes:
@@ -44,8 +45,6 @@ def install_environment(tmp: Path) -> dict[str, str]:
         tools.mkdir()
         for name in [
             "uname",
-            "sw_vers",
-            "sysctl",
             "df",
             "cut",
             "mkdir",
@@ -56,8 +55,6 @@ def install_environment(tmp: Path) -> dict[str, str]:
             "mv",
             "chmod",
             "curl",
-            "shasum",
-            "plutil",
             "readlink",
             "cat",
             "tar",
@@ -71,11 +68,18 @@ def install_environment(tmp: Path) -> dict[str, str]:
             "tee",
             "dirname",
             "basename",
-        ]:
+        ] + (
+            ["sw_vers", "sysctl", "shasum", "plutil"] if MACOS else ["getconf", "sha256sum", "gzip"]
+        ):
             path = shutil.which(name, path="/usr/bin:/bin:/usr/sbin")
             assert path, name
             (tools / name).symlink_to(path)
-        env = {"HOME": str(home), "SHELL": "/bin/zsh", "PATH": str(tools), "TMPDIR": str(tmp)}
+        env = {
+            "HOME": str(home),
+            "SHELL": "/bin/zsh" if MACOS else "/bin/bash",
+            "PATH": str(tools),
+            "TMPDIR": str(tmp),
+        }
     env = {
         k: v
         for k, v in env.items()
@@ -96,7 +100,7 @@ def fresh_shell(command: str, cwd: Path, env: dict[str, str]) -> str:
         )
         args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command]
     else:
-        args = ["/bin/zsh", "-ic", command]
+        args = [env["SHELL"], "-ic", command]
     return subprocess.check_output(
         args, cwd=cwd, env=env, text=True, stdin=subprocess.DEVNULL
     ).strip()
@@ -151,7 +155,7 @@ def check_windows_no_modify_path(command: str, root: Path, cwd: Path, env: dict[
     return active
 
 
-def check_mac_destination(root: Path, bin_dir: Path, cwd: Path, env: dict[str, str]) -> None:
+def check_posix_destination(root: Path, bin_dir: Path, cwd: Path, env: dict[str, str]) -> None:
     # Pre-existing unrelated files or symlinks must survive a failed activation.
     root.mkdir(parents=True)
     dest = root / "current"
@@ -196,7 +200,7 @@ def check_mac_destination(root: Path, bin_dir: Path, cwd: Path, env: dict[str, s
     unrelated_target.unlink()
 
 
-def check_mac_shells(
+def check_posix_shells(
     bin_dir: Path,
     user_home: Path,
     work: Path,
@@ -206,9 +210,10 @@ def check_mac_shells(
 ) -> None:
     zdotdir = user_home / ".config/zsh settings"
     zshrc = zdotdir / ".zshrc"
-    assert zshrc.is_file(), zshrc
+    shell_rc = zshrc if MACOS else user_home / ".bashrc"
+    assert shell_rc.is_file(), shell_rc
     # Dotfiles must not be created under umask 077.
-    assert stat.S_IMODE(zshrc.stat().st_mode) & 0o077 != 0, oct(zshrc.stat().st_mode)
+    assert stat.S_IMODE(shell_rc.stat().st_mode) & 0o077 != 0, oct(shell_rc.stat().st_mode)
     if not expect_bashrc:
         assert not (user_home / ".bash_profile").exists(), "Unsolicited .bash_profile created"
         assert not (user_home / ".bashrc").exists(), "Unsolicited .bashrc created"
@@ -225,11 +230,9 @@ def check_mac_shells(
         if rc.is_file():
             assert "Application Support/ChattySuite" not in rc.read_text(), rc
 
-    checks: list[tuple[str, str]] = [
-        ("/bin/zsh", "-ic"),
-        ("/bin/zsh", "-lic"),
-        ("/bin/bash", "-lic"),
-    ]
+    checks = [("/bin/bash", "-lic")]
+    if MACOS:
+        checks.extend([("/bin/zsh", "-ic"), ("/bin/zsh", "-lic")])
     if expect_bashrc:
         checks.append(("/bin/bash", "-ic"))
     for shell, mode in checks:
@@ -237,12 +240,12 @@ def check_mac_shells(
         result = subprocess.check_output([shell, mode, command], cwd=work, env=env, text=True)
         path, *commands = result.strip().splitlines()
         assert path.split(os.pathsep).count(str(bin_dir)) == 1, (shell, mode, path)
-        assert commands == [
-            str(bin_dir / name) for name in ("chatty", "text-fetch", "litkit")
-        ], result
+        assert commands == [str(bin_dir / name) for name in ("chatty", "text-fetch", "litkit")], (
+            result
+        )
 
 
-def check_mac_uninstall(
+def check_posix_uninstall(
     root: Path, bin_dir: Path, user_home: Path, cwd: Path, env: dict[str, str]
 ) -> None:
     unrelated = bin_dir / "unrelated-tool"
@@ -280,28 +283,22 @@ def check_mac_uninstall(
 
 
 def installer_command(readme: str, target: str) -> str:
-    block = readme.split(f"<!-- install-{target} -->\n", 1)[1].split("\n```", 1)[0]
-    return block.split("\n", 1)[1]
+    for targets, command in re.findall(
+        r"<!-- install-([\w -]+) -->\n```\w+\n(.*?)\n```", readme, re.S
+    ):
+        if target in targets.split():
+            return command
+    raise ValueError(f"No published installer command for {target}")
 
 
-def install_baseline(
-    baseline: dict[str, str], target: str, cwd: Path, env: dict[str, str]
-) -> dict[str, str]:
-    """Run the prior release's published instructions and return its application versions."""
+def install_baseline(baseline: dict[str, str], target: str, cwd: Path, env: dict[str, str]) -> None:
+    """Run the prior release's published instructions."""
     with urlopen(
         f"https://raw.githubusercontent.com/lanl/chatty/{baseline['instructions_revision']}/README.md",
         timeout=60,
     ) as response:
         previous_command = installer_command(response.read().decode("utf-8"), target)
-    previous_manifest = json.loads(
-        checked_download(
-            f"https://github.com/lanl/chatty/releases/download/{baseline['tag']}/manifest.json",
-            baseline["manifest_sha256"],
-        )
-    )
-    assert previous_manifest["tag"] == baseline["tag"]
     install(previous_command, cwd, env)
-    return {name: project["version"] for name, project in previous_manifest["projects"].items()}
 
 
 def fixture_probe(runtime: Path, mode: str, work: Path, env: dict[str, str]) -> str:
@@ -375,7 +372,7 @@ def exercise_upgrade(
         return runtime
 
     python_path = Path("Scripts/python.exe" if WINDOWS else "bin/python")
-    path_command = "$env:Path" if WINDOWS else 'print -r -- "$PATH"'
+    path_command = "$env:Path" if WINDOWS else 'printf "%s\\n" "$PATH"'
     initial = active_runtime()
     assert (initial / "manifest.sha256").read_text().strip() == manifest_sha
     assert (root / "install.log").is_file() and (root / "install.log").stat().st_size > 0
@@ -401,15 +398,24 @@ def exercise_upgrade(
         check=True,
     )
 
+    previous_manifest = json.loads(
+        checked_download(
+            f"https://github.com/lanl/chatty/releases/download/{baseline['tag']}/manifest.json",
+            baseline["manifest_sha256"],
+        )
+    )
+    assert previous_manifest["tag"] == baseline["tag"]
+    first_linux = target.startswith("linux-") and target not in previous_manifest["platforms"]
     if not WINDOWS:
         assert bin_dir is not None
         status = subprocess.check_output(
             ["/bin/sh", str(HERE / "install.sh"), "--status"], cwd=cwd, env=env, text=True
         )
         assert "Status:    installed" in status and "linked" in status, status
-        check_mac_shells(bin_dir, user_home, work, env, expect_bashrc=False)
+        check_posix_shells(bin_dir, user_home, work, env, expect_bashrc=not MACOS)
         # Exercise --uninstall on the clean install so baseline installs into a clean legacy state.
-        check_mac_uninstall(root, bin_dir, user_home, cwd, env)
+        if not first_linux:
+            check_posix_uninstall(root, bin_dir, user_home, cwd, env)
     else:
         user_file = root / "workspace.txt"
         user_file.write_text("research notes")
@@ -420,13 +426,27 @@ def exercise_upgrade(
         root.rmdir()
 
     # Reuse the downloaded models and build an independent index with the prior suite.
-    previous_versions = install_baseline(baseline, target, cwd, env)
-    baseline_root = root if WINDOWS else legacy_root
-    original = active_runtime(baseline_root)
-    assert (
-        original != initial
-        and (original / "manifest.sha256").read_text().strip() == baseline["manifest_sha256"]
-    )
+    if first_linux:
+        # No prior published Linux lock exists. Exercise a changed manifest on the
+        # verified installation and keep its provenance distinct in the evidence.
+        baseline_root = root
+        original = initial
+        (original / "manifest.sha256").write_text(
+            hashlib.sha256(b"prior Linux fixture").hexdigest()
+        )
+        previous_versions = {
+            name: fresh_shell(f"{name} --version", work, env).split()[-1]
+            for name in ("chatty", "text-fetch", "litkit")
+        }
+    else:
+        install_baseline(baseline, target, cwd, env)
+        baseline_root = legacy_root if MACOS and legacy_root.is_dir() else root
+        original = active_runtime(baseline_root)
+        assert original != initial
+        assert (original / "manifest.sha256").read_text().strip() == baseline["manifest_sha256"]
+        previous_versions = {
+            name: p["version"] for name, p in previous_manifest["projects"].items()
+        }
     for name, version in previous_versions.items():
         assert command_path(name, work, env).resolve().parent.parent == original
         assert fresh_shell(f"{name} --version", work, env).split()[-1] == version
@@ -467,7 +487,7 @@ def exercise_upgrade(
     install(command, cwd, env)
     active = active_runtime()
     assert active != original and (active / "manifest.sha256").read_text().strip() == manifest_sha
-    if not WINDOWS:
+    if MACOS:
         assert not legacy_root.exists(), f"Legacy runtime was not migrated/removed: {legacy_root}"
     path = fresh_shell(path_command, work, env)
     if WINDOWS:
@@ -489,7 +509,9 @@ def exercise_upgrade(
     check_preserved()
     if not WINDOWS:
         assert bin_dir is not None
-        check_mac_shells(bin_dir, user_home, work, env, expect_bashrc=True)
+        check_posix_shells(
+            bin_dir, user_home, work, env, expect_bashrc=not MACOS or baseline_root == legacy_root
+        )
 
     # Create synthetic stale runtimes before repair to verify automatic pruning (keep active + 1).
     for stale_name in ("suite.stale000001", "suite.stale000002"):
@@ -535,23 +557,27 @@ def exercise_upgrade(
     assert [p.resolve() for p in (root / "runtimes").glob("suite.*")] == [repaired.resolve()]
 
     return repaired, {
-        "from": baseline["tag"],
-        "from_manifest_sha256": baseline["manifest_sha256"],
+        "baseline": "first-platform fixture" if first_linux else "published release",
+        "from": None if first_linux else baseline["tag"],
+        "from_manifest_sha256": None if first_linux else baseline["manifest_sha256"],
         "from_chatty": previous_versions["chatty"],
         "title": title,
         "passage": passage,
         "retrieved_before_and_after": True,
         "ivfpq_retrieval": "passed",
-        "migrated_legacy_layout": not WINDOWS,
+        "migrated_legacy_layout": baseline_root == legacy_root,
         "pruning": "auto-pruned to active + 1 previous; --clean removed inactive",
         "preserved_sha256": {p.name: digest for p, digest in digests.items()},
     }
 
 
 def verify(target: str, evidence: Path) -> None:
-    os_name, arch = {"macos-arm64": ("Darwin", "arm64"), "windows-x64": ("Windows", "AMD64")}[
-        target
-    ]
+    os_name, arch = {
+        "macos-arm64": ("Darwin", "arm64"),
+        "windows-x64": ("Windows", "AMD64"),
+        "linux-x86_64": ("Linux", "x86_64"),
+        "linux-arm64": ("Linux", "aarch64"),
+    }[target]
     assert (platform.system(), platform.machine()) == (os_name, arch)
     readme = (HERE.parent / "README.md").read_text(encoding="utf-8")
     command = installer_command(readme, target)
@@ -590,10 +616,11 @@ def verify(target: str, evidence: Path) -> None:
         assert not root.exists(), f"Expected a clean test profile: {root}"
         if not WINDOWS:
             assert bin_dir is not None
-            check_mac_destination(root, bin_dir, cwd, env)
+            check_posix_destination(root, bin_dir, cwd, env)
             # Existing login profile and fish config should be updated; unsolicited bashrc must not be created.
             (user_home / ".bash_login").write_text('[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"\n')
-            (user_home / ".zshenv").write_text('ZDOTDIR="$HOME/.config/zsh settings"\n')
+            if MACOS:
+                (user_home / ".zshenv").write_text('ZDOTDIR="$HOME/.config/zsh settings"\n')
             (user_home / ".config/fish").mkdir(parents=True)
         print(command, flush=True)
         manual_runtime = check_windows_no_modify_path(command, root, cwd, env) if WINDOWS else None
@@ -643,6 +670,9 @@ def verify(target: str, evidence: Path) -> None:
         assert runtime["python"] == manifest["python"]
         assert Path(runtime["base_prefix"]).resolve().is_relative_to(root.resolve() / "python")
         assert runtime["faiss_cpu_distribution"] == installed["faiss-cpu"]["version"]
+        if target.startswith("linux-"):
+            assert bin_dir is not None
+            check_posix_uninstall(root, bin_dir, user_home, cwd, env)
         context = HERE / "runner.json"
         runner = json.loads(context.read_bytes()) if context.exists() else os.environ
         run_id = runner.get("GITHUB_RUN_ID")

@@ -37,7 +37,7 @@ def _write_executable(path: Path, content: str) -> None:
 class FakeInstallerHarness:
     """Offline test harness exercising release/install.sh with stubbed platform & network tools."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, target: str = "macos-arm64") -> None:
         self.tmp_path = tmp_path
         self.home = tmp_path / "home with spaces"
         self.home.mkdir()
@@ -52,16 +52,16 @@ class FakeInstallerHarness:
         self.versions = {name: info["version"] for name, info in sources["projects"].items()}
 
         self.requirements_bytes = b"chatty==0.4.8\ntext-fetch==0.3.4\nlitkit==0.3.36\n"
-        (self.assets / "macos-arm64.txt").write_bytes(self.requirements_bytes)
+        (self.assets / f"{target}.txt").write_bytes(self.requirements_bytes)
 
         self.manifest = {
             "tag": self.tag,
             "python": self.python_version,
             "projects": {name: {"version": ver} for name, ver in self.versions.items()},
             "platforms": {
-                "macos-arm64": {
+                target: {
                     "requirements": {
-                        "url": f"https://github.com/lanl/chatty/releases/download/{self.tag}/macos-arm64.txt",
+                        "url": f"https://github.com/lanl/chatty/releases/download/{self.tag}/{target}.txt",
                         "sha256": _sha256(self.requirements_bytes),
                     }
                 }
@@ -72,7 +72,12 @@ class FakeInstallerHarness:
         self.manifest_sha = _sha256(self.manifest_bytes)
 
         # Build a fake uv archive containing a stub uv binary that provisions a stub venv.
-        uv_tar = self.assets / "uv-aarch64-apple-darwin.tar.gz"
+        uv_archive = {
+            "macos-arm64": "uv-aarch64-apple-darwin",
+            "linux-x86_64": "uv-x86_64-unknown-linux-gnu",
+            "linux-arm64": "uv-aarch64-unknown-linux-gnu",
+        }[target]
+        uv_tar = self.assets / f"{uv_archive}.tar.gz"
         uv_script = f"""#!{sys.executable}
 import os, pathlib, sys
 
@@ -117,6 +122,7 @@ if args[:1] == ["-c"]:
         sys.exit(0)
     if "from torch import tensor" in code:
         sys.exit(0)
+    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
 sys.exit(0)
 '''
 py_path = bin_dir / "python"
@@ -126,7 +132,7 @@ print(f"Created virtual environment at {{candidate}}")
 """
         uv_bytes = uv_script.encode("utf-8")
         with tarfile.open(uv_tar, "w:gz") as tf:
-            info = tarfile.TarInfo("uv-aarch64-apple-darwin/uv")
+            info = tarfile.TarInfo(f"{uv_archive}/uv")
             info.size = len(uv_bytes)
             info.mode = 0o755
             tf.addfile(info, io.BytesIO(uv_bytes))
@@ -137,15 +143,18 @@ print(f"Created virtual environment at {{candidate}}")
         orig_manifest_sha = (RELEASE_DIR / "manifest.sha256").read_text().split()[0]
         assert orig_script.count(orig_manifest_sha) == 1
         patched = orig_script.replace(orig_manifest_sha, self.manifest_sha)
-        # Replace uv_sha line
-        uv_line = next(line for line in patched.splitlines() if line.strip().startswith("uv_sha="))
-        patched = patched.replace(uv_line, f"    uv_sha={self.uv_sha}", 1)
+        patched, count = re.subn(
+            rf"(uv_archive={uv_archive}\s+uv_sha=)[0-9a-f]{{64}}",
+            rf"\g<1>{self.uv_sha}",
+            patched,
+        )
+        assert count == 1
         self.script = tmp_path / "install.sh"
         _write_executable(self.script, patched)
 
-        self._populate_tools()
+        self._populate_tools(target)
 
-    def _populate_tools(self) -> None:
+    def _populate_tools(self, target: str) -> None:
         # Symlink standard POSIX tools
         for name in (
             "cut",
@@ -204,9 +213,9 @@ echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 echo "/dev/disk1 20971520 10485760 $kb 50% /"
 """,
         )
-        # Portable Python-backed shasum & plutil so tests run on both macOS and Linux CI.
+        # Each synthetic platform exposes only its own checksum command.
         _write_executable(
-            self.tools / "shasum",
+            self.tools / ("shasum" if target == "macos-arm64" else "sha256sum"),
             f"""#!{sys.executable}
 import hashlib, sys
 
@@ -229,18 +238,8 @@ sys.exit(2)
 """,
         )
         _write_executable(
-            self.tools / "plutil",
-            f"""#!{sys.executable}
-import json, sys
-
-# Supports: plutil -extract <dotted.key> raw -expect string <file>
-key = sys.argv[sys.argv.index("-extract") + 1]
-data = json.load(open(sys.argv[-1], "r", encoding="utf-8"))
-cur = data
-for part in key.split("."):
-    cur = cur[part]
-print(cur)
-""",
+            self.tools / "getconf",
+            '#!/bin/sh\necho "${FAKE_LIBC-glibc 2.34}"\n',
         )
         _write_executable(
             self.tools / "curl",
@@ -306,6 +305,91 @@ shutil.copyfile(src, out)
 @pytest.fixture
 def harness(tmp_path: Path) -> FakeInstallerHarness:
     return FakeInstallerHarness(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+@pytest.mark.parametrize(
+    ("target", "machine"), [("linux-x86_64", "x86_64"), ("linux-arm64", "aarch64")]
+)
+def test_linux_bootstrap_and_verified_lock(tmp_path: Path, target: str, machine: str) -> None:
+    suite = FakeInstallerHarness(tmp_path, target)
+    env = suite.env(FAKE_UNAME_S="Linux", FAKE_UNAME_M=machine, SHELL="/bin/bash")
+    root = suite.home / ".local/share/chatty-suite"
+    suite.run(env=env).check_returncode()
+    active = (root / "current").resolve(strict=True)
+    assert (
+        subprocess.check_output([active / "chatty", "--version"], text=True).strip()
+        == "chatty 0.4.8"
+    )
+    suite.run(env=env).check_returncode()
+    assert (root / "current").resolve(strict=True) == active
+    (suite.assets / f"{target}.txt").write_bytes(b"tampered")
+    result = suite.run(env=env)
+    assert result.returncode and "requirements.txt: FAILED" in result.stderr
+    assert (root / "current").resolve(strict=True) == active
+    suite.run("--uninstall", env=env).check_returncode()
+    assert not root.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+@pytest.mark.parametrize(
+    ("machine", "libc", "error"),
+    [
+        ("i686", "glibc 2.39", "architecture"),
+        ("x86_64", "glibc 2.33", "glibc 2.34"),
+        ("aarch64", "", "glibc 2.34"),
+    ],
+)
+def test_unsupported_linux_fails_before_install(
+    harness: FakeInstallerHarness, machine: str, libc: str, error: str
+) -> None:
+    result = harness.run(
+        env=harness.env(FAKE_UNAME_S="Linux", FAKE_UNAME_M=machine, FAKE_LIBC=libc)
+    )
+    assert result.returncode and error in result.stderr
+    assert not (harness.home / ".local/share/chatty-suite").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_linux_preserves_links_to_macos_legacy_home(harness: FakeInstallerHarness) -> None:
+    link = harness.home / ".local/bin/chatty"
+    link.parent.mkdir(parents=True)
+    destination = harness.home / "Library/Application Support/ChattySuite/bin/chatty"
+    link.symlink_to(destination)
+    result = harness.run(env=harness.env(FAKE_UNAME_S="Linux", FAKE_UNAME_M="x86_64"))
+    assert result.returncode and "already exists" in result.stderr
+    assert link.readlink() == destination
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+@pytest.mark.parametrize(
+    ("target", "system", "arch"),
+    [
+        ("macos-arm64", "Darwin", "arm64"),
+        ("linux-arm64", "Linux", "aarch64"),
+    ],
+)
+def test_uninstall_modern_suite_at_legacy_path(
+    tmp_path: Path, target: str, system: str, arch: str
+) -> None:
+    suite = FakeInstallerHarness(tmp_path, target)
+    env = suite.env(FAKE_UNAME_S=system, FAKE_UNAME_M=arch)
+    prefix = suite.home / "Library/Application Support/ChattySuite"
+    suite.run("--prefix", str(prefix), env=env).check_returncode()
+    assert (prefix / "current").is_symlink()
+    suite.run("--prefix", str(prefix), "--uninstall", env=env).check_returncode()
+    assert not prefix.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_lock_error_identifies_filesystem_failure(harness: FakeInstallerHarness) -> None:
+    perl = harness.tools / "perl"
+    binary = perl.resolve()
+    perl.unlink()
+    _write_executable(perl, f'#!/bin/sh\nexec "{binary}" -e "close STDIN;" "$@"\n')
+    result = harness.run()
+    assert result.returncode and "Cannot lock suite home" in result.stderr
+    assert "operation is in progress" not in result.stderr
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
@@ -673,6 +757,8 @@ def test_promote_checks_published_installer_digests(
     run_id = "123456"
     sha = "a" * 40
     base = f"https://github.com/{repo}/releases/download/{tag}"
+    prior = json.dumps({"platforms": {"macos-arm64": {}, "windows-x64": {}}}).encode()
+    sources["upgrade_from"]["manifest_sha256"] = _sha256(prior)
 
     manifest: dict[str, Any] = {
         "tag": tag,
@@ -695,7 +781,7 @@ def test_promote_checks_published_installer_digests(
                     name: {"version": info["version"]} for name, info in sources["projects"].items()
                 },
             }
-            for target in ("macos-arm64", "windows-x64")
+            for target in ("macos-arm64", "windows-x64", "linux-x86_64", "linux-arm64")
         },
     }
     manifest_bytes = json.dumps(manifest).encode("utf-8")
@@ -712,7 +798,8 @@ def test_promote_checks_published_installer_digests(
     evidence_dir = tmp_path / "evidence"
     evidence_dir.mkdir()
     evidence_digests: dict[str, str] = {}
-    for target in ("macos-arm64", "windows-x64"):
+    for target in manifest["platforms"]:
+        first_linux = target.startswith("linux-")
         rec = {
             "run": f"https://github.com/{repo}/actions/runs/{run_id}",
             "workflow_revision": sha,
@@ -721,8 +808,11 @@ def test_promote_checks_published_installer_digests(
             "packages": manifest["platforms"][target]["packages"],
             "requirements_sha256": manifest["platforms"][target]["requirements"]["sha256"],
             "upgrade": {
-                "from": sources["upgrade_from"]["tag"],
-                "from_manifest_sha256": sources["upgrade_from"]["manifest_sha256"],
+                "baseline": "first-platform fixture" if first_linux else "published release",
+                "from": None if first_linux else sources["upgrade_from"]["tag"],
+                "from_manifest_sha256": None
+                if first_linux
+                else sources["upgrade_from"]["manifest_sha256"],
                 "retrieved_before_and_after": True,
                 "ivfpq_retrieval": "passed",
             },
@@ -750,17 +840,11 @@ def test_promote_checks_published_installer_digests(
     monkeypatch.setenv("GITHUB_SHA", sha)
     monkeypatch.setenv("GITHUB_RUN_ID", run_id)
 
-    class _FakeResp:
-        def __enter__(self) -> _FakeResp:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-        def read(self) -> bytes:
-            return manifest_bytes
-
-    monkeypatch.setattr(promote_mod, "urlopen", lambda *_a, **_kw: _FakeResp())
+    monkeypatch.setattr(
+        promote_mod,
+        "urlopen",
+        lambda url, **_kw: io.BytesIO(manifest_bytes if url == f"{base}/manifest.json" else prior),
+    )
 
     # Case 1: Missing install.sh / install.ps1 assets must be rejected
     monkeypatch.setattr(
@@ -812,6 +896,13 @@ def test_promote_checks_published_installer_digests(
     monkeypatch.setattr(
         promote_mod.subprocess, "run", lambda cmd, **_kw: run_calls.append(list(cmd))
     )
+    arm = evidence_dir / "linux-arm64.evidence.json"
+    original = arm.read_bytes()
+    arm.unlink()
+    with pytest.raises(FileNotFoundError, match="linux-arm64"):
+        promote_mod.promote(evidence_dir)
+    arm.write_bytes(original)
+    view_calls = 0
     promote_mod.promote(evidence_dir)
     assert len(run_calls) == 2
     assert "upload" in run_calls[0] and "edit" in run_calls[1]

@@ -67,6 +67,8 @@ jobs:
         include:
           - {os: macos-15, target: macos-arm64}
           - {os: windows-2022, target: windows-x64}
+          - {os: ubuntu-24.04, target: linux-x86_64}
+          - {os: ubuntu-24.04-arm, target: linux-arm64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -94,6 +96,20 @@ jobs:
           sudo -u chattytest -H env TMPDIR="$area" \
             /usr/bin/python3 -u "$area/release/verify.py" macos-arm64 "$area/evidence.json" 2>&1 | tee "$RUNNER_TEMP/installer.log"
           sudo cp "$area/evidence.json" "$RUNNER_TEMP/macos-arm64.evidence.json"
+
+      - name: Verify as a standard Linux user
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          area=$(mktemp -d /tmp/chatty-verify.XXXXXXXX)
+          sudo useradd --create-home --shell /bin/bash chattytest
+          cp -R "$RUNNER_TEMP/instructions/." "$area/"
+          sudo chown -R chattytest "$area"
+          sudo -u chattytest -H env TMPDIR="$area" \
+            /usr/bin/python3 -u "$area/release/verify.py" "$TARGET" "$area/evidence.json" 2>&1 | tee "$RUNNER_TEMP/installer.log"
+          sudo cp "$area/evidence.json" "$RUNNER_TEMP/$TARGET.evidence.json"
 
       - name: Verify as a standard Windows user
         if: runner.os == 'Windows'
