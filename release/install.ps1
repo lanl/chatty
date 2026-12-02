@@ -44,6 +44,44 @@ param(
         return [long]$sum
     }
 
+    $homeMarker = Join-Path $root '.chatty-suite-home'
+    $pythonHome = Join-Path $root 'python'
+
+    function Test-Link([string]$Path) {
+        $item = Get-Item -Force -LiteralPath $Path -ErrorAction SilentlyContinue
+        return ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
+    }
+
+    function Get-ManagedRuntimes {
+        if ((Test-Link $root) -or (Test-Link $runtimes)) { return }
+        Get-ChildItem -LiteralPath $runtimes -Directory -Filter 'suite.*' -ErrorAction SilentlyContinue |
+            Where-Object {
+                $dir = $_.FullName
+                $marker = Join-Path $dir 'manifest.sha256'
+                -not (Test-Link $dir) -and (
+                    (Test-Path -LiteralPath (Join-Path $dir '.chatty-suite-runtime') -PathType Leaf) -or
+                    ((Test-Path -LiteralPath (Join-Path $dir 'pip-report.json') -PathType Leaf) -and
+                     (Test-Path -LiteralPath (Join-Path $dir 'commands') -PathType Container) -and
+                     (Test-Path -LiteralPath $marker -PathType Leaf) -and
+                     (Get-Content -LiteralPath $marker -Raw).Trim() -match '^[0-9a-f]{64}$')
+                )
+            }
+    }
+
+    function Test-SuiteHome {
+        if ((Test-Link $root) -or (Test-Link $runtimes)) { return $false }
+        if ((Test-Path -LiteralPath $homeMarker -PathType Leaf) -and
+            (Get-Content -LiteralPath $homeMarker -Raw) -eq 'Chatty Suite v1') { return $true }
+        return (@(Get-ManagedRuntimes).Count -gt 0)
+    }
+
+    function Remove-EmptyDirectory([string]$Path) {
+        if ((Test-Path -LiteralPath $Path -PathType Container) -and
+            -not (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) {
+            [IO.Directory]::Delete($Path)
+        }
+    }
+
     function Get-ActiveRuntime($RegKey, $RawOpt) {
         $userPath = $RegKey.GetValue('Path', '', $RawOpt)
         $activeCmds = $userPath -split ';' | Where-Object { $_ -match $owned } | Select-Object -First 1
@@ -78,7 +116,7 @@ param(
         }
         $tagFile = Join-Path $activeRt 'suite-tag'
         $installedTag = if (Test-Path -LiteralPath $tagFile) { (Get-Content -LiteralPath $tagFile -Raw).Trim() } else { 'unknown' }
-        $allRts = @(Get-ChildItem -LiteralPath $runtimes -Directory -Filter 'suite.*' -ErrorAction SilentlyContinue)
+        $allRts = @(Get-ManagedRuntimes)
         $inactiveCount = @($allRts | Where-Object { $_.FullName -ne $activeRt }).Count
         Write-Host 'Status:    installed'
         Write-Host "Suite tag: $installedTag"
@@ -100,7 +138,7 @@ param(
 
     # --- Lifecycle: -Clean ---
     if ($Clean) {
-        if (-not (Test-Path -LiteralPath $runtimes)) {
+        if (-not (Test-SuiteHome)) {
             Write-Host "Nothing to clean at $root."
             return
         }
@@ -113,7 +151,7 @@ param(
         }
         $removed = 0
         [long]$reclaimed = 0
-        foreach ($dir in @(Get-ChildItem -LiteralPath $runtimes -Directory -Filter 'suite.*' -ErrorAction SilentlyContinue)) {
+        foreach ($dir in @(Get-ManagedRuntimes)) {
             if ($activeRt -and $dir.FullName -eq $activeRt) { continue }
             $reclaimed += Get-DirectorySize $dir.FullName
             Remove-Item -LiteralPath $dir.FullName -Recurse -Force
@@ -129,6 +167,7 @@ param(
 
     # --- Lifecycle: -Uninstall ---
     if ($Uninstall) {
+        if (-not (Test-SuiteHome)) { Write-Host "No suite files to uninstall at $root."; return }
         $registry = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
         $raw = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
         $pathCleaned = $false
@@ -146,19 +185,34 @@ param(
         } finally {
             $registry.Close()
         }
-        $removedRoot = $false
-        if (Test-Path -LiteralPath $root) {
-            Remove-Item -LiteralPath $root -Recurse -Force
-            $removedRoot = $true
+        foreach ($dir in @(Get-ManagedRuntimes)) {
+            Remove-Item -LiteralPath $dir.FullName -Recurse -Force
         }
+        if (-not (Test-Link $pythonHome) -and (Test-Path -LiteralPath $pythonHome)) {
+            if (Test-Path -LiteralPath (Join-Path $pythonHome '.chatty-suite-python') -PathType Leaf) {
+                Remove-Item -LiteralPath $pythonHome -Recurse -Force
+            } else {
+                # Older releases installed verified uv interpreters without an ownership marker.
+                foreach ($py in @(Get-ChildItem -LiteralPath $pythonHome -Directory -Filter 'cpython-*-windows-x86_64-none')) {
+                    if (-not (Test-Link $py.FullName) -and (Test-Path -LiteralPath (Join-Path $py.FullName 'python.exe'))) {
+                        Remove-Item -LiteralPath $py.FullName -Recurse -Force
+                    }
+                }
+                Remove-EmptyDirectory $pythonHome
+            }
+        }
+        if ((Test-Path -LiteralPath $logFile -PathType Leaf) -and
+            (Get-Content -LiteralPath $logFile -TotalCount 1) -like '=== Chatty Suite laptop-*') {
+            Remove-Item -LiteralPath $logFile
+        }
+        if ((Test-Path -LiteralPath $homeMarker -PathType Leaf) -and
+            (Get-Content -LiteralPath $homeMarker -Raw) -eq 'Chatty Suite v1') {
+            Remove-Item -LiteralPath $homeMarker
+        }
+        Remove-EmptyDirectory $runtimes
+        Remove-EmptyDirectory $root
         if ($pathCleaned) { Send-EnvironmentChange }
-        if (-not $removedRoot -and -not $pathCleaned) {
-            Write-Host "Chatty Suite does not appear to be installed at $root."
-        } else {
-            Write-Host 'Uninstalled Chatty Suite.'
-            if ($removedRoot) { Write-Host "  Removed runtime home: $root" }
-            if ($pathCleaned) { Write-Host '  Removed suite entry from user PATH.' }
-        }
+        Write-Host "Uninstalled Chatty Suite from $root."
         Write-Host 'Preserved user configuration (%USERPROFILE%\.config\chatty) and user workspaces (%USERPROFILE%\Chatty\workspace).'
         return
     }
@@ -173,7 +227,20 @@ param(
     }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+    foreach ($reserved in @($root, $runtimes, $pythonHome, $logFile, $homeMarker)) {
+        if (Test-Link $reserved) { throw "Cannot install through a reparse point: $reserved" }
+    }
+    if (-not (Test-SuiteHome)) {
+        foreach ($reserved in @($pythonHome, $logFile, $homeMarker)) {
+            if (Test-Path -LiteralPath $reserved) { throw "Existing unrelated install path: $reserved" }
+        }
+    }
     $null = [IO.Directory]::CreateDirectory($runtimes)
+    if (-not (Test-Path -LiteralPath $pythonHome)) {
+        $null = [IO.Directory]::CreateDirectory($pythonHome)
+        [IO.File]::WriteAllText((Join-Path $pythonHome '.chatty-suite-python'), '')
+    }
+    [IO.File]::WriteAllText($homeMarker, 'Chatty Suite v1')
     $null = [IO.Directory]::CreateDirectory($tmp)
     [IO.File]::WriteAllText($logFile, "=== Chatty Suite $tag install ===`r`n")
     $candidate = $null
@@ -291,6 +358,7 @@ param(
             $candidate = Join-Path $runtimes ('suite.' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
             $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'python'
             Invoke-Checked (Join-Path $tmp 'uv.exe') @('venv', '--no-config', '--no-project', '--managed-python', '--python', $manifest.python, $candidate)
+            [IO.File]::WriteAllText((Join-Path $candidate '.chatty-suite-runtime'), '')
             $py = Join-Path $candidate 'Scripts\python.exe'
             Invoke-Checked $py @('-I', '-m', 'ensurepip')
 
@@ -334,13 +402,13 @@ param(
         if ($prevRuntime -and $prevRuntime -ne $activeRuntime -and (Test-Path -LiteralPath $prevRuntime)) {
             $keepPrev = $prevRuntime
         } else {
-            $other = Get-ChildItem -LiteralPath $runtimes -Directory -Filter 'suite.*' -ErrorAction SilentlyContinue |
+            $other = Get-ManagedRuntimes |
                 Where-Object { $_.FullName -ne $activeRuntime } |
                 Sort-Object LastWriteTime -Descending |
                 Select-Object -First 1
             if ($other) { $keepPrev = $other.FullName }
         }
-        foreach ($dir in @(Get-ChildItem -LiteralPath $runtimes -Directory -Filter 'suite.*' -ErrorAction SilentlyContinue)) {
+        foreach ($dir in @(Get-ManagedRuntimes)) {
             if ($dir.FullName -ne $activeRuntime -and $dir.FullName -ne $keepPrev) {
                 try {
                     Remove-Item -LiteralPath $dir.FullName -Recurse -Force

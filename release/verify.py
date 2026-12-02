@@ -48,6 +48,8 @@ def install_environment(tmp: Path) -> dict[str, str]:
             "df",
             "cut",
             "mkdir",
+            "rmdir",
+            "perl",
             "mktemp",
             "rm",
             "mv",
@@ -374,6 +376,14 @@ def exercise_upgrade(
         check_mac_shells(bin_dir, user_home, work, env, expect_bashrc=False)
         # Exercise --uninstall on the clean install so baseline installs into a clean legacy state.
         check_mac_uninstall(root, bin_dir, user_home, cwd, env)
+    else:
+        user_file = root / "workspace.txt"
+        user_file.write_text("research notes")
+        for _ in range(2):
+            install(command + " -Uninstall", cwd, env)
+            assert list(root.iterdir()) == [user_file] and user_file.read_text() == "research notes"
+        user_file.unlink()
+        root.rmdir()
 
     # Reuse the downloaded models and build an independent index with the prior suite.
     previous_versions = install_baseline(baseline, target, cwd, env)
@@ -451,7 +461,7 @@ def exercise_upgrade(
     for stale_name in ("suite.stale000001", "suite.stale000002"):
         stale = root / "runtimes" / stale_name
         stale.mkdir(parents=True, exist_ok=True)
-        (stale / "marker").write_text("stale\n")
+        (stale / ".chatty-suite-runtime").touch()
 
     # Damage a native dependency without changing package metadata or the release marker.
     # A reinstall must repair it even though pip check and the CLI versions still pass.

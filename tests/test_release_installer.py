@@ -148,6 +148,8 @@ print(f"Created virtual environment at {{candidate}}")
         for name in (
             "cut",
             "mkdir",
+            "rmdir",
+            "perl",
             "mktemp",
             "rm",
             "mv",
@@ -340,6 +342,46 @@ def test_fresh_install_xdg_layout_and_summary(harness: FakeInstallerHarness) -> 
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_uninstall_preserves_shared_prefix_and_unowned_entries(
+    harness: FakeInstallerHarness,
+) -> None:
+    prefix = harness.tmp_path / "research tools"
+    other = prefix / "runtimes/suite.other/notes"
+    other.parent.mkdir(parents=True)
+    other.write_text("research data")
+    sibling = prefix / "workspace.txt"
+    sibling.write_text("personal workspace")
+    opts = ("--prefix", str(prefix))
+    harness.run("--uninstall", *opts).check_returncode()
+    assert other.read_text() == "research data"
+    harness.run(*opts).check_returncode()
+    harness.run("--clean", *opts).check_returncode()
+    harness.run("--uninstall", *opts).check_returncode()
+    assert other.read_text() == "research data"
+    assert sibling.read_text() == "personal workspace"
+    assert {p.name for p in prefix.iterdir()} == {"workspace.txt", "runtimes"}
+    assert list(other.parents[1].iterdir()) == [other.parent]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_fish_settings_survive_reinstall_and_uninstall(harness: FakeInstallerHarness) -> None:
+    fish = harness.home / ".config/fish/conf.d/chatty-suite.fish"
+    fish.parent.mkdir(parents=True)
+    before = "set -gx LITKIT_FORCE_DEVICE cpu\n"
+    after = "# my other settings\n"
+    fish.write_text(before)
+    harness.run().check_returncode()
+    with fish.open("a") as stream:
+        stream.write(after)
+    installed = fish.read_text()
+    assert installed.startswith(before) and installed.endswith(after)
+    harness.run().check_returncode()
+    assert fish.read_text() == installed
+    harness.run("--uninstall").check_returncode()
+    assert fish.read_text() == before + after
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
 def test_overrides_prefix_bin_dir_and_no_modify_path(harness: FakeInstallerHarness) -> None:
     custom_root = harness.tmp_path / "custom suite"
     custom_bin = harness.tmp_path / "custom bin"
@@ -411,6 +453,8 @@ def test_legacy_application_support_migration(harness: FakeInstallerHarness) -> 
     legacy_root = harness.home / "Library/Application Support/ChattySuite"
     legacy_rt = legacy_root / "runtimes/suite.legacy01"
     (legacy_rt / "commands").mkdir(parents=True)
+    (legacy_rt / "pip-report.json").write_text("{}")
+    (legacy_rt / "manifest.sha256").write_text("a" * 64)
     (legacy_root / "bin").symlink_to(legacy_rt / "commands")
 
     legacy_block = (
@@ -443,6 +487,7 @@ def test_auto_pruning_and_clean_helper(harness: FakeInstallerHarness) -> None:
     for idx, name in enumerate(("suite.older001", "suite.older002", "suite.older003")):
         d = runtimes / name
         d.mkdir()
+        (d / ".chatty-suite-runtime").touch()
         (d / "dummy").write_bytes(b"x" * 4096)
         # Ensure deterministic increasing mtimes
         os.utime(d, (1700000000 + idx * 10, 1700000000 + idx * 10))
