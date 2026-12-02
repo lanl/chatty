@@ -389,6 +389,13 @@ def exercise_upgrade(
             "-I",
             str(HERE.parent / "ci/check_quickstart.py"),
             str(quickstart),
+            # These immutable published suites predate chatty index.
+            *(
+                ["--advanced"]
+                if json.loads((HERE / "sources.json").read_bytes())["tag"]
+                in {"laptop-2026.11.4", "laptop-2026.12.1", "laptop-2026.12.2"}
+                else []
+            ),
         ],
         cwd=work,
         env=fresh_env,

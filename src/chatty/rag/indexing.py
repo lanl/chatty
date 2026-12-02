@@ -1,0 +1,315 @@
+"""Import local documents and append their passages to the workspace's LitKit index."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sysconfig
+import tarfile
+from collections.abc import Callable, Iterator
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile
+
+from chatty.rag.litkit_provider import database_path, missing_indices
+from chatty.rag.models import PDF_MODEL, model_cache, prepare_models
+
+
+def install_example(workspace: Path) -> Path:
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    documents = examples / "documents"
+    files = [(examples / "rain-gauge.xml", Path("articles/rain-gauge.xml"))]
+    files.extend(
+        (file, file.relative_to(examples)) for file in documents.rglob("*") if file.is_file()
+    )
+    for file, relative in files:
+        target = workspace / "example" / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        content = file.read_bytes()
+        try:
+            with target.open("xb") as output:
+                output.write(content)
+        except FileExistsError:
+            if target.read_bytes() != content:
+                raise OSError(f"Existing example has different content: {target}") from None
+    return workspace / "example/documents"
+
+
+def _command(name: str) -> str:
+    # The installers expose shims, and an unrelated litkit also exists on PyPI.
+    # Use the tools installed beside Chatty even when its venv isn't activated.
+    executable = Path(sysconfig.get_path("scripts")) / (name + (".exe" if os.name == "nt" else ""))
+    if not executable.is_file():
+        raise RuntimeError(
+            f"{name} is missing. Install Chatty with the indexing dependencies (chatty[index])."
+        )
+    return str(executable)
+
+
+def _source_key(path: Path) -> str:
+    return hashlib.sha256(os.fsencode(os.path.normcase(str(path.resolve())))).hexdigest()
+
+
+def _file_digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _published_example(workspace: Path, source: Path) -> dict[str, str]:
+    """Recognize the bundled files indexed by the published standalone quickstart."""
+    documents = workspace / "example/documents"
+    db_path = database_path(workspace)
+    if (
+        not (source.is_relative_to(documents) or documents.is_relative_to(source))
+        or not db_path.is_file()
+    ):
+        return {}
+    prefix = f"tar://{workspace / 'example/tars/sample.tar.gz'}!/"
+    examples = Path(__file__).resolve().parents[1] / "examples/documents"
+    known = {}
+    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+        for bundled in examples.rglob("*"):
+            if bundled.is_file():
+                relative = bundled.relative_to(examples)
+                indexed = db.execute(
+                    "SELECT 1 FROM files JOIN papers ON papers.id=files.paper_id "
+                    "WHERE files.path=? AND papers.in_index=1",
+                    (prefix + relative.as_posix() + ".xml",),
+                ).fetchone()
+                if indexed:
+                    known[_source_key(documents / relative)] = _file_digest(bundled)
+    return known
+
+
+def _documents(source: Path) -> Iterator[Path]:
+    if source.is_file():
+        yield source
+        return
+
+    def on_error(error: OSError) -> None:
+        raise error
+
+    for parent, directories, names in os.walk(source, onerror=on_error):
+        directories.sort()
+        for name in sorted(names, key=lambda name: ((Path(parent) / name).is_symlink(), name)):
+            path = Path(parent) / name
+            if path.suffix.lower() in {".md", ".markdown", ".pdf", ".txt"}:
+                yield path
+
+
+def _stage_documents(
+    source: Path, staged: Path, known: dict[str, str], report: Callable[[str], None]
+) -> dict[str, tuple[str, str]]:
+    """Preserve relative citations and snapshot only files that need conversion."""
+    root = source if source.is_dir() else source.parent
+    inputs: dict[str, tuple[str, str]] = {}
+    scheduled: set[str] = set()
+    seen = False
+    for path in _documents(source):
+        relative = path.relative_to(root)
+        target = staged / relative
+        try:
+            key = _source_key(path)
+            if not path.is_file():
+                raise OSError("not a readable regular file")
+            if key in scheduled:
+                continue
+            if key in known:
+                if _file_digest(path) != known[key]:
+                    raise ValueError(
+                        f"{relative} has changed. Updates append new documents. "
+                        "Select a fresh rag_workspace to reindex edited documents."
+                    )
+                seen = True
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+            inputs[relative.as_posix() + ".xml"] = (key, _file_digest(target))
+            scheduled.add(key)
+        except OSError as exc:
+            target.unlink(missing_ok=True)
+            report(f"Skipped {relative}: {exc}")
+    if not inputs and not seen:
+        raise ValueError(f"No readable Markdown, TXT or PDF documents found in {source}.")
+    return inputs
+
+
+def _index_counts(workspace: Path) -> tuple[int, int]:
+    uri = database_path(workspace).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        papers, chunks = db.execute(
+            "SELECT (SELECT count(*) FROM papers WHERE in_index=1), "
+            "(SELECT count(*) FROM chunks WHERE in_index=1)"
+        ).fetchone()
+    return int(papers), int(chunks)
+
+
+def _build(command: list[str], env: dict[str, str], report: Callable[[str], None]) -> None:
+    from litkit.embeddings.devices import detect_device
+
+    device = str(detect_device())
+    for selected in dict.fromkeys((device, "cpu")):
+        report(f"Building the search index on {selected.upper()}...")
+        # Preserve meaningful errors without sending pages of engine logs to first-time users.
+        with TemporaryFile() as log:
+            run = subprocess.run(
+                [*command, "--embed-devices", "cuda:0" if selected == "cuda" else selected],
+                env={**env, "LITKIT_FORCE_DEVICE": selected, "PYTORCH_ENABLE_MPS_FALLBACK": "1"},
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            if run.returncode == 0:
+                return
+            if selected == "cpu":
+                log.seek(max(0, log.tell() - 8192))
+                raise RuntimeError(f"LitKit build failed:\n{log.read().decode('utf-8', 'replace')}")
+            report(f"LitKit could not finish on {selected.upper()}. Retrying on CPU.")
+
+
+def index_documents(
+    source: Path,
+    workspace: Path,
+    *,
+    pdf_backend: str | None,
+    ocr_engine: str | None,
+    update: bool,
+    report: Callable[[str], None],
+) -> None:
+    importer, litkit = _command("text-fetch"), _command("litkit")
+    from filelock import FileLock, Timeout
+
+    if not source.is_file() and not source.is_dir():
+        raise ValueError(f"Document source does not exist: {source}")
+    cache = model_cache(workspace)
+    if workspace.is_relative_to(source) or cache.is_relative_to(source):
+        raise ValueError(
+            "Choose a document folder that does not contain the workspace or model cache."
+        )
+    try:
+        from text_fetch.config import get_pdf_backend, load_config
+    except ImportError as exc:
+        raise RuntimeError(
+            "Install the indexing tools from this checkout with uv sync --locked --python 3.12 --extra index."
+        ) from exc
+    backend = get_pdf_backend(cli_value=pdf_backend, config=load_config())
+    rich = backend == "docling"
+    directory = workspace / "tars" / "chatty"
+    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        lock = FileLock(directory / ".chatty-index.lock").acquire(timeout=0)
+    except Timeout as exc:
+        raise RuntimeError(
+            f"Another chatty index is running in {workspace}. Retry when it finishes."
+        ) from exc
+    with lock, TemporaryDirectory(dir=directory) as staging:
+        batches = sorted(directory.glob("batch-*"))
+        known = _published_example(workspace, source)
+        for batch in batches:
+            if not (batch / "documents.tar").is_file():
+                raise ValueError(f"Missing archive in {batch}. Restore the batch before updating.")
+            records = json.loads((batch / "sources.json").read_bytes())
+            if not isinstance(records, dict) or not all(
+                isinstance(v, str) for v in records.values()
+            ):
+                raise ValueError(f"Invalid source records in {batch}.")
+            known.update(records)
+        staging_path = Path(staging)
+        staged = staging_path / "documents"
+        inputs = _stage_documents(source, staged, known, report)
+        for message in prepare_models(workspace, with_pdf=rich):
+            report(message)
+        # Both tools must use the same model cache and workspace as Chatty. All
+        # requested downloads are complete before the document converters start.
+        env = {
+            **os.environ,
+            "LITKIT_WORKSPACE": str(workspace),
+            "HF_HOME": str(cache),
+            "HF_HUB_OFFLINE": "1",
+            "PYTHONIOENCODING": "utf-8",
+        }
+        # LitKit verifies the local PID is dead before reclaiming a crashed writer.
+        # Leave an explicit HPC guard policy under the operator's control.
+        env.setdefault("LITKIT_WRITER_GUARD_TTL", "1")
+        added = 0
+        if inputs:
+            pending = staging_path / "batch"
+            pending.mkdir()
+            converted = pending / "documents.tar"
+            command = [
+                importer,
+                "corpus",
+                "import",
+                str(staged),
+                "--out",
+                str(converted),
+                "--pdf-backend",
+                backend,
+            ]
+            if ocr_engine:
+                command.extend(("--ocr-engine", ocr_engine))
+            if rich:
+                env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
+                command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
+            report(f"Importing documents from {source}...")
+            run = subprocess.run(command, env=env, stdout=subprocess.PIPE, encoding="utf-8")
+            if run.stdout.strip():
+                report(run.stdout.strip().replace(f" into {converted}", ""))
+            if run.returncode:
+                raise RuntimeError("Document import failed. See the text-fetch message above.")
+            # Keep only successful imports. A failed PDF can be fixed and retried.
+            with tarfile.open(converted, "r:") as archive:
+                try:
+                    imported = dict(inputs[member.name] for member in archive)
+                except KeyError as exc:
+                    raise ValueError(f"Unexpected source in the imported archive: {exc}") from exc
+            if not imported:
+                raise RuntimeError("The importer produced no documents.")
+            (pending / "sources.json").write_text(json.dumps(imported), encoding="utf-8")
+            destination = directory / f"batch-{len(batches):08d}"
+            pending.rename(destination)
+            batches.append(destination)
+            added = len(imported)
+
+        # Relative manifest entries also work in workspace names containing '#'.
+        pending_manifest = staging_path / "archives.txt"
+        pending_manifest.write_text(
+            "".join(f"{batch.name}/documents.tar\n" for batch in batches), encoding="utf-8"
+        )
+        manifest = directory / "archives.txt"
+        pending_manifest.replace(manifest)
+        large = len(known) + added >= 10_000
+        build = [
+            litkit,
+            "--build-only",
+            "--faiss-writer",
+            "--strict-ingest",
+            "--tar-dir",
+            str(directory),
+            "--tar-manifest",
+            str(manifest),
+            "--papers-index",
+            "hnsw" if large else "flat",
+            "--chunks-index",
+            "ivfpq" if large else "flat",
+            "--parse-workers",
+            "1",
+        ]
+        if update or database_path(workspace).exists():
+            build.append("--update")
+        if batches:
+            _build(build, env, report)
+        if missing_indices(workspace):
+            raise RuntimeError("LitKit finished without both search indices.")
+        papers, chunks = _index_counts(workspace)
+        if not papers or not chunks:
+            raise RuntimeError("The index contains no searchable passages.")
+        report(
+            f"Index in {workspace}: {papers} document{'s' if papers != 1 else ''}, "
+            f"{chunks} searchable passage{'s' if chunks != 1 else ''} "
+            f"({added} new source document{'s' if added != 1 else ''})."
+        )
+        report('Next: run chatty retrieve "your question" or chatty chat.')

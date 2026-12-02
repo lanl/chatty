@@ -1,5 +1,8 @@
 """Typer CLI entrypoint for chatty."""
 
+import sqlite3
+import tarfile
+from enum import Enum
 from pathlib import Path
 from typing import Annotated
 
@@ -8,8 +11,9 @@ import typer
 from chatty import __version__
 from chatty.config import format_config_with_sources, load_config
 from chatty.diagnostics import check_models, format_doctor_result, run_doctor
+from chatty.rag.indexing import index_documents, install_example
 from chatty.rag.litkit_provider import LitkitError, LitkitProvider
-from chatty.rag.models import MODELS, model_cache
+from chatty.rag.models import prepare_models
 from chatty.rag.provider import source_location
 
 
@@ -139,28 +143,60 @@ def workspace(
     """Print the absolute workspace path shared with LitKit."""
     path = load_config().config.get_rag_workspace().resolve()
     if example:
-        examples = Path(__file__).parent / "examples"
-        documents = examples / "documents"
-        # Keep the original XML example available to existing workspace scripts.
-        files = [(examples / "rain-gauge.xml", Path("articles/rain-gauge.xml"))]
-        files.extend(
-            (file, file.relative_to(examples)) for file in documents.rglob("*") if file.is_file()
-        )
         try:
-            for file, relative in files:
-                target = path / "example" / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                content = file.read_bytes()
-                try:
-                    with target.open("xb") as output:
-                        output.write(content)
-                except FileExistsError:
-                    if target.read_bytes() != content:
-                        raise OSError(f"Existing example has different content: {target}") from None
+            install_example(path)
         except OSError as exc:
             typer.echo(f"Could not prepare the example: {exc}", err=True)
             raise typer.Exit(1) from exc
     typer.echo(str(path))
+
+
+class PdfBackend(str, Enum):
+    auto = "auto"
+    fast = "fast"
+    docling = "docling"
+    grobid = "grobid"
+
+
+class OcrEngine(str, Enum):
+    auto = "auto"
+    vision = "vision"
+    tesseract = "tesseract"
+    off = "off"
+
+
+@app.command()
+def index(
+    source: Annotated[Path | None, typer.Argument(help="Folder or document to index.")] = None,
+    example: Annotated[bool, typer.Option(help="Index the bundled sample documents.")] = False,
+    rich: Annotated[
+        bool, typer.Option(help="Use Granite-Docling for equations, tables and scans.")
+    ] = False,
+    pdf_backend: Annotated[PdfBackend | None, typer.Option(help="PDF converter.")] = None,
+    ocr_engine: Annotated[
+        OcrEngine | None, typer.Option(help="OCR engine for scanned pages.")
+    ] = None,
+    update: Annotated[bool, typer.Option(help="Append documents to the existing index.")] = False,
+) -> None:
+    """Import documents and build a local search index."""
+    if (source is None) != example:
+        raise typer.BadParameter("Supply a document source or --example, exactly once.")
+    if rich and pdf_backend not in (None, PdfBackend.docling):
+        raise typer.BadParameter("--rich requires --pdf-backend docling.")
+    workspace = load_config().config.get_rag_workspace().resolve()
+    try:
+        path = install_example(workspace) if source is None else source.expanduser().resolve()
+        index_documents(
+            path,
+            workspace,
+            pdf_backend="docling" if rich else (pdf_backend.value if pdf_backend else None),
+            ocr_engine=ocr_engine.value if ocr_engine else None,
+            update=update,
+            report=typer.echo,
+        )
+    except (RuntimeError, ValueError, ImportError, OSError, sqlite3.Error, tarfile.TarError) as exc:
+        typer.echo(f"Could not index documents: {exc}", err=True)
+        raise typer.Exit(1) from exc
 
 
 @app.command()
@@ -169,21 +205,21 @@ def models(
         bool,
         typer.Option("--download", help="Download missing embedding models from Hugging Face."),
     ] = False,
+    with_pdf: Annotated[
+        bool, typer.Option("--with-pdf", help="Include the Granite-Docling PDF model.")
+    ] = False,
 ) -> None:
     """Show local embedding model availability and download sizes."""
     path = load_config().config.get_rag_workspace()
-    for check in check_models(path):
+    for check in check_models(path, with_pdf=with_pdf):
         typer.echo(check.message)
     if download:
-        cache = model_cache(path)
-        for model in MODELS:
-            try:
-                if not model.ready(cache):
-                    model.download(cache)
-                    typer.echo(f"{model.repo}: ready")
-            except Exception as exc:
-                typer.echo(f"Could not prepare {model.repo} in {cache}: {exc}", err=True)
-                raise typer.Exit(1) from exc
+        try:
+            for message in prepare_models(path, with_pdf=with_pdf):
+                typer.echo(message)
+        except RuntimeError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
 
 
 @app.command()

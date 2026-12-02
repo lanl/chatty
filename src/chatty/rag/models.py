@@ -1,67 +1,43 @@
-"""The two Hugging Face snapshots used by LANL LitKit's offline loaders."""
+"""Offline model readiness and verified downloads for laptop indexing."""
 
 from __future__ import annotations
 
 import json
 import os
 import zipfile
+from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
 @dataclass(frozen=True)
-class EmbeddingModel:
+class HubModel(ABC):
     repo: str
     download_mb: int
-    weights: str
-    extra_files: tuple[str, ...] = ()
 
     @property
-    def files(self) -> tuple[str, ...]:
-        return (
-            "config.json",
-            "tokenizer.json",
-            "tokenizer_config.json",
-            "special_tokens_map.json",
-            "vocab.txt",
-            self.weights,
-            *self.extra_files,
-        )
+    @abstractmethod
+    def files(self) -> tuple[str, ...]: ...
 
-    def ready(self, cache: Path) -> bool:
-        # Use the same ref (or sole snapshot) as the installed LitKit loader.
+    def snapshot(self, cache: Path) -> Path:
         from litkit.embeddings.hf_local import local_snapshot_dir
 
+        return Path(local_snapshot_dir(self.repo, hf_home=cache))
+
+    def valid_snapshot(self, snapshot: Path) -> bool:
+        return all(_usable(snapshot / name) for name in self.files)
+
+    def ready(self, cache: Path) -> bool:
         try:
-            snapshot = Path(local_snapshot_dir(self.repo, hf_home=cache))
+            return self.valid_snapshot(self.snapshot(cache))
         except FileNotFoundError:
             return False
-        # Both loaders accept local safetensors or the original PyTorch weights.
-        # Check the model inputs as well: an interrupted Hub download can leave
-        # a valid ref and snapshot directory before the weights arrive.
-        weights = snapshot / "model.safetensors"
-        if not weights.exists():
-            weights = snapshot / "pytorch_model.bin"
-        tokenizer = snapshot / "tokenizer.json"
-        if not tokenizer.exists():
-            tokenizer = snapshot / "vocab.txt"
-        # LitKit can use snapshots prepared outside Chatty. The fast tokenizer
-        # contains the vocabulary. SentenceTransformer also accepts snapshots
-        # without the optional training metadata used by the published model.
-        required = ["config.json"]
-        optional = ["tokenizer_config.json", "special_tokens_map.json"]
-        if self.extra_files:
-            required.extend(("modules.json", "1_Pooling/config.json"))
-            optional.extend(("sentence_bert_config.json", "config_sentence_transformers.json"))
-        return (
-            _usable(weights)
-            and _usable(tokenizer)
-            and all(_usable(snapshot / name) for name in required)
-            and all(_usable(snapshot / name) for name in optional if (snapshot / name).exists())
-        )
 
     def download(self, cache: Path) -> None:
+        if os.environ.get("HF_HUB_OFFLINE", "").strip().lower() in {"1", "true", "yes", "on"}:
+            raise OSError("HF_HUB_OFFLINE is set. Prefetch the missing model while online.")
         from huggingface_hub import hf_hub_download, snapshot_download
 
         # The Hub maintains refs/main and resumes incomplete downloads. Select
@@ -98,6 +74,72 @@ class EmbeddingModel:
             )
 
 
+@dataclass(frozen=True)
+class EmbeddingModel(HubModel):
+    weights: str
+    extra_files: tuple[str, ...] = ()
+
+    @property
+    def files(self) -> tuple[str, ...]:
+        return (
+            "config.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "special_tokens_map.json",
+            "vocab.txt",
+            self.weights,
+            *self.extra_files,
+        )
+
+    def valid_snapshot(self, snapshot: Path) -> bool:
+        # Both loaders accept local safetensors or the original PyTorch weights.
+        # Check the model inputs as well: an interrupted Hub download can leave
+        # a valid ref and snapshot directory before the weights arrive.
+        weights = snapshot / "model.safetensors"
+        if not weights.exists():
+            weights = snapshot / "pytorch_model.bin"
+        tokenizer = snapshot / "tokenizer.json"
+        if not tokenizer.exists():
+            tokenizer = snapshot / "vocab.txt"
+        # LitKit can use snapshots prepared outside Chatty. The fast tokenizer
+        # contains the vocabulary. SentenceTransformer also accepts snapshots
+        # without the optional training metadata used by the published model.
+        required = ["config.json"]
+        optional = ["tokenizer_config.json", "special_tokens_map.json"]
+        if self.extra_files:
+            required.extend(("modules.json", "1_Pooling/config.json"))
+            optional.extend(("sentence_bert_config.json", "config_sentence_transformers.json"))
+        return (
+            _usable(weights)
+            and _usable(tokenizer)
+            and all(_usable(snapshot / name) for name in required)
+            and all(_usable(snapshot / name) for name in optional if (snapshot / name).exists())
+        )
+
+
+@dataclass(frozen=True)
+class GraniteModel(HubModel):
+    @property
+    def files(self) -> tuple[str, ...]:
+        return (
+            "config.json",
+            "model.safetensors",
+            "generation_config.json",
+            "preprocessor_config.json",
+            "processor_config.json",
+            "chat_template.jinja",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "special_tokens_map.json",
+            "added_tokens.json",
+            "merges.txt",
+            "vocab.json",
+        )
+
+
+PDF_MODEL = GraniteModel("ibm-granite/granite-docling-258M", 516)
+
+
 def _usable(path: Path) -> bool:
     """Detect incomplete configs, weight archives and Git LFS pointer files offline."""
     if not path.is_file() or not path.stat().st_size:
@@ -122,7 +164,8 @@ def _usable(path: Path) -> bool:
                 return any(name.endswith("/data.pkl") for name in weights.namelist())
         except zipfile.BadZipFile:
             return False
-    return True
+    with path.open("rb") as stream:
+        return not stream.read(64).startswith(b"version https://git-lfs.github.com/spec/v1")
 
 
 MODELS = (
@@ -143,4 +186,20 @@ MODELS = (
 
 def model_cache(workspace: Path) -> Path:
     # LitKit selects HF_HOME first and defaults to <workspace>/hf_cache.
-    return Path(os.environ.get("HF_HOME", workspace / "hf_cache")).absolute()
+    return Path(os.environ.get("HF_HOME") or workspace / "hf_cache").expanduser().resolve()
+
+
+def required_models(with_pdf: bool) -> tuple[HubModel, ...]:
+    return (*MODELS, PDF_MODEL) if with_pdf else MODELS
+
+
+def prepare_models(workspace: Path, *, with_pdf: bool) -> Iterator[str]:
+    cache = model_cache(workspace)
+    for model in required_models(with_pdf):
+        try:
+            if not model.ready(cache):
+                yield f"Preparing {model.repo} (~{model.download_mb} MB)..."
+                model.download(cache)
+                yield f"{model.repo}: ready"
+        except Exception as exc:
+            raise RuntimeError(f"Could not prepare {model.repo} in {cache}: {exc}") from exc

@@ -35,6 +35,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+index = [
+    "chatty[rag,litkit]",
+    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@675050425d399523c4e2785bb901231ac891a0ca",
+    "filelock>=3.20.3",
+]
 rag = [
     "faiss-cpu>=1.8,<1.9",
     "numpy<2",
@@ -115,6 +120,8 @@ show_error_codes = true
 module = [
     "tiktoken.*",
     "litkit.*",
+    "text_fetch.*",
+    "filelock.*",
     "huggingface_hub.*",
     "safetensors.*",
     "pytest.*",

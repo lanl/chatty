@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
@@ -111,13 +113,30 @@ def reproduce(out: Path) -> None:
             raise ValueError(f"Rebuild differs from published {name} wheel")
 
 
+def wheel_extras(wheel: Path) -> set[str]:
+    with zipfile.ZipFile(wheel) as archive:
+        (metadata,) = (name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
+        return set(BytesParser().parsebytes(archive.read(metadata)).get_all("Provides-Extra", []))
+
+
+def suite_roots(out: Path) -> list[str]:
+    # Resolve all three local wheels directly. The source indexing extra contains
+    # Git requirements that must never replace the suite's verified LANL wheels.
+    extras = {"chatty": "[rag]"}
+    if "index" in wheel_extras(wheel_path(out, "chatty")):
+        if not {"docling", "ocr-macos"}.issubset(wheel_extras(wheel_path(out, "text-fetch"))):
+            raise ValueError("Select a text-fetch revision with Docling and OCR support.")
+        extras["text-fetch"] = "[docling,ocr-macos]"
+    return [
+        f"{project}{extras.get(project, '')} @ {wheel_path(out, project).as_uri()}"
+        for project in SOURCES["projects"]
+    ]
+
+
 def resolve(out: Path) -> None:
     target = PLATFORMS[platform.system(), platform.machine()]
     projects = SOURCES["projects"]
-    # Enable Chatty's FAISS extra. The explicit LANL wheel below supplies LitKit.
-    roots = [
-        f"{p}{'[rag]' if p == 'chatty' else ''} @ {wheel_path(out, p).as_uri()}" for p in projects
-    ]
+    roots = suite_roots(out)
     if target in TORCH_CPU:
         url, sha = TORCH_CPU[target]
         roots.append(f"torch @ {url}#sha256={sha}")

@@ -155,7 +155,6 @@ def test_first_launch_doctor_reports_optional_corpus(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("LITKIT_WORKSPACE", str(tmp_path))
-    monkeypatch.setattr("chatty.diagnostics.find_spec", lambda _: object())
     monkeypatch.setattr(EmbeddingModel, "ready", lambda *_: False)
     first_launch = runner.invoke(app, ["doctor"])
     assert first_launch.exit_code == 1
@@ -169,3 +168,24 @@ def test_first_launch_doctor_reports_optional_corpus(
     chat_only = runner.invoke(app, ["doctor", "--skip-connectivity"])
     assert chat_only.exit_code == 0
     assert "LLM checks passed. Local retrieval needs setup." in chat_only.stdout
+
+
+def test_git_lfs_pointer_is_not_a_local_vocabulary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import zipfile
+
+    from chatty.rag.models import MODELS, HubModel
+
+    model = MODELS[0]
+    for name in ("config.json", "tokenizer_config.json", "special_tokens_map.json"):
+        (tmp_path / name).write_text('{"format":"model"}')
+
+    with zipfile.ZipFile(tmp_path / model.weights, "w") as archive:
+        archive.writestr("archive/data.pkl", b"metadata")
+    vocab = tmp_path / "vocab.txt"
+    monkeypatch.setattr(HubModel, "snapshot", lambda *_: tmp_path)
+    vocab.write_text("version https://git-lfs.github.com/spec/v1\noid sha256:1234\n")
+    assert not model.ready(tmp_path)
+    vocab.write_text("[PAD]\nreal\nvocabulary\n")
+    assert model.ready(tmp_path)

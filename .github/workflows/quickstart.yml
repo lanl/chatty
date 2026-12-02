@@ -7,6 +7,7 @@ on:
       - 'src/chatty/**'
       - 'docs/laptop-quickstart.md'
       - 'pyproject.toml'
+      - 'uv.lock'
       - 'release/sources.json'
       - 'ci/check_quickstart.py'
       - '.github/workflows/quickstart.yml'
@@ -25,6 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {runner: ubuntu-24.04-arm, platform: linux-arm64}
           - {runner: macos-latest, platform: macos-arm64}
           - {runner: windows-2022, platform: windows-x64}
     runs-on: ${{ matrix.runner }}
@@ -35,18 +37,16 @@ jobs:
         with:
           version: "0.13.9"
           enable-cache: false
-      - name: Install the candidate wheel with the published suite dependencies
+      - name: Install the candidate wheel with the locked indexing tools
         shell: bash
         env:
-          TARGET: ${{ matrix.platform }}
+          UV_PROJECT_ENVIRONMENT: suite
         run: |
           uv build --wheel --out-dir dist
-          uv venv --seed --managed-python --python "$(cat release/.python-version)" suite
+          uv sync --locked --python "$(cat release/.python-version)" --extra index --no-dev --no-install-project
           if [[ "$RUNNER_OS" == Windows ]]; then bin=Scripts; else bin=bin; fi
-          tag=$(suite/"$bin"/python -c 'import json; print(json.load(open("release/sources.json"))["tag"])')
-          suite/"$bin"/python -m pip install --no-index --only-binary=:all: --require-hashes -r "https://github.com/lanl/chatty/releases/download/$tag/$TARGET.txt"
-          suite/"$bin"/python -m pip install --no-index --no-deps --force-reinstall dist/*.whl
-          suite/"$bin"/python -m pip check
+          uv pip install --python suite/"$bin"/python --no-deps dist/*.whl
+          uv pip check --python suite/"$bin"/python
           suite/"$bin"/python -c 'from pathlib import Path; import os,sys; print(Path(sys.executable).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
       - name: Download both models, build the example and retrieve its passage
         run: python ci/check_quickstart.py
