@@ -4,7 +4,9 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
+import pytest
 from typer.testing import CliRunner
 
 from chatty.cli import app
@@ -12,7 +14,7 @@ from chatty.corpora.registry import CorpusRegistry
 
 
 def test_both_endpoints_partial_references_and_evidence_handles(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = tmp_path / "corpora"
     monkeypatch.setenv("CHATTY_CORPORA_DIR", str(root))
@@ -49,10 +51,11 @@ def test_both_endpoints_partial_references_and_evidence_handles(
     )
     runner = CliRunner()
 
-    def call(*args):
+    def call(*args: str) -> dict[str, Any]:
         result = runner.invoke(app, [*args, "--corpus", "gauges", "--json"])
         assert result.exit_code == 0, (result.output, result.exception)
-        return json.loads(result.stdout)
+        payload: dict[str, Any] = json.loads(result.stdout)
+        return payload
 
     outgoing = call("refs", "pmcid:PMC1")
     assert outgoing["bibliography"] == "partial"
