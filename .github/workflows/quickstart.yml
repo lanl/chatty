@@ -66,6 +66,8 @@ jobs:
               assert target.read_bytes() == expected, "Exported guide differs from the source guide"
       - name: Download both models, build the example and retrieve its passage
         run: python ci/check_quickstart.py
+      - name: Exercise the standalone commands in Advanced / Custom Pipelines
+        run: python ci/check_quickstart.py --advanced
       - name: Retrieve a table cell and its physical page from a local build
         run: python ci/check_index_tables.py
       - uses: actions/upload-artifact@v7
