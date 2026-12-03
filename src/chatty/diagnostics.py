@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import ssl
+import subprocess
+import tomllib
 from dataclasses import dataclass, field
-from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,7 +16,7 @@ from chatty.client.http import build_sync_client
 from chatty.client.openai_client import model_context_length
 from chatty.config import CHECK_KEY_FILE_MODE
 from chatty.rag.litkit_provider import database_path, missing_indices
-from chatty.rag.models import MODELS, model_cache
+from chatty.rag.models import PDF_MODEL, HubModel, model_cache, required_models
 
 if TYPE_CHECKING:
     from chatty.config import ConfigWithSources
@@ -46,6 +48,7 @@ class DoctorResult:
     connectivity_checks: list[DiagnosticResult]
     retrieval_checks: list[DiagnosticResult] = field(default_factory=list)
     retrieval_optional: bool = False
+    ingestion: list[str] = field(default_factory=list)
 
 
 def check_config(config_with_sources: ConfigWithSources) -> list[DiagnosticResult]:
@@ -385,25 +388,120 @@ def check_connectivity(config_with_sources: ConfigWithSources) -> list[Diagnosti
     return results
 
 
-def check_models(workspace: Path) -> list[DiagnosticResult]:
-    cache = model_cache(workspace)
-    checks = []
-    for model in MODELS:
-        try:
-            ready = model.ready(cache)
-        except ImportError:
-            return [DiagnosticResult(False, "LANL LitKit unavailable", "Install the laptop suite.")]
-        except (ValueError, OSError) as exc:
-            checks.append(DiagnosticResult(False, f"{model.repo}: cache unreadable", str(exc)))
-            continue
-        status = "ready" if ready else "missing or incomplete"
-        checks.append(
-            DiagnosticResult(
-                ready,
-                f"{model.repo}: {status} (~{model.download_mb} MB download, cache: {cache / 'hub'})",
-                None if ready else "Run chatty models --download.",
-            )
+def _model_status(model: HubModel, cache: Path) -> DiagnosticResult:
+    try:
+        ready = model.ready(cache)
+    except ImportError:
+        return DiagnosticResult(
+            False, f"{model.repo}: indexing dependencies missing", "Install chatty[index]."
         )
+    except (ValueError, OSError) as exc:
+        return DiagnosticResult(False, f"{model.repo}: cache unreadable", str(exc))
+    status = "ready" if ready else "missing or incomplete"
+    command = "chatty models --download" + (" --with-pdf" if model == PDF_MODEL else "")
+    return DiagnosticResult(
+        ready,
+        f"{model.repo}: {status} (~{model.download_mb} MB download, cache: {cache / 'hub'})",
+        None if ready else f"Run {command}.",
+    )
+
+
+def check_models(workspace: Path, *, with_pdf: bool = False) -> list[DiagnosticResult]:
+    cache = model_cache(workspace)
+    return [_model_status(model, cache) for model in required_models(with_pdf)]
+
+
+def _tesseract_status(
+    executable: Path, tessdata: Path | None, language: str, rasterizer: bool
+) -> str:
+    def output(arguments: list[str]) -> list[str]:
+        return (
+            subprocess.check_output(
+                [str(executable), *arguments], stderr=subprocess.STDOUT, timeout=5
+            )
+            .decode("utf-8", "replace")
+            .splitlines()
+        )
+
+    try:
+        version = output(["--version"])
+        label = version[0] if version else "installed"
+        if not rasterizer:
+            return f"{label} (missing PDF rasterizer)"
+        languages = output(
+            ["--list-langs", *(["--tessdata-dir", str(tessdata)] if tessdata else [])]
+        )
+        missing = set(language.split("+")).difference(languages)
+        if missing:
+            return f"{label} (missing language data: {', '.join(sorted(missing))})"
+        return f"{label} (ready)"
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable (could not run tesseract)"
+
+
+def ingestion_capabilities(workspace: Path, *, skip_network: bool) -> list[str]:
+    """Describe optional tools without making them prerequisites for chat or retrieval."""
+    vision = False
+    tesseract = "missing"
+    url = os.environ.get("GROBID_URL", "").strip()
+    try:
+        from text_fetch.config import get_ocr_lang, get_setting, load_config
+        from text_fetch.corpus_ocr import (
+            find_tesseract,
+            is_rasterizer_available,
+            is_vision_available,
+        )
+    except ImportError:
+        tesseract = "unavailable (install chatty[index])"
+    else:
+        config = load_config()
+        if not url and config.config_path:
+            # Only probe an explicitly configured endpoint. text-fetch supplies
+            # a localhost default even when the user's TOML has no GROBID section.
+            try:
+                with Path(config.config_path).open("rb") as stream:
+                    grobid = tomllib.load(stream).get("grobid")
+                value = grobid.get("url") if isinstance(grobid, dict) else None
+                url = value.strip() if isinstance(value, str) else ""
+            except (OSError, ValueError):
+                pass
+        rasterizer = is_rasterizer_available()
+        vision = rasterizer and is_vision_available()
+        command = get_setting("ocr.tesseract_cmd", config=config)
+        installation = find_tesseract(
+            tesseract_cmd=command, tessdata_dir=get_setting("ocr.tessdata_dir", config=config)
+        )
+        if installation:
+            if (
+                command
+                and config.config_path
+                and Path(config.config_path) == Path.cwd() / "text-fetch.toml"
+                and not os.environ.get("TEXT_FETCH_TESSERACT_CMD")
+            ):
+                tesseract = "configured by text-fetch.toml (unverified)"
+            else:
+                tesseract = _tesseract_status(
+                    installation.executable,
+                    installation.tessdata_dir,
+                    get_ocr_lang(config=config),
+                    rasterizer,
+                )
+    checks = [
+        f"Apple Vision: {'ready' if vision else 'missing'}",
+        f"Tesseract: {tesseract}",
+        _model_status(PDF_MODEL, model_cache(workspace)).message,
+    ]
+    if url:
+        status = "connectivity check skipped"
+        if not skip_network:
+            try:
+                response = httpx.get(f"{url.rstrip('/')}/api/isalive", timeout=5.0)
+                status = (
+                    "reachable" if response.status_code == 200 else f"HTTP {response.status_code}"
+                )
+            except (httpx.HTTPError, httpx.InvalidURL):
+                status = "unreachable"
+        checks.append(f"GROBID: {status}")
     return checks
 
 
@@ -415,7 +513,7 @@ def check_retrieval(workspace: Path) -> list[DiagnosticResult]:
         indices = DiagnosticResult(
             False,
             f"FAISS indices {state} in {workspace / 'indices'}",
-            f"Missing {', '.join(missing)}. Build the corpus with litkit.",
+            f"Missing {', '.join(missing)}. Run chatty index --example or chatty index YOUR_FOLDER.",
         )
     else:
         indices = DiagnosticResult(
@@ -438,14 +536,18 @@ def run_doctor(
 ) -> DoctorResult:
     """Run all diagnostic checks and return aggregated result."""
     config = config_with_sources.config
-    retrieval_checks = []
     retrieval_required = retrieval_only or config.rag_provider.lower() == "litkit"
-    if retrieval_required or find_spec("litkit") is not None:
-        retrieval_checks = check_retrieval(config.get_rag_workspace().absolute())
+    workspace = config.get_rag_workspace().resolve()
+    retrieval_checks = check_retrieval(workspace)
+    ingestion = ingestion_capabilities(workspace, skip_network=skip_connectivity or retrieval_only)
     retrieval_ok = all(check.passed for check in retrieval_checks)
     if retrieval_only:
         return DoctorResult(
-            EXIT_OK if retrieval_ok else EXIT_MISSING_CONFIG, [], [], retrieval_checks
+            EXIT_OK if retrieval_ok else EXIT_MISSING_CONFIG,
+            [],
+            [],
+            retrieval_checks,
+            ingestion=ingestion,
         )
     config_checks = check_config(config_with_sources)
 
@@ -483,6 +585,7 @@ def run_doctor(
         if exit_code or retrieval_ok or not retrieval_required
         else EXIT_MISSING_CONFIG,
         retrieval_optional=not retrieval_required,
+        ingestion=ingestion,
         retrieval_checks=retrieval_checks,
         config_checks=config_checks,
         connectivity_checks=connectivity_checks,
@@ -499,6 +602,10 @@ def _should_show_detail(check: DiagnosticResult, verbose: bool) -> bool:
 def format_doctor_result(result: DoctorResult, *, verbose: bool = False) -> str:
     """Format doctor result for display."""
     lines: list[str] = []
+
+    if result.ingestion:
+        lines.append("Ingestion Capabilities:")
+        lines.extend(f"  {message}" for message in result.ingestion)
 
     for heading, checks in (
         (

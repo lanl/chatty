@@ -938,3 +938,32 @@ def test_readme_and_installers_release_contract() -> None:
     if sys.platform != "win32":
         syntax = subprocess.run(["/bin/sh", "-n", str(INSTALL_SH)], capture_output=True, text=True)
         assert syntax.returncode == 0, syntax.stderr
+
+
+def test_indexing_suites_resolve_pdf_and_ocr_extras_from_local_wheels(tmp_path: Path) -> None:
+    import zipfile
+
+    spec = importlib.util.spec_from_file_location("release_prepare", RELEASE_DIR / "prepare.py")
+    assert spec and spec.loader
+    prepare = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prepare)
+    suite_roots, wheel_path = prepare.suite_roots, prepare.wheel_path
+
+    def create_wheel(project: str, extras: list[str]) -> None:
+        with zipfile.ZipFile(wheel_path(tmp_path, project), "w") as archive:
+            archive.writestr(
+                "package.dist-info/METADATA",
+                "".join(f"Provides-Extra: {extra}\n" for extra in extras),
+            )
+
+    create_wheel("chatty", ["rag"])
+    create_wheel("text-fetch", [])
+    assert f"text-fetch @ {wheel_path(tmp_path, 'text-fetch').as_uri()}" in suite_roots(tmp_path)
+    create_wheel("chatty", ["rag", "index"])
+    with pytest.raises(ValueError, match="text-fetch revision"):
+        suite_roots(tmp_path)
+    create_wheel("text-fetch", ["docling", "ocr-macos"])
+    assert (
+        f"text-fetch[docling,ocr-macos] @ {wheel_path(tmp_path, 'text-fetch').as_uri()}"
+        in suite_roots(tmp_path)
+    )

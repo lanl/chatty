@@ -32,11 +32,10 @@ Open a fresh terminal (or run the `export PATH` command printed by the Linux or 
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
 The 2026.12.2 installer above supplies Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36.
 
-Your first corpus search needs no API key. Download the two public embedding models
-once, import a folder of Markdown, TXT or searchable PDF files with text-fetch,
-and index it with LitKit. The suite includes a small sample folder.
-`chatty retrieve` prints matching passages with their filenames and physical PDF pages. To generate an answer with `chatty chat`, configure an LLM endpoint
-and API key. Follow the [laptop quickstart](docs/laptop-quickstart.md) for the commands.
+Your first corpus search needs no API key. From a source checkout with the indexing dependencies,
+`chatty index --example` builds a searchable sample, and `chatty index YOUR_FOLDER` imports your
+own documents. The published 2026.12.2 suite uses the standalone importer and index builder.
+Follow the [laptop quickstart](docs/laptop-quickstart.md) for both workflows.
 
 **Install layout, upgrades, and lifecycle.** On Linux and macOS, commands are linked into `~/.local/bin`
 (`chatty`, `text-fetch`, `litkit`, refusing to overwrite unrelated files), and the private Python
@@ -281,9 +280,7 @@ chatty can query a pre-built scientific literature corpus to ground LLM response
 1. **[litkit](https://github.com/lanl/litkit)** — The retrieval engine (separate package)
 2. **A pre-built vector store** — FAISS indices + SQLite database
 
-> **Important:** chatty only **queries** existing indices. Building indices is done via the `litkit` CLI (see [Building a Vector Store](#building-a-vector-store)).
-
-If you installed the laptop suite, use the [laptop quickstart](docs/laptop-quickstart.md).
+Build an index with `chatty index YOUR_FOLDER` using the [laptop quickstart](docs/laptop-quickstart.md). For a custom pipeline, follow the [standalone LitKit instructions](#building-a-vector-store).
 
 ### Installing RAG Dependencies
 

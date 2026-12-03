@@ -35,6 +35,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+index = [
+    "chatty[rag,litkit]",
+    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@5ba4f2417a51b2a77afd4c6586b0cce7b1ee9c99",
+    "filelock>=3.20.3",
+]
 rag = [
     "faiss-cpu>=1.8,<1.9",
     "numpy<2",
@@ -106,6 +111,8 @@ disallow_untyped_defs = true
 disallow_incomplete_defs = true
 check_untyped_defs = true
 disallow_untyped_decorators = true
+# The optional SafeTensors wheel ships an unannotated safe_open constructor.
+untyped_calls_exclude = ["safetensors.safe_open"]
 no_implicit_optional = true
 warn_redundant_casts = true
 warn_unused_configs = true
@@ -115,6 +122,8 @@ show_error_codes = true
 module = [
     "tiktoken.*",
     "litkit.*",
+    "text_fetch.*",
+    "filelock.*",
     "huggingface_hub.*",
     "safetensors.*",
     "pytest.*",

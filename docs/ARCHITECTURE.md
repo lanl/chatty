@@ -2,21 +2,15 @@
 
 ## Scope
 
-**chatty is the query interface** for interacting with a pre-built corpus. It enables operators to:
-- Chat with an LLM (with or without RAG)
-- Load and submit queries
-- Inspect retrieved context
-- Manage conversation sessions
+Chatty provides the query interface for a local corpus and orchestrates laptop indexing.
+`chatty index` resolves the workspace, prepares verified models, delegates document conversion
+and OCR to `text-fetch corpus import`, and passes immutable batches of JATS documents to
+LitKit's incremental FAISS writer. For a new index with fewer than 10,000 imported documents,
+both indices are flat. Larger builds use HNSW for papers and IVF-PQ for chunks. LitKit keeps
+the existing index type on updates.
 
-**Explicitly out of scope:**
-- Corpus building/indexing (handled by `litkit` CLI)
-- PDF conversion to JATS XML (handled by `text-fetch` + GROBID)
-- SLURM job orchestration for HPC builds
-- Any modification to the vector store
-
-chatty expects a pre-built index to exist. If the index is missing, chatty displays an actionable error with instructions for building it via litkit—but does not attempt to build it.
-
-A separate build UI may be developed in a future project.
+Chat, retrieval, context inspection and session management read an existing index. Power users
+can run text-fetch and LitKit directly, including for distributed builds and SLURM workflows.
 
 ## Overview
 
