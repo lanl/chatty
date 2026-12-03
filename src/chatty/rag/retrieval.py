@@ -1083,7 +1083,31 @@ def retrieve_passages(
     top_papers: int = 500,
     max_chars: int | None = None,
 ) -> dict[str, Any]:
-    """Retrieve scored passages with verifiable citation handles in hybrid, semantic, or exact mode."""
+    """Retrieve a single query using the same ranking and budgets as batch retrieval."""
+    return retrieve_passage_batch(
+        workspace,
+        [query],
+        corpus=corpus,
+        mode=mode,
+        section=section,
+        limit=limit,
+        top_papers=top_papers,
+        max_chars=max_chars,
+    )[0]
+
+
+def retrieve_passage_batch(
+    workspace: Path,
+    queries: list[str],
+    *,
+    corpus: str | None = None,
+    mode: str = "hybrid",
+    section: str | None = None,
+    limit: int = 30,
+    top_papers: int = 500,
+    max_chars: int | None = None,
+) -> list[dict[str, Any]]:
+    """Retrieve ordered, independent query results using one model load per stage."""
     if limit <= 0:
         raise RetrievalError(
             "invalid_argument", "--limit must be a positive integer.", exit_code=EXIT_USAGE
@@ -1099,32 +1123,25 @@ def retrieve_passages(
             exit_code=EXIT_USAGE,
         )
 
+    if not queries:
+        return []
     db_path = _require_db(workspace)
-    warnings: list[str] = []
-
     if mode == "exact":
         with closing(open_readonly_db(db_path)) as conn:
-            exact_hits, exact_warnings = _exact_search_chunks(
-                conn, query, section=section, limit=limit
-            )
-            warnings.extend(exact_warnings)
-            results, truncated = _apply_chunk_char_budget(exact_hits, max_chars)
-            _disambiguate_file_handles(conn, results)
-        payload: dict[str, Any] = {
-            "corpus": corpus,
-            "workspace": str(workspace),
-            "query": query,
-            "mode": mode,
-            "section": section,
-            "limit": limit,
-            "max_chars": max_chars,
-            "total_returned": len(results),
-            "truncated": truncated,
-            "results": results,
-        }
-        if warnings:
-            payload["warnings"] = warnings
-        return payload
+            return [
+                _passage_payload(
+                    conn,
+                    workspace,
+                    corpus,
+                    query,
+                    mode,
+                    section,
+                    limit,
+                    max_chars,
+                    *_exact_search_chunks(conn, query, section=section, limit=limit),
+                )
+                for query in queries
+            ]
 
     # Semantic and hybrid modes require FAISS indices + LitKitProvider.
     missing = missing_indices(workspace)
@@ -1139,7 +1156,11 @@ def retrieve_passages(
     fetch_limit = min(max(limit * 4, 30), max(limit, 100)) if section else limit
     try:
         provider = LitkitProvider(workspace, top_papers=top_papers, top_chunks=fetch_limit)
-        raw_semantic, shortlist = provider.retrieve_with_shortlist(query)
+        groups = (
+            [provider.retrieve_with_shortlist(queries[0])]
+            if len(queries) == 1
+            else provider.retrieve_batch_with_shortlists(queries)
+        )
     except LitkitNotInstalledError as exc:
         raise DependencyMissingError(
             f"{exc} Use `--mode exact` for SQLite-only lexical search."
@@ -1150,96 +1171,137 @@ def retrieve_passages(
         raise RetrievalError("internal_error", str(exc), exit_code=EXIT_ERROR) from exc
 
     with closing(open_readonly_db(db_path)) as conn:
-        has_section_col = "section" in _table_columns(conn, "chunks")
-        semantic_hits = _enrich_semantic_chunks(conn, raw_semantic)
-        if section:
-            if not has_section_col:
-                warnings.append(
-                    "Corpus database has no 'chunks.section' column; using leading-heading heuristic for --section."
-                )
-            semantic_hits = [
-                h
-                for h in semantic_hits
-                if _section_matches(section, h.section, h.text, has_section_col=has_section_col)
-            ]
-
-        if mode == "semantic":
-            final_hits = semantic_hits[:limit]
-        else:
-            # Rank exact matches within the Stage-1 paper shortlist, as the semantic
-            # stage does, so hybrid never scans every chunk of a very large corpus.
-            exact_hits, exact_warnings = _exact_search_chunks(
+        return [
+            _passage_payload(
                 conn,
+                workspace,
+                corpus,
                 query,
-                section=section,
-                limit=max(limit * 2, 30),
-                paper_ids=[int(pid) for pid in shortlist],
+                mode,
+                section,
+                limit,
+                max_chars,
+                *_rank_passages(conn, query, mode, section, limit, hits, shortlist),
             )
-            for w in exact_warnings:
-                if w not in warnings:
-                    warnings.append(w)
+            for query, (hits, shortlist) in zip(queries, groups, strict=True)
+        ]
 
-            # Reciprocal Rank Fusion combining semantic and exact rankings.
-            rrf_k = 60.0
-            by_id: dict[int, PassageHit] = {}
-            rrf_scores: dict[int, float] = {}
-            raw_exact_scores: dict[int, float] = {}
-            in_semantic: set[int] = set()
-            in_exact: set[int] = set()
 
-            for rank, hit in enumerate(semantic_hits, start=1):
-                by_id[hit.chunk_id] = hit
-                rrf_scores[hit.chunk_id] = rrf_scores.get(hit.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
-                in_semantic.add(hit.chunk_id)
-            for rank, hit in enumerate(exact_hits, start=1):
-                by_id.setdefault(hit.chunk_id, hit)
-                rrf_scores[hit.chunk_id] = rrf_scores.get(hit.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
-                raw_exact_scores[hit.chunk_id] = hit.score
-                in_exact.add(hit.chunk_id)
+def _rank_passages(
+    conn: sqlite3.Connection,
+    query: str,
+    mode: str,
+    section: str | None,
+    limit: int,
+    raw_semantic: list[RetrievedChunk],
+    shortlist: list[int],
+) -> tuple[list[PassageHit], list[str]]:
+    warnings: list[str] = []
+    has_section_col = "section" in _table_columns(conn, "chunks")
+    semantic_hits = _enrich_semantic_chunks(conn, raw_semantic)
+    if section:
+        if not has_section_col:
+            warnings.append(
+                "Corpus database has no 'chunks.section' column; using leading-heading heuristic for --section."
+            )
+        semantic_hits = [
+            h
+            for h in semantic_hits
+            if _section_matches(section, h.section, h.text, has_section_col=has_section_col)
+        ]
 
-            def _hit_tie_key(cid: int) -> tuple[float, int, float, int]:
-                if cid in in_semantic and cid in in_exact:
-                    priority = 0
-                elif cid in in_semantic:
-                    priority = 1
-                else:
-                    priority = 2
-                return (-rrf_scores[cid], priority, -raw_exact_scores.get(cid, 0.0), cid)
+    if mode == "semantic":
+        final_hits = semantic_hits[:limit]
+    else:
+        # Rank exact matches within the Stage-1 paper shortlist, as the semantic
+        # stage does, so hybrid never scans every chunk of a very large corpus.
+        exact_hits, exact_warnings = _exact_search_chunks(
+            conn,
+            query,
+            section=section,
+            limit=max(limit * 2, 30),
+            paper_ids=[int(pid) for pid in shortlist],
+        )
+        for w in exact_warnings:
+            if w not in warnings:
+                warnings.append(w)
 
-            ordered_ids = sorted(rrf_scores.keys(), key=_hit_tie_key)[:limit]
+        # Reciprocal Rank Fusion combining semantic and exact rankings.
+        rrf_k = 60.0
+        by_id: dict[int, PassageHit] = {}
+        rrf_scores: dict[int, float] = {}
+        raw_exact_scores: dict[int, float] = {}
+        in_semantic: set[int] = set()
+        in_exact: set[int] = set()
 
-            final_hits = []
-            for cid in ordered_ids:
-                base = by_id[cid]
-                if cid in in_semantic and cid in in_exact:
-                    match_type = "hybrid"
-                elif cid in in_semantic:
-                    match_type = "semantic"
-                else:
-                    match_type = "exact"
-                final_hits.append(
-                    PassageHit(
-                        chunk_id=base.chunk_id,
-                        paper_id=base.paper_id,
-                        chunk_ord=base.chunk_ord,
-                        text=base.text,
-                        paper_title=base.paper_title,
-                        pmcid=base.pmcid,
-                        pmid=base.pmid,
-                        doi=base.doi,
-                        year=base.year,
-                        source_path=base.source_path,
-                        page=base.page,
-                        section=base.section,
-                        doc_id=base.doc_id,
-                        score=rrf_scores[cid],
-                        match_type=match_type,
-                    )
+        for rank, hit in enumerate(semantic_hits, start=1):
+            by_id[hit.chunk_id] = hit
+            rrf_scores[hit.chunk_id] = rrf_scores.get(hit.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
+            in_semantic.add(hit.chunk_id)
+        for rank, hit in enumerate(exact_hits, start=1):
+            by_id.setdefault(hit.chunk_id, hit)
+            rrf_scores[hit.chunk_id] = rrf_scores.get(hit.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
+            raw_exact_scores[hit.chunk_id] = hit.score
+            in_exact.add(hit.chunk_id)
+
+        def _hit_tie_key(cid: int) -> tuple[float, int, float, int]:
+            if cid in in_semantic and cid in in_exact:
+                priority = 0
+            elif cid in in_semantic:
+                priority = 1
+            else:
+                priority = 2
+            return (-rrf_scores[cid], priority, -raw_exact_scores.get(cid, 0.0), cid)
+
+        ordered_ids = sorted(rrf_scores.keys(), key=_hit_tie_key)[:limit]
+
+        final_hits = []
+        for cid in ordered_ids:
+            base = by_id[cid]
+            if cid in in_semantic and cid in in_exact:
+                match_type = "hybrid"
+            elif cid in in_semantic:
+                match_type = "semantic"
+            else:
+                match_type = "exact"
+            final_hits.append(
+                PassageHit(
+                    chunk_id=base.chunk_id,
+                    paper_id=base.paper_id,
+                    chunk_ord=base.chunk_ord,
+                    text=base.text,
+                    paper_title=base.paper_title,
+                    pmcid=base.pmcid,
+                    pmid=base.pmid,
+                    doi=base.doi,
+                    year=base.year,
+                    source_path=base.source_path,
+                    page=base.page,
+                    section=base.section,
+                    doc_id=base.doc_id,
+                    score=rrf_scores[cid],
+                    match_type=match_type,
                 )
+            )
 
-        results, truncated = _apply_chunk_char_budget(final_hits, max_chars)
-        _disambiguate_file_handles(conn, results)
-    payload = {
+    return final_hits, warnings
+
+
+def _passage_payload(
+    conn: sqlite3.Connection,
+    workspace: Path,
+    corpus: str | None,
+    query: str,
+    mode: str,
+    section: str | None,
+    limit: int,
+    max_chars: int | None,
+    final_hits: list[PassageHit],
+    warnings: list[str],
+) -> dict[str, Any]:
+    results, truncated = _apply_chunk_char_budget(final_hits, max_chars)
+    _disambiguate_file_handles(conn, results)
+    payload: dict[str, Any] = {
         "corpus": corpus,
         "workspace": str(workspace),
         "query": query,

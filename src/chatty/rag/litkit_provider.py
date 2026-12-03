@@ -10,7 +10,7 @@ import sys
 import textwrap
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from chatty.client.openai_client import Message
 from chatty.core.citations import cited_turns
@@ -149,28 +149,37 @@ try:
         del paper_model
 
     paper_ids = list(dict.fromkeys(p for shortlist in shortlists for p in shortlist))
-    if not paper_ids:
-        print(json.dumps({"chunks": [], "paper_ids": []}))
-        sys.exit(0)
-
-    chunk_model, _ = resources.make_chunk_embedder()
-    conn = connect_db(sys.argv[2])
+    if paper_ids:
+        chunk_model, _ = resources.make_chunk_embedder()
+        conn = connect_db(sys.argv[2])
     ranked_chunks = []
     for query, shortlist in zip(queries, shortlists, strict=True):
+        chunks = []
         if shortlist:
             chunk_ids, _settings = search_chunks_constrained(
                 query, shortlist, top_chunks, embedder=chunk_model
             )
-            ranked_chunks.append(read_chunks(conn, chunk_ids))
+            chunks = read_chunks(conn, chunk_ids)
+        ranked_chunks.append(chunks)
 
-    # A missing SQLite row is omitted before computing rank, as in a single search.
-    unique = {}
-    for hits in zip_longest(*ranked_chunks):
-        for chunk in hits:
-            if chunk is not None:
-                unique.setdefault(chunk["chunk_id"], chunk)
+    def format_result(rankings, ids):
+        # A missing SQLite row is omitted before computing rank. Repeated
+        # FAISS labels keep their first position in both output formats.
+        unique = {}
+        for hits in zip_longest(*rankings):
+            for chunk in hits:
+                if chunk is not None:
+                    unique.setdefault(chunk["chunk_id"], chunk)
+        return {"chunks": list(unique.values()), "paper_ids": list(dict.fromkeys(ids))}
 
-    print(json.dumps({"chunks": list(unique.values()), "paper_ids": paper_ids}))
+    if request.get("separate"):
+        output = {"results": [
+            format_result([chunks], ids)
+            for chunks, ids in zip(ranked_chunks, shortlists, strict=True)
+        ]}
+    else:
+        output = format_result(ranked_chunks, paper_ids)
+    print(json.dumps(output))
 
 except Exception as e:
     # Output error as JSON for parsing
@@ -410,7 +419,21 @@ class LitkitProvider:
             LitkitError: If retrieval fails.
         """
         queries = [query, *(variants or [])]
+        return self._run_queries(queries, reuse_paper_ids, separate=False)[0]
+
+    def retrieve_batch_with_shortlists(
+        self, queries: list[str]
+    ) -> list[tuple[list[RetrievedChunk], list[int]]]:
+        """Keep each query's ranked chunks and shortlist separate in one worker."""
+        return self._run_queries(queries, None, separate=True) if queries else []
+
+    def _run_queries(
+        self, queries: list[str], reuse_paper_ids: list[int] | None, *, separate: bool
+    ) -> list[tuple[list[RetrievedChunk], list[int]]]:
         timeout = 120 * len(queries)
+        request: dict[str, Any] = {"queries": queries, "paper_ids": reuse_paper_ids}
+        if separate:
+            request["separate"] = True
         try:
             # Build command args
             cmd = [
@@ -426,7 +449,7 @@ class LitkitProvider:
             # Run retrieval script in isolated subprocess
             result = subprocess.run(
                 cmd,
-                input=json.dumps({"queries": queries, "paper_ids": reuse_paper_ids}),
+                input=json.dumps(request),
                 capture_output=True,
                 encoding="utf-8",
                 env={
@@ -451,38 +474,16 @@ class LitkitProvider:
                 raise LitkitError("Retrieval failed with unknown error")
 
             # Parse JSON output
-            if not result.stdout.strip():
-                return [], []
-
+            if not result.stdout.strip() and not separate:
+                return [([], [])]
             output = json.loads(result.stdout)
-
-            # Handle new output format: {"chunks": [...], "paper_ids": [...]}
-            chunk_dicts = output.get("chunks", [])
-            paper_ids = output.get("paper_ids", [])
-
-            # Convert to RetrievedChunk objects
-            chunks = [
-                RetrievedChunk(
-                    chunk_id=d["chunk_id"],
-                    text=d["text"],
-                    paper_title=d["paper_title"],
-                    pmid=d["pmid"],
-                    pmcid=d["pmcid"],
-                    source_path=d.get("source_path"),
-                    page=d.get("page"),
-                    paper_id=d.get("paper_id"),
-                    chunk_ord=d.get("chunk_ord"),
-                    section=d.get("section"),
-                    doi=d.get("doi"),
-                    year=d.get("year"),
-                    authors=d.get("authors"),
-                    journal=d.get("journal"),
-                    doc_id=d.get("doc_id"),
-                )
-                for d in chunk_dicts
+            groups = output["results"] if separate else [output]
+            if separate and len(groups) != len(queries):
+                raise LitkitError("Retrieval worker returned the wrong number of query results")
+            return [
+                ([RetrievedChunk(**chunk) for chunk in group["chunks"]], group["paper_ids"])
+                for group in groups
             ]
-
-            return chunks, paper_ids
 
         except subprocess.TimeoutExpired:
             raise LitkitError(f"Retrieval timed out after {timeout} seconds") from None
