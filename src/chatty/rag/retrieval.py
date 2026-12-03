@@ -1305,7 +1305,9 @@ def retrieve_passages(
     return payload
 
 
-def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row:
+def _resolve_paper_row(
+    conn: sqlite3.Connection, identifier: str, *, strip_fragment: bool = True
+) -> sqlite3.Row:
     """Resolve a paper by numeric ID, PMCID, PMID, DOI, source_path, doc_id, or citation handle."""
     raw = identifier.strip()
     if not raw:
@@ -1313,7 +1315,7 @@ def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row
             "invalid_argument", "Paper identifier cannot be empty.", exit_code=EXIT_USAGE
         )
     # Strip only known citation handle suffixes so filenames containing '#' stay intact.
-    base = _HANDLE_FRAGMENT_RE.sub("", raw).strip()
+    base = _HANDLE_FRAGMENT_RE.sub("", raw).strip() if strip_fragment else raw
 
     paper_cols = _table_columns(conn, "papers")
     select_sql = _paper_select_sql(paper_cols, "p")
@@ -1426,7 +1428,7 @@ def _checked_paper_row(
         if not conn.in_transaction:
             conn.execute("BEGIN")
         try:
-            row = _resolve_paper_row(conn, base)
+            row = _resolve_paper_row(conn, base, strip_fragment=False)
         except RetrievalError as exc:
             if exc.code in {"not_found", "ambiguous_identifier"}:
                 raise StaleHandleError(identifier) from exc
@@ -1442,6 +1444,42 @@ def _checked_paper_row(
             details={"handle": identifier},
             remedies=remedies,
         ) from exc
+
+
+def cited_passages(conn: sqlite3.Connection, handle: str) -> list[sqlite3.Row]:
+    """Resolve only chunks at a citation's location inside the caller's read snapshot."""
+    if handle.startswith("evidence:"):
+        row = _checked_paper_row(conn, handle)
+        parsed = parse_evidence_handle(handle)
+        if parsed is None:
+            raise ResourceNotFoundError("Unrecognized evidence handle.")
+        field, number = "ord", parsed[1]
+    else:
+        match = re.search(r"#(chunk|chunk_id|p):(-?[0-9]{1,19})$", handle)
+        if match is None:
+            raise RetrievalError(
+                "invalid_argument",
+                "Supply a passage or physical page handle.",
+                exit_code=EXIT_USAGE,
+            )
+        field = {"chunk": "ord", "chunk_id": "id", "p": "page"}[match[1]]
+        number = int(match[2])
+        if not -(2**63) <= number < 2**63 or (field != "ord" and number < 0):
+            raise ResourceNotFoundError("The passage identifier is out of range.")
+        row = _resolve_paper_row(conn, handle[: match.start()], strip_fragment=False)
+    if field == "page" and "page" not in _table_columns(conn, "chunks"):
+        raise ResourceNotFoundError("This index has no physical page locations.")
+    rows = conn.execute(
+        f"SELECT id, ord, text FROM chunks WHERE paper_id=? AND {field}=? ORDER BY ord, id",
+        (row["paper_id"], number),
+    ).fetchall()
+    if not rows:
+        raise ResourceNotFoundError(f"No passage at {handle!r}.")
+    if field != "page" and len(rows) != 1:
+        raise RetrievalError(
+            "ambiguous_identifier", "Several passages share this ordinal.", exit_code=EXIT_CONFLICT
+        )
+    return rows
 
 
 def get_chunk_context(
