@@ -8,6 +8,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import sysconfig
 import tarfile
 from collections.abc import Callable, Iterator
@@ -152,6 +153,10 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
     from litkit.embeddings.devices import detect_device
 
     device = str(detect_device())
+    if sys.platform == "darwin":
+        # The macOS PyTorch and FAISS wheels load separate OpenMP runtimes.
+        # Higher inherited thread counts can segfault on both MPS and CPU.
+        env = {**env, "OMP_NUM_THREADS": "1", "FAISS_NUM_THREADS": "1"}
     for selected in dict.fromkeys((device, "cpu")):
         report(f"Building the search index on {selected.upper()}...")
         # Preserve meaningful errors without sending pages of engine logs to first-time users.

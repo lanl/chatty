@@ -163,9 +163,21 @@ def test_index_resumes_after_litkit_failure(
     assert "chatty retrieve" in retry.output and "chatty chat" in retry.output
 
 
-def test_gpu_build_retries_on_cpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("platform", "gpu", "gpu_arg", "threads"),
+    [("darwin", "mps", "mps", "1"), ("linux", "cuda", "cuda:0", "8")],
+)
+def test_gpu_build_retries_on_cpu(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    gpu: str,
+    gpu_arg: str,
+    threads: str,
+) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setitem(
-        sys.modules, "litkit.embeddings.devices", SimpleNamespace(detect_device=lambda: "cuda")
+        sys.modules, "litkit.embeddings.devices", SimpleNamespace(detect_device=lambda: gpu)
     )
     devices = []
 
@@ -174,13 +186,16 @@ def test_gpu_build_retries_on_cpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     ) -> SimpleNamespace:
         device = env["LITKIT_FORCE_DEVICE"]
         devices.append((device, args[-1]))
+        assert env["OMP_NUM_THREADS"] == env["FAISS_NUM_THREADS"] == threads
         stdout.write(b"device or index error")
-        return SimpleNamespace(returncode=1 if device == "cuda" else 0)
+        return SimpleNamespace(returncode=1 if device == gpu else 0)
 
     monkeypatch.setattr("chatty.rag.indexing.subprocess.run", run)
     messages: list[str] = []
-    indexing._build(["litkit", "--tar-dir", str(tmp_path)], {}, messages.append)
-    assert devices == [("cuda", "cuda:0"), ("cpu", "cpu")]
+    env = {"OMP_NUM_THREADS": "8", "FAISS_NUM_THREADS": "8"}
+    indexing._build(["litkit", "--tar-dir", str(tmp_path)], env, messages.append)
+    assert env == {"OMP_NUM_THREADS": "8", "FAISS_NUM_THREADS": "8"}
+    assert devices == [(gpu, gpu_arg), ("cpu", "cpu")]
     assert any("Retrying on CPU" in m for m in messages)
 
 
