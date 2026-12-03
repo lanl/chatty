@@ -12,6 +12,8 @@ requirements file, and every wheel before exposing the three commands. A standar
 user account and internet access are sufficient on a standard desktop installation.
 Minimal Linux installations also need curl, CA certificates, tar, gzip, Perl and the standard GNU utilities.
 
+On a Linux NFS home with remote locking enabled, lifecycle commands use a private writable lock file inside the suite prefix. Uninstall leaves `.chatty-suite-coordination/lifecycle` in place so a reinstall from another client uses the same lock. The coordination directory and file are restricted to the installing user.
+
 **Linux x86_64 or arm64** (glibc 2.34 or later) **and macOS 14 or later on Apple Silicon**
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->

@@ -1,0 +1,46 @@
+name: Linux NFS installer
+
+on:
+  pull_request:
+    paths:
+      - release/install.sh
+      - tests/test_release_installer.py
+      - .github/workflows/nfs-installer.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --dev
+      - name: Exercise lifecycle contention through two NFSv4 mounts
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y nfs-kernel-server nfs-common
+          sudo systemctl start nfs-kernel-server
+          tree=$(mktemp -d "$RUNNER_TEMP/chatty-nfs.XXXXXX")
+          mkdir -p "$tree/export" "$tree/a" "$tree/b"
+          chmod 0755 "$tree"
+          export_path="$tree/export"
+          sudo exportfs -i -o rw,sync,no_subtree_check,fsid=0 "127.0.0.1:$export_path"
+          cleanup() {
+            mountpoint -q "$tree/b" && sudo umount "$tree/b"
+            mountpoint -q "$tree/a" && sudo umount "$tree/a"
+            sudo exportfs -u "127.0.0.1:$export_path"
+          }
+          trap cleanup EXIT
+          for mount_path in "$tree/a" "$tree/b"; do
+            sudo mount -t nfs4 -o vers=4.1,nosharecache,local_lock=none 127.0.0.1:/ "$mount_path"
+            findmnt -T "$mount_path" -o SOURCE,FSTYPE,OPTIONS
+          done
+          CHATTY_TEST_NFS_MOUNT="$tree/a" CHATTY_TEST_NFS_ALIAS="$tree/b" uv run --no-sync pytest -q tests/test_release_installer.py -k nfs_lifecycle

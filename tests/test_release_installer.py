@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -390,6 +391,98 @@ def test_lock_error_identifies_filesystem_failure(harness: FakeInstallerHarness)
     result = harness.run()
     assert result.returncode and "Cannot lock suite home" in result.stderr
     assert "operation is in progress" not in result.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_nfs_preserves_existing_coordination_directory(tmp_path: Path) -> None:
+    suite = FakeInstallerHarness(tmp_path, "linux-x86_64")
+    _write_executable(suite.tools / "stat", "#!/bin/sh\necho nfs\n")
+    env = suite.env(FAKE_UNAME_S="Linux", FAKE_UNAME_M="x86_64")
+    prefix = tmp_path / "shared"
+    guard = prefix / ".chatty-suite-coordination"
+    guard.mkdir(parents=True, mode=0o700)
+    personal = guard / "personal.txt"
+    personal.write_text("preserve")
+    lock = guard / "lifecycle"
+    for action in ("--clean", "--uninstall"):
+        suite.run("--prefix", str(prefix), action, env=env).check_returncode()
+        assert not lock.exists()
+    lock.write_text("unrelated lock data")
+    lock.chmod(0o600)
+    for command in ([], ["--clean"], ["--uninstall"]):
+        result = suite.run("--prefix", str(prefix), *command, env=env)
+        assert result.returncode and "Unrecognized suite lock file" in result.stderr, result
+        assert lock.read_text() == "unrelated lock data"
+    assert personal.read_text() == "preserve"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_nfs_lifecycle_interruption_and_reinstall(tmp_path: Path) -> None:
+    suite = FakeInstallerHarness(tmp_path, "linux-x86_64")
+    mounted = os.environ.get("CHATTY_TEST_NFS_MOUNT")
+    if mounted:
+        root = Path(mounted) / "shared prefix"
+        alias = Path(os.environ["CHATTY_TEST_NFS_ALIAS"]) / root.name
+        stat_tool = shutil.which("stat")
+        assert stat_tool
+        (suite.tools / "stat").symlink_to(stat_tool)
+        assert subprocess.check_output(
+            [stat_tool, "-f", "-c", "%T", mounted], text=True
+        ).strip() in {"nfs", "nfs4"}
+    else:
+        root = tmp_path / "shared prefix"
+        other_mount = tmp_path / "other mount"
+        other_mount.symlink_to(tmp_path, target_is_directory=True)
+        alias = other_mount / root.name
+        _write_executable(suite.tools / "stat", "#!/bin/sh\necho nfs\n")
+    root.mkdir()
+    (root / "personal.txt").write_text("preserve")
+    env = suite.env(FAKE_UNAME_S="Linux", FAKE_UNAME_M="x86_64", SHELL="/bin/bash")
+    with subprocess.Popen(
+        ["/bin/sh", str(suite.script), "--prefix", str(root)],
+        env={**env, "FAKE_CURL_GATE": str(tmp_path)},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as first:
+        try:
+            deadline = time.monotonic() + 20
+            while not (tmp_path / "downloading").exists():
+                assert first.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            lock = root / ".chatty-suite-coordination/lifecycle"
+            original = lock.stat()
+            assert stat.S_IMODE(original.st_mode) == 0o600
+            for command in ([], ["--clean"], ["--uninstall"]):
+                busy = suite.run("--prefix", str(alias), *command, env=env)
+                assert busy.returncode and "operation is in progress" in busy.stderr, busy
+        finally:
+            if first.poll() is None:
+                os.killpg(first.pid, signal.SIGKILL)
+            first.communicate(timeout=10)
+    for prefix, command in (
+        (root, []),
+        (alias, []),
+        (root, ["--clean"]),
+        (root, ["--uninstall"]),
+        (alias, []),
+        (root, ["--uninstall"]),
+    ):
+        suite.run("--prefix", str(prefix), *command, env=env).check_returncode()
+        if prefix == root and not command:
+            copied = tmp_path / "backup"
+            shutil.copytree(root, copied, symlinks=True)
+            rc = suite.home / ".bashrc"
+            original_rc = rc.read_bytes()
+            suite.run("--prefix", str(copied), "--uninstall", env=env).check_returncode()
+            assert rc.read_bytes() == original_rc
+        for name in ("chatty", "litkit", "text-fetch"):
+            link = suite.home / ".local/bin" / name
+            assert link.is_symlink() == (command != ["--uninstall"])
+        assert lock.stat().st_ino == original.st_ino
+    assert (root / "personal.txt").read_text() == "preserve"
+    assert {p.name for p in root.iterdir()} == {"personal.txt", ".chatty-suite-coordination"}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
