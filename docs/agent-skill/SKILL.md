@@ -54,6 +54,8 @@ chatty context pmcid:PMC1234567#chunk:2 2 --window 2 --corpus kras-signaling --j
 chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --max-chars 16000 --json
 ```
 
+To check which earlier study a passage cites, use `chatty refs HANDLE --corpus NAME --json`. Follow the returned paper handle and inspect its evidence. Preview missing full text with `chatty refs HANDLE --corpus NAME --missing --fetch --max-papers 3 --dry-run --json`. Replace `--dry-run` with `--yes` to acquire the selected references.
+
 For a saved citation, copy the passage’s `evidence_handle` exactly. Its `evidence:v1:` prefix distinguishes it from a location in older readers. It contains the ordinal and a 96-bit SHA-256 digest of the full stored text, even when a response truncates it. An ordinary `handle` such as `pmcid:PMC1234567#chunk:2` names a location in the current index. Other article handles can start with `pmid:` or `paper:`. A DOI may be shared by several records. If a DOI lookup returns `ambiguous_identifier`, inspect the candidate paper IDs before citing one.
 
 On a later index, `context` and `paper` check the saved digest. If the passage moved, a `stale_handle` error carries a `use_handle` remedy when exactly one other ordinal contains the original text. If the passage changed, retrieve the source again before citing it. A numeric paper ID also carries a fingerprint of its document metadata so a reassigned row cannot silently change sources. Physical page numbers remain available in the result.

@@ -407,7 +407,11 @@ Chatty runs litkit retrieval in a completely isolated subprocess using `subproce
 Use `chatty refs HANDLE --corpus NAME --json` on a paper or passage. Use
 `chatty cited-by HANDLE --corpus NAME --json` to find citing papers and their
 evidence handles. Export directed edges with `chatty corpus graph NAME --format csv`.
-All three commands accept `--limit` and `--offset`. The bibliography state
+To add identifiable missing papers, preview
+`chatty refs HANDLE --missing --fetch --max-papers 5 --corpus NAME --dry-run --json`
+and repeat with `--yes`. The collection reports ambiguous, unresolved, and over-budget references.
+
+All three read commands accept `--limit` and `--offset`. The bibliography state
 identifies older indexes or sources with missing reference data.
 
 ## Tips

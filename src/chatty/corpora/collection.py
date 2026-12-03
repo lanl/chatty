@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
+import sys
 import uuid
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -44,10 +46,14 @@ class Request:
     expand: tuple[str, ...]
     depth: int
     max_papers: int
+    reference_handle: str = ""
 
     @property
     def fingerprint(self) -> str:
-        return hashlib.sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()
+        fields = asdict(self)
+        if not self.reference_handle:
+            del fields["reference_handle"]  # Retain existing saved collection keys.
+        return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
 def _aliases(paper: Paper) -> set[str]:
@@ -342,7 +348,101 @@ def _neighbors(client: Any, seed: Paper, direction: str, limit: int) -> Iterator
         page += 1
 
 
-def plan(request: Request, known: set[str]) -> dict[str, Any]:
+def _resolve_reference(client: Any, ref: Paper) -> tuple[str, Paper | None]:
+    from chatty.corpora.citations import _identifiers
+
+    expected = dict(key.split(":", 1) for key in _identifiers(ref))
+    terms = []
+    for key, value in expected.items():
+        if key == "pmcid" and re.fullmatch(r"PMC[0-9]+", value, re.I):
+            terms.append(f"PMCID:{value}")
+        elif key == "pmid" and re.fullmatch(r"[0-9]+", value):
+            terms.append(f"(EXT_ID:{value} AND SRC:MED)")
+        elif key == "doi" and re.fullmatch(r'10\.[0-9]+/[^\s"\\]+', value, re.I):
+            terms.append(f'DOI:"{value}"')
+    if not terms:
+        return "unresolvable", None
+    rows, _, count = client.search(" OR ".join(terms), page_size=10, raise_on_error=True)
+    if count > len(rows):
+        return "ambiguous", None
+    candidates: list[Paper] = []
+    identities: list[set[str]] = []
+    pmcids: set[str] = set()
+    pmids: set[str] = set()
+    for row in rows:
+        comparisons = [
+            str(getattr(row, key)).casefold() == value.casefold()
+            for key, value in expected.items()
+            if getattr(row, key, None)
+        ]
+        if comparisons and not all(comparisons):
+            return "ambiguous", None
+        if not comparisons:
+            return "unresolvable", None
+        keys = {f"{row.source}:{row.id}".casefold()}
+        if row.pmid:
+            pmids.add(str(row.pmid))
+            keys.add(f"pmid:{row.pmid}")
+        pmcid = (row.pmcid or "").upper()
+        if pmcid and not re.fullmatch(r"PMC[0-9]+", pmcid):
+            return "unresolvable", None
+        if pmcid:
+            pmcids.add(pmcid)
+            keys.add(f"pmcid:{pmcid}")
+            if row.has_full_text or row.is_open_access:
+                candidates.append(_article(row))
+        groups = [group for group in identities if group.isdisjoint(keys)]
+        identities = groups + [keys.union(*(g for g in identities if not g.isdisjoint(keys)))]
+    if len(identities) > 1 or len(pmcids) > 1 or len(pmids) > 1:
+        return "ambiguous", None
+    if not candidates:
+        return "unresolvable", None
+    return "selected", candidates[0]
+
+
+def _reference_plan(
+    listing: dict[str, Any], request: Request, known: set[str], client: Any
+) -> dict[str, Any]:
+    papers: list[Paper] = []
+    skipped: dict[str, int] = {}
+    seen = set(known)
+    selected_by_key: dict[str, Paper] = {}
+    for pos, ref in enumerate(listing["references"]):
+        reason = ref["resolution"]
+        if reason == "missing" and len(papers) >= request.max_papers:
+            reason = "over_budget"
+        elif reason == "missing":
+            reason, paper = _resolve_reference(client, ref)
+            if paper is not None:
+                key = f"pmcid:{paper['pmcid']}".casefold()
+                if key not in seen:
+                    paper["source_references"] = [pos]
+                    selected_by_key[key] = paper
+                    papers.append(paper)
+                    seen.add(key)
+                    continue
+                if key in selected_by_key:
+                    selected_by_key[key]["source_references"].append(pos)
+                reason = "already_selected_or_present"
+        skipped[reason] = skipped.get(reason, 0) + 1
+    return {
+        "matched_by_source": {"europepmc": len(papers)},
+        "selected": len(papers),
+        "from_expansion": 0,
+        "papers": papers,
+        "edges": [],
+        "reference_summary": {
+            "handle": request.reference_handle,
+            "bibliography": listing["bibliography"],
+            "total": listing["total"],
+            "skipped": skipped,
+        },
+    }
+
+
+def plan(
+    request: Request, known: set[str], listing: dict[str, Any] | None = None
+) -> dict[str, Any]:
     from text_fetch.europepmc import EuropePMCClient
     from text_fetch.ncbi import NCBIError
 
@@ -354,6 +454,10 @@ def plan(request: Request, known: set[str]) -> dict[str, Any]:
     edges: list[dict[str, str]] = []
     seen = set(known)
     try:
+        if request.reference_handle:
+            if listing is None:
+                raise ValueError("Fetching references requires an existing corpus.")
+            return _reference_plan(listing, request, known, client)
         if request.seeds:
             hits = []
             for identifier in request.seeds:
@@ -526,7 +630,7 @@ def collect(
         )
     from text_fetch.common import normalize_pmcid
 
-    if bool(request.topic) == bool(request.seeds):
+    if sum(map(bool, (request.topic, request.seeds, request.reference_handle))) != 1:
         raise ValueError("Supply either --topic or one or more --seed PMC IDs.")
     if any(source not in SOURCES for source in request.sources) or not request.sources:
         raise ValueError(f"Choose --sources from {', '.join(SOURCES)}.")
@@ -545,6 +649,11 @@ def collect(
             "max_papers": request.max_papers,
             "operation": operation,
             "dry_run": dry_run,
+            **(
+                {"reference_summary": data["reference_summary"]}
+                if "reference_summary" in data
+                else {}
+            ),
             "matched_by_source": data["matched_by_source"],
             "would_download": data["selected"],
             "from_expansion": data["from_expansion"],
@@ -596,15 +705,52 @@ def collect(
                     f"Another attachment is collecting into {workspace}.",
                     exit_code=5,
                 ) from exc
+        listing = None
+        if request.reference_handle:
+            from chatty.corpora.citations import references
+
+            # Check even a saved passage before resuming its downloads. Fingerprint
+            # the bibliography independently of whether its targets have since arrived.
+            listing = references(
+                workspace, request.reference_handle, missing=False, limit=sys.maxsize, offset=0
+            )
+            provenance = [
+                {
+                    k: v
+                    for k, v in ref.items()
+                    if k not in {"paper_handle", "resolution", "in_corpus"}
+                }
+                for ref in listing["references"]
+            ]
+            operation = hashlib.sha256(
+                json.dumps([operation, provenance], sort_keys=True).encode()
+            ).hexdigest()
         path = source_dir / "plans" / f"{operation}.json"
         data = json.loads(path.read_bytes()) if path.exists() else {}
         known = _indexed(workspace)
         if not data or (data.get("complete") and not create):
-            data = plan(request, known)
+            data = plan(request, known, listing)
             data.update(request=asdict(request), complete=False, run_id=uuid.uuid4().hex)
             if not dry_run:
                 _write_json_atomic(path, data)
-        pending = [p for p in data["papers"] if known.isdisjoint(_aliases(p))]
+        if listing is not None:
+            still_missing = {
+                i for i, ref in enumerate(listing["references"]) if ref["resolution"] == "missing"
+            }
+            for paper in data["papers"]:
+                positions = paper.get("source_references", ())
+                if positions and still_missing.isdisjoint(positions):
+                    reason = listing["references"][positions[0]]["resolution"]
+                    skipped = data["reference_summary"]["skipped"]
+                    skipped[reason] = skipped.get(reason, 0) + 1
+            pending = [
+                p
+                for p in data["papers"]
+                if f"pmcid:{p['pmcid']}".casefold() not in known
+                and not still_missing.isdisjoint(p.get("source_references", ()))
+            ]
+        else:
+            pending = [p for p in data["papers"] if known.isdisjoint(_aliases(p))]
         if dry_run:
             return {
                 **describe(data),
@@ -621,8 +767,8 @@ def collect(
             "failed",
             "interrupted",
         }
-        if (data["papers"] and not data["complete"]) or (
-            resume_vectors and (source_dir / "valid").is_dir()
+        if ((data["papers"] and not data["complete"]) or resume_vectors) and any(
+            (source_dir / "valid").glob("*.xml")
         ):
             report("Indexing validated JATS articles.")
             start(

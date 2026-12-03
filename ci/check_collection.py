@@ -2,9 +2,11 @@
 
 import json
 import os
+import sqlite3
 import threading
 import time
 from collections import Counter
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,6 +32,10 @@ def check(root: Path) -> None:
             if url.path == "/search":
                 query = parse_qs(url.query)["query"][0]
                 ids = [i for i in papers if i in query] or list(papers)
+                if 'DOI:"10.123/gauge"' in query or "EXT_ID:303" in query:
+                    ids = ["PMC103"]
+                if 'DOI:"10.123/ambiguous"' in query:
+                    ids = ["PMC104", "PMC105"]
                 payload: Any = {
                     "hitCount": len(ids),
                     "resultList": {
@@ -38,7 +44,13 @@ def check(root: Path) -> None:
                                 "id": i,
                                 "source": "PMC",
                                 "pmcid": i,
-                                "title": papers[i],
+                                "title": papers.get(i, "Reference"),
+                                "doi": {
+                                    "PMC103": "10.123/gauge",
+                                    "PMC104": "10.123/ambiguous",
+                                    "PMC105": "10.123/ambiguous",
+                                }.get(i),
+                                "pmid": "303" if i == "PMC103" else None,
                                 "isOpenAccess": "Y",
                             }
                             for i in ids
@@ -134,6 +146,62 @@ def check(root: Path) -> None:
                 "corpus", "add", "weather", "--topic", "gauge", "--max-papers", "2", "--yes"
             )
             assert added["downloaded"] == 0 and added["papers"] == 2
+            # Emulate the bibliography columns from the companion LitKit revision.
+            # This installed quickstart also runs against older suite engines.
+            with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+                if "references_json" not in {r[1] for r in db.execute("PRAGMA table_info(papers)")}:
+                    db.execute("ALTER TABLE papers ADD COLUMN references_json TEXT")
+                references = [
+                    {"id": "one", "doi": "10.123/ambiguous"},
+                    {"id": "two", "citation": "Unreadable reference"},
+                    {"id": "three", "doi": "10.123/gauge", "pmid": "303"},
+                    {"id": "four", "pmcid": "PMC999"},
+                ]
+                db.execute(
+                    "UPDATE papers SET references_json=? WHERE pmcid='PMC101'",
+                    (json.dumps(references),),
+                )
+                db.commit()
+            fetch_args = [
+                "refs",
+                "pmcid:PMC101",
+                "--corpus",
+                "weather",
+                "--missing",
+                "--fetch",
+                "--max-papers",
+                "1",
+            ]
+            previous = calls.copy()
+            os.environ["TEXT_FETCH_OFFLINE"] = "1"
+            assert run(*fetch_args, "--dry-run", code=6)["error"]["code"] == "offline_mode"
+            del os.environ["TEXT_FETCH_OFFLINE"]
+            assert run(*fetch_args, code=2)["error"]["code"] == "confirmation_required"
+            assert calls == previous
+            preview = run(*fetch_args, "--dry-run")
+            assert preview["would_download"] == 1 and preview["samples"][0]["pmcid"] == "PMC103", (
+                preview
+            )
+            assert preview["reference_summary"]["skipped"] == {
+                "ambiguous": 1,
+                "unresolved": 1,
+                "in_corpus": 1,
+                "over_budget": 1,
+            }, preview
+            assert calls.get("/PMC103/fullTextXML", 0) == 0
+            papers["PMC103"] = "Gauge follow-up"
+            collected = run(*fetch_args, "--yes")
+            assert collected["papers"] == 3 and collected["downloaded"] == 1
+            assert calls["/PMC103/fullTextXML"] == 1
+            deadline = time.monotonic() + 240
+            while time.monotonic() < deadline:
+                job = json.loads((workspace / "job_status.json").read_bytes())
+                if job["state"] in {"complete", "failed"}:
+                    assert job["state"] == "complete", job
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("Missing-reference indexing did not finish")
         finally:
             server.shutdown()
             worker.join()

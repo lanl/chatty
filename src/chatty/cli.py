@@ -288,6 +288,7 @@ def _collect(
     *,
     create: bool,
     description: str = "",
+    reference_handle: str = "",
 ) -> None:
     from chatty.corpora.collection import Request, collect
 
@@ -299,6 +300,7 @@ def _collect(
         tuple(dict.fromkeys(s.strip().lower() for s in expand.split(",") if s.strip())),
         depth,
         max_papers,
+        reference_handle,
     )
     try:
         if not dry_run and not yes and not as_json and is_interactive_stdin():
@@ -330,9 +332,17 @@ def _collect(
     if as_json:
         emit_json(result)
     elif dry_run:
-        typer.echo(
-            f"{result['would_download']} papers selected, {result['from_expansion']} from citation expansion."
-        )
+        if reference_handle:
+            summary = result["reference_summary"]
+            typer.echo(
+                f"{result['would_download']} missing papers selected from {summary['total']} references."
+            )
+            for reason, count in summary["skipped"].items():
+                typer.echo(f"  {reason}: {count}")
+        else:
+            typer.echo(
+                f"{result['would_download']} papers selected, {result['from_expansion']} from citation expansion."
+            )
         for sample in result["samples"]:
             typer.echo(f"  {sample['id']}  {sample.get('title') or ''}")
     else:
@@ -760,11 +770,47 @@ def refs(
     missing: Annotated[
         bool, typer.Option("--missing", help="Show references absent from the local corpus.")
     ] = False,
+    fetch: Annotated[
+        bool, typer.Option("--fetch", help="Collect identifiable missing references.")
+    ] = False,
+    max_papers: MaxPapers = 25,
+    dry_run: Preview = False,
+    yes: Confirmed = False,
     limit: CitationLimit = 50,
     offset: CitationOffset = 0,
     as_json: CitationJSON = False,
 ) -> None:
     """Show the references of one paper, passage or physical page."""
+    if fetch:
+        if not corpus or not missing or offset or limit != 50:
+            emit_error(
+                "invalid_argument",
+                "Use --missing --fetch with a named --corpus. Use --max-papers to bound the collection.",
+                as_json=as_json,
+                exit_code=EXIT_USAGE,
+            )
+        _collect(
+            corpus,
+            None,
+            None,
+            "europepmc",
+            "",
+            1,
+            max_papers,
+            dry_run,
+            yes,
+            as_json,
+            create=False,
+            reference_handle=identifier,
+        )
+        return
+    if dry_run or yes or max_papers != 25:
+        emit_error(
+            "invalid_argument",
+            "Collection options require --missing --fetch.",
+            as_json=as_json,
+            exit_code=EXIT_USAGE,
+        )
     data = _citation_query("refs", identifier, corpus, limit, offset, as_json, missing=missing)
     if as_json:
         emit_json(data)
