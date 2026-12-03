@@ -7,7 +7,7 @@ description: Build and search local corpora of scientific papers, manuals, polic
 
 Use the non-interactive commands below with `--json`. They work without a chat endpoint or API key. The corpus names, paper ID and chunk ordinal in the examples are illustrative. Substitute names from your registry and identifiers from your own search results.
 
-## 1. Choose a corpus
+## Choose a corpus
 
 ```bash
 chatty corpus list --json
@@ -15,7 +15,7 @@ chatty corpus status kras-signaling --json
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
-Status reports the workspace path, row counts, index readiness and metadata columns. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
+Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
 For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. This example uses searchable PDFs, so the fast PDF backend is sufficient. Indexing needs the suite's indexing tools and embedding models.
 
@@ -26,13 +26,30 @@ chatty index ./documents --corpus field-manuals --pdf-backend fast --json
 
 Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
-## 2. Preview online paper fetches
+## Handle JSON results and errors
+
+Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
+
+| Chatty exit | Code | Action |
+|---|---|---|
+| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus` | Inspect the message. Exact mode can query a valid database without LitKit. |
+| 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
+| 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
+| 4 | `index_not_built` | Index the source documents in the named corpus. |
+| 5 | `already_exists`, `read_only` | Reuse the existing corpus or select a writable one. |
+| 6 | `offline_mode` | Use cached models and local indices. |
+
+The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.
+
+## Research mode
+
+### Preview online paper fetches
 
 With text-fetch 0.4.0 or later, preview a search with `text-fetch fetch` and `--dry-run --json`. Inspect the matched and selected counts and sample titles. Set a positive `--max-papers` per source and `--max-expansion` for citation expansion. To download, run the capped search without `--dry-run` and pass `--yes --json`. To fetch the exact Europe PMC citation expansion you previewed, pass its saved plan to `--from-plan`. On older releases, check `text-fetch fetch --help` for supported preview options.
 
 Set `HF_HUB_OFFLINE=1` for offline work. Network fetches then report `offline_mode` (text-fetch exit 4). Local indexing can use previously downloaded models in the shared cache (`HF_HOME`, default `~/.cache/chatty-suite/hf_cache`).
 
-## 3. Follow a paper claim to its evidence
+### Follow a paper claim to its evidence
 
 Survey titles and abstracts, then retrieve passages. Use year filters only when `metadata_columns.papers` includes `year` and the records have publication years.
 
@@ -54,7 +71,8 @@ chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables
 
 Cite the exact handle from the evidence, such as `pmcid:PMC1234567#chunk:2`. Other article handles can start with `pmid:` or `doi:`.
 
-## 4. Find an instruction in a manual or policy
+## Local document examples
+
 
 Retrieve a distinctive instruction and expand it using the returned handle and chunk ordinal. In the laptop quickstart's `manuals/gauge.pdf`, “Level the base.” is on physical page 2.
 
@@ -70,18 +88,3 @@ For a Markdown policy, inspect the heading that sets the prerequisites or except
 ```bash
 chatty paper file:field-policy.md --corpus field-manuals --section Installation --max-chars 4000 --json
 ```
-
-## 5. Handle JSON results and errors
-
-Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
-
-| Chatty exit | Code | Action |
-|---|---|---|
-| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus` | Inspect the message. Exact mode can query a valid database without LitKit. |
-| 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
-| 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
-| 4 | `index_not_built` | Index the source documents in the named corpus. |
-| 5 | `already_exists`, `read_only` | Reuse the existing corpus or select a writable one. |
-| 6 | `offline_mode` | Use cached models and local indices. |
-
-The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.

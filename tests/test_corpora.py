@@ -105,6 +105,46 @@ def _create_populated_workspace(workspace: Path, *, extended_schema: bool = True
         conn.commit()
 
 
+def test_research_mode_survives_creation_and_legacy_reads(tmp_path: Path) -> None:
+    args = ["corpus", "create", "field-notes", "--mode", "research", "--json"]
+    created = runner.invoke(app, args)
+    assert created.exit_code == 0, created.output
+    data = json.loads(created.stdout)
+    manifest = Path(data["path"]) / CORPUS_MANIFEST_FILE
+    fields = json.loads(manifest.read_text())
+    assert data["mode"] == fields.pop("mode") == "research"
+    manifest.write_text(json.dumps(fields), encoding="utf-8")
+    before = manifest.read_bytes()
+    status = runner.invoke(app, ["corpus", "status", "field-notes", "--json"])
+    listing = runner.invoke(app, ["corpus", "list", "--json"])
+    assert json.loads(status.stdout)["mode"] == "research"
+    assert json.loads(listing.stdout)["corpora"][0]["mode"] == "research"
+    assert manifest.read_bytes() == before
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / CORPUS_MANIFEST_FILE).write_text('{"mode":"archival"}')
+    attached = runner.invoke(
+        app, ["corpus", "attach", "archive", "--path", str(external), "--read-only", "--json"]
+    )
+    assert json.loads(attached.stdout)["mode"] == "archival"
+    assert (
+        runner.invoke(app, ["corpus", "create", "invalid", "--mode", "unknown"]).exit_code
+        == EXIT_USAGE
+    )
+
+
+def test_attach_rejects_invalid_mode_without_registering(tmp_path: Path) -> None:
+    directory = tmp_path / "shared"
+    directory.mkdir()
+    manifest = directory / CORPUS_MANIFEST_FILE
+    manifest.write_text('{"mode":null,"read_only":true,"description":"shared"}')
+    original = manifest.read_bytes()
+    result = runner.invoke(app, ["corpus", "attach", "archive", "--path", str(directory), "--json"])
+    assert result.exit_code != 0 and json.loads(result.stderr)["error"]["code"] == "corrupt_corpus"
+    assert json.loads(runner.invoke(app, ["corpus", "list", "--json"]).stdout)["corpora"] == []
+    assert manifest.read_bytes() == original
+
+
 class TestSharedModelCache:
     """Verify shared global HF_HOME cache default and overrides."""
 

@@ -12,3 +12,4 @@ Each ADR lists the affected repositories (`lanl/chatty`, `lanl/text-fetch`, `lan
 | [0004](0004-single-command-non-developer-indexing-workflow.md) | Single-Command Corpus Indexing and Diagnostics for Non-Developers | Proposed | `chatty` |
 | [0005](0005-hpc-scalability-distributed-ingestion-and-containers.md) | HPC Scalability, Distributed PDF Ingestion, and Air-Gapped Containers | Proposed | `litkit`, `text-fetch`, `chatty` |
 | [0006](0006-agent-readiness-named-corpora-cli-and-executors.md) | AI-Agent Readiness, Named Corpora, Structured CLI, and Execution Backends | Proposed | `chatty`, `litkit`, `text-fetch` |
+| [0008](0008-corpus-modes.md) | Corpus modes and research guidance | Proposed | `chatty` |
