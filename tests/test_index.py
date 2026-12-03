@@ -129,7 +129,11 @@ def test_index_resumes_after_litkit_failure(
         assert env["HF_HUB_OFFLINE"] == "1"
         assert env["TEXT_FETCH_DOCLING_RUNTIME"] == "transformers"
         write_archive(Path(command[command.index("--out") + 1]), {"x.txt.xml": b"hello"})
-        return SimpleNamespace(returncode=0, stdout="Imported 1 document (1 failed: bad.pdf)")
+        return SimpleNamespace(
+            returncode=0,
+            stdout="Imported 1 document (1 failed: bad.pdf)",
+            stderr="Failed bad.pdf: not a PDF\n",
+        )
 
     def build(command: list[str], env: dict[str, str], _report: Callable[[str], None]) -> None:
         assert env["LITKIT_WORKSPACE"] == str(workspace)
@@ -160,6 +164,8 @@ def test_index_resumes_after_litkit_failure(
     assert retry.exit_code == 0, retry.output
     assert calls[0] == calls[1]
     assert "1 failed: bad.pdf" in first.output
+    # The importer's per-file reasons on stderr still reach the user.
+    assert "Failed bad.pdf: not a PDF" in first.output
     assert "1 document, 2 searchable passages" in retry.output
     assert "chatty retrieve" in retry.output and "chatty chat" in retry.output
 
@@ -370,7 +376,7 @@ def test_index_type_accounts_for_previous_batches(
 
     def convert(command: list[str], **_: object) -> SimpleNamespace:
         write_archive(Path(command[command.index("--out") + 1]), {"new.txt.xml": b"new"})
-        return SimpleNamespace(returncode=0, stdout="Imported 1 document")
+        return SimpleNamespace(returncode=0, stdout="Imported 1 document", stderr="")
 
     def build(command: list[str], *_: object) -> None:
         assert command[command.index("--papers-index") + 1] == papers

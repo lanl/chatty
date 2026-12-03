@@ -42,8 +42,10 @@ Do **not** cite kinetic parameters, equations, or experimental claims from a sin
 ### Stage 1 — Survey Candidate Papers
 ```bash
 chatty search papers "KRAS G12C SOS1 nucleotide exchange" \
-  --corpus kras-signaling --year-from 2018 --limit 20 --json
+  --corpus kras-signaling --limit 20 --json
 ```
+
+`--year-from` and `--year-to` need publication years in the index, which LitKit records once lanl/litkit#46 lands. Check `metadata_columns` in `chatty corpus status <name> --json`: without a `year` column the filters match no papers and say so in `warnings`.
 
 ### Stage 2 — Retrieve Scored Passages (Hybrid or Exact)
 Use `--mode exact` for biochemical/physics tokens (`G12C`, `SOS1`, `SHP-2`, `k_off`, `Kd`, `pTyr`) or when running without FAISS/LitKit; use `--mode hybrid` (the default) for combined semantic + lexical recall. Hybrid ranks exact matches only within the semantic paper shortlist; `--mode exact` scans every passage, which is slow on very large corpora. Bound payloads with `--limit` and `--max-chars`:

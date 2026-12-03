@@ -272,6 +272,10 @@ def index_documents(
                 err_tail = (run.stderr or "").strip()
                 detail = f": {err_tail[-2000:]}" if err_tail else ""
                 raise RuntimeError(f"Document import failed{detail}")
+            # text-fetch reports skipped and failed files and skipped OCR pages on stderr.
+            for line in (run.stderr or "").splitlines():
+                if line.strip():
+                    report(line.rstrip())
             # Keep only successful imports. A failed PDF can be fixed and retried.
             with tarfile.open(converted, "r:") as archive:
                 try:

@@ -371,12 +371,14 @@ chatty corpus delete kras-signaling --yes --json
 All progressive-disclosure retrieval commands support `--corpus <name>` and `--json` (with deterministic exit codes and structured JSON errors on stderr):
 
 ```bash
-chatty search papers "KRAS G12C" --corpus kras-signaling --year-from 2018 --limit 20 --json
+chatty search papers "KRAS G12C" --corpus kras-signaling --limit 20 --json
 chatty retrieve "KRAS G12C k_off" --corpus kras-signaling --mode hybrid --section Methods --limit 10 --max-chars 8000 --json
 chatty context 1 14 --window 2 --corpus kras-signaling --json
 chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --json
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
+
+`search papers` also takes `--year-from` and `--year-to`. They need publication years in the index, which LitKit records once lanl/litkit#46 lands; until then they match no papers and report a warning.
 
 See [docs/agent-skill/SKILL.md](docs/agent-skill/SKILL.md) for the companion agent skill guide documenting safe workflows and verifiable citation handles.
 
