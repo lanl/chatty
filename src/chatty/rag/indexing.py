@@ -21,7 +21,14 @@ if TYPE_CHECKING:
     from chatty.rag.background import BackgroundJob
 
 from chatty.rag.litkit_provider import database_path, missing_indices
-from chatty.rag.models import PDF_MODEL, model_cache, prepare_assets, prepare_models
+from chatty.rag.models import (
+    PDF_MODEL,
+    OfflineModeError,
+    is_offline_mode,
+    model_cache,
+    prepare_assets,
+    prepare_models,
+)
 
 
 def install_example(workspace: Path) -> Path:
@@ -177,7 +184,18 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
         # Preserve meaningful errors without sending pages of engine logs to first-time users.
         with TemporaryFile() as log:
             run = subprocess.run(
-                [*command, "--embed-devices", "cuda:0" if selected == "cuda" else selected],
+                [
+                    *command,
+                    "--embed-devices",
+                    "auto"
+                    if selected == "cuda" and env.get("CHATTY_SLURM_GPUS")
+                    else ("cuda:0" if selected == "cuda" else selected),
+                    *(
+                        ["--embed-workers", env["CHATTY_SLURM_GPUS"]]
+                        if selected == "cuda" and env.get("CHATTY_SLURM_GPUS")
+                        else []
+                    ),
+                ],
                 env={**env, "LITKIT_FORCE_DEVICE": selected, "PYTORCH_ENABLE_MPS_FALLBACK": "1"},
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -237,7 +255,12 @@ def index_documents(
         raise RuntimeError(
             f"Another chatty index is running in {workspace}. Retry when it finishes."
         ) from exc
-    with lock, _check_job(workspace, job), TemporaryDirectory(dir=directory) as staging:
+    with (
+        lock,
+        _check_job(workspace, job),
+        TemporaryDirectory(dir=directory) as staging,
+        TemporaryDirectory(dir=os.environ.get("CHATTY_INDEX_SCRATCH") or staging) as scratch,
+    ):
         batches = sorted(directory.glob("batch-*"))
         known = _published_example(workspace, source)
         for batch in batches:
@@ -250,9 +273,17 @@ def index_documents(
                 raise ValueError(f"Invalid source records in {batch}.")
             known.update(records)
         staging_path = Path(staging)
-        staged = staging_path / "documents"
+        staged = Path(scratch) / "documents"
         inputs = _stage_documents(source, staged, known, report, jats=jats)
         needs_pdf_model = rich and any(name.lower().endswith(".pdf.xml") for name in inputs)
+        if (
+            backend == "grobid"
+            and any(name.casefold().endswith(".pdf.xml") for name in inputs)
+            and is_offline_mode()
+        ):
+            raise OfflineModeError(
+                "GROBID sends PDFs to an HTTP service. Use --pdf-backend fast or docling for offline PDF conversion."
+            )
         if job is None:
             for message in prepare_models(workspace, with_pdf=rich):
                 report(message)
