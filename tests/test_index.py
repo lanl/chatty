@@ -97,8 +97,9 @@ def test_published_quickstart_already_indexed_example(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.parametrize("table_setting", [None, "0"])
 def test_index_resumes_after_litkit_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table_setting: str | None
 ) -> None:
     source = tmp_path / "source"
     source.mkdir()
@@ -106,6 +107,10 @@ def test_index_resumes_after_litkit_failure(
     workspace = tmp_path / "librería"
     monkeypatch.setenv("CHATTY_RAG_WORKSPACE", str(workspace))
     monkeypatch.setenv("LITKIT_WORKSPACE", str(tmp_path / "other"))
+    if table_setting is None:
+        monkeypatch.delenv("LITKIT_INCLUDE_TABLES", raising=False)
+    else:
+        monkeypatch.setenv("LITKIT_INCLUDE_TABLES", table_setting)
     monkeypatch.delenv("HF_HOME", raising=False)
     monkeypatch.setattr(indexing, "_command", lambda name: name)
     monkeypatch.setattr(HubModel, "ready", lambda *_: True)
@@ -137,6 +142,7 @@ def test_index_resumes_after_litkit_failure(
 
     def build(command: list[str], env: dict[str, str], _report: Callable[[str], None]) -> None:
         assert env["LITKIT_WORKSPACE"] == str(workspace)
+        assert env.get("LITKIT_INCLUDE_TABLES") == (table_setting or "1")
         assert command[command.index("--papers-index") + 1] == "flat"
         assert command[command.index("--chunks-index") + 1] == "flat"
         (batch,) = Path(command[command.index("--tar-dir") + 1]).glob("batch-*/documents.tar")

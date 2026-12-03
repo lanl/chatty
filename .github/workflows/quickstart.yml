@@ -10,6 +10,7 @@ on:
       - 'uv.lock'
       - 'release/sources.json'
       - 'ci/check_quickstart.py'
+      - 'ci/check_index_tables.py'
       - '.github/workflows/quickstart.yml'
 
 permissions:
@@ -50,6 +51,8 @@ jobs:
           "$python" -c 'from pathlib import Path; import os,sys; print(Path(sys.executable).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
       - name: Download both models, build the example and retrieve its passage
         run: python ci/check_quickstart.py
+      - name: Retrieve a table cell and its physical page from a local build
+        run: python ci/check_index_tables.py
       - uses: actions/upload-artifact@v7
         if: matrix.platform == 'macos-arm64'
         with:

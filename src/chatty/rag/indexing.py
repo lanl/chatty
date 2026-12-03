@@ -317,6 +317,8 @@ def index_documents(
         if update or database_path(workspace).exists():
             build.append("--update")
         if batches:
+            # Keep extracted table cells searchable in local builds. LitKit bounds their size.
+            env.setdefault("LITKIT_INCLUDE_TABLES", "1")
             _build(build, env, report)
         if missing_indices(workspace):
             raise RuntimeError("LitKit finished without both search indices.")
