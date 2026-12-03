@@ -174,27 +174,31 @@ def _py_lower(value: object) -> str:
     return value.lower() if isinstance(value, str) else ""
 
 
+def _connect_checked(uri: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.create_function("py_lower", 1, _py_lower)
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+    except BaseException:
+        # Windows cannot delete or replace a database file that is still open.
+        conn.close()
+        raise
+    return conn
+
+
 def open_readonly_db(db_path: Path) -> sqlite3.Connection:
     """Open a LitKit SQLite database strictly read-only.
 
     Falls back to immutable=1 when reading a database on a read-only filesystem
-    or directory where SQLite cannot create WAL shared-memory files.
+    or directory where SQLite cannot create WAL shared-memory files. A connection
+    that fails, for example on a file that is not a database, is closed.
     """
     uri = f"{db_path.resolve().as_uri()}?mode=ro"
-    conn: sqlite3.Connection | None = None
     try:
-        conn = sqlite3.connect(uri, uri=True)
-        conn.row_factory = sqlite3.Row
-        conn.create_function("py_lower", 1, _py_lower)
-        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
-        return conn
+        return _connect_checked(uri)
     except sqlite3.OperationalError:
-        if conn is not None:
-            conn.close()
-        conn = sqlite3.connect(f"{uri}&immutable=1", uri=True)
-        conn.row_factory = sqlite3.Row
-        conn.create_function("py_lower", 1, _py_lower)
-        return conn
+        return _connect_checked(f"{uri}&immutable=1")
 
 
 @dataclass(frozen=True)

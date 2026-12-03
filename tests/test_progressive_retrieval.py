@@ -6,12 +6,14 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
 from chatty.cli import app
 from chatty.cli_json import EXIT_INDEX_NOT_BUILT, EXIT_NOT_FOUND, EXIT_USAGE
+from chatty.corpora import open_readonly_db
 from chatty.rag.litkit_provider import LitkitProvider, RetrievedChunk
 from chatty.rag.retrieval import chunk_handle, is_table_chunk, paper_handle
 
@@ -740,6 +742,33 @@ class TestRetrievalReviewRegressions:
             len(t["text"]) for t in pap_data["tables"]
         )
         assert total_chars <= 100
+
+    def test_corrupt_sqlite_connection_is_closed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # An open handle keeps Windows from deleting or replacing the database file.
+        class Tracked(sqlite3.Connection):
+            closed = False
+
+            def close(self) -> None:
+                self.closed = True
+                super().close()
+
+        opened: list[Tracked] = []
+        real_connect = sqlite3.connect
+
+        def connect(*args: Any, **kwargs: Any) -> Tracked:
+            conn = real_connect(*args, factory=Tracked, **kwargs)
+            assert isinstance(conn, Tracked)
+            opened.append(conn)
+            return conn
+
+        monkeypatch.setattr(sqlite3, "connect", connect)
+        bad = tmp_path / "litkit.sqlite3"
+        bad.write_bytes(b"not a sqlite file")
+        with pytest.raises(sqlite3.DatabaseError):
+            open_readonly_db(bad)
+        assert opened and all(conn.closed for conn in opened)
 
     def test_corrupt_sqlite_emits_structured_json_error_and_plain_modes_work(self) -> None:
         created = json.loads(runner.invoke(app, ["corpus", "create", "bad-sql", "--json"]).stdout)
