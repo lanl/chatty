@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 import sys
-import textwrap
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -39,153 +39,6 @@ Chunks to score:
 
 Output ONLY a JSON array of scores in order, e.g., [4, 2, 5, 3, 1]
 No explanation, just the array:"""
-
-
-# Retrieval script template that runs in a completely isolated subprocess
-# This avoids all fd inheritance issues with Textual's terminal I/O
-#
-# Arguments:
-#   1: workspace path
-#   2: db_path
-#   3: top_papers (for stage-1)
-#   4: top_chunks (for stage-2)
-# stdin: JSON with queries in priority order and optional paper_ids to reuse
-# Output: JSON with chunks and paper_ids used for potential reuse
-_RETRIEVAL_SCRIPT = textwrap.dedent("""
-import json
-import os
-import sys
-from itertools import zip_longest
-
-# Set environment before any imports
-os.environ["TOKENIZERS_PARALLELISM"] = "false"
-os.environ["LITKIT_WORKSPACE"] = sys.argv[1]
-
-def _to_int(value):
-    if value is None or value == "":
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def read_chunks(conn, chunk_ids):
-    # get_chunks returns the available rows in the order requested.
-    chunks_data = get_chunks(conn, chunk_ids)
-    chunks = []
-    for i, chunk_data in enumerate(chunks_data):
-        if isinstance(chunk_data, dict):
-            chunk_id = chunk_data.get("id", chunk_ids[i] if i < len(chunk_ids) else 0)
-            paper_id = chunk_data.get("paper_id")
-            chunk_ord = chunk_data.get("ord")
-            text = chunk_data.get("text", "")
-            paper_title = chunk_data.get("paper_title", chunk_data.get("title", ""))
-            pmid = chunk_data.get("pmid")
-            pmcid = chunk_data.get("pmcid")
-            source_path = chunk_data.get("source_path")
-            page = chunk_data.get("page")
-            section = chunk_data.get("section")
-            doi = chunk_data.get("doi")
-            year = chunk_data.get("year")
-            authors = chunk_data.get("authors")
-            journal = chunk_data.get("journal")
-            doc_id = chunk_data.get("doc_id")
-        else:
-            chunk_id = getattr(chunk_data, "id", chunk_ids[i] if i < len(chunk_ids) else 0)
-            paper_id = getattr(chunk_data, "paper_id", None)
-            chunk_ord = getattr(chunk_data, "ord", None)
-            text = getattr(chunk_data, "text", "")
-            paper_title = getattr(chunk_data, "paper_title", getattr(chunk_data, "title", ""))
-            pmid = getattr(chunk_data, "pmid", None)
-            pmcid = getattr(chunk_data, "pmcid", None)
-            source_path = getattr(chunk_data, "source_path", None)
-            page = getattr(chunk_data, "page", None)
-            section = getattr(chunk_data, "section", None)
-            doi = getattr(chunk_data, "doi", None)
-            year = getattr(chunk_data, "year", None)
-            authors = getattr(chunk_data, "authors", None)
-            journal = getattr(chunk_data, "journal", None)
-            doc_id = getattr(chunk_data, "doc_id", None)
-
-        chunks.append({
-            "chunk_id": _to_int(chunk_id) or 0,
-            "paper_id": _to_int(paper_id),
-            "chunk_ord": _to_int(chunk_ord),
-            "text": str(text),
-            "paper_title": str(paper_title),
-            "pmid": str(pmid) if pmid else None,
-            "pmcid": str(pmcid) if pmcid else None,
-            "source_path": source_path,
-            "page": _to_int(page),
-            "section": str(section) if section else None,
-            "doi": str(doi) if doi else None,
-            "year": _to_int(year),
-            "authors": str(authors) if authors else None,
-            "journal": str(journal) if journal else None,
-            "doc_id": str(doc_id) if doc_id else None,
-        })
-
-    return chunks
-
-
-try:
-    from litkit.cli import deps, get_chunks, get_runtime, search_chunks_constrained, shortlist_papers
-    from litkit.db import connect_db
-
-    get_runtime()  # Set up the workspace model cache before constructing embedders.
-    resources = deps()
-    top_papers = int(sys.argv[3])
-    top_chunks = int(sys.argv[4])
-    request = json.load(sys.stdin)
-    queries = request["queries"]
-
-    # Complete each stage for every query before releasing its model.
-    if request["paper_ids"]:
-        shortlists = [request["paper_ids"]] * len(queries)
-    else:
-        paper_model, _ = resources.make_paper_embedder()
-        shortlists = [shortlist_papers(q, top_papers, embedder=paper_model) for q in queries]
-        del paper_model
-
-    paper_ids = list(dict.fromkeys(p for shortlist in shortlists for p in shortlist))
-    if paper_ids:
-        chunk_model, _ = resources.make_chunk_embedder()
-        conn = connect_db(sys.argv[2])
-    ranked_chunks = []
-    for query, shortlist in zip(queries, shortlists, strict=True):
-        chunks = []
-        if shortlist:
-            chunk_ids, _settings = search_chunks_constrained(
-                query, shortlist, top_chunks, embedder=chunk_model
-            )
-            chunks = read_chunks(conn, chunk_ids)
-        ranked_chunks.append(chunks)
-
-    def format_result(rankings, ids):
-        # A missing SQLite row is omitted before computing rank. Repeated
-        # FAISS labels keep their first position in both output formats.
-        unique = {}
-        for hits in zip_longest(*rankings):
-            for chunk in hits:
-                if chunk is not None:
-                    unique.setdefault(chunk["chunk_id"], chunk)
-        return {"chunks": list(unique.values()), "paper_ids": list(dict.fromkeys(ids))}
-
-    if request.get("separate"):
-        output = {"results": [
-            format_result([chunks], ids)
-            for chunks, ids in zip(ranked_chunks, shortlists, strict=True)
-        ]}
-    else:
-        output = format_result(ranked_chunks, paper_ids)
-    print(json.dumps(output))
-
-except Exception as e:
-    # Output error as JSON for parsing
-    print(json.dumps({"error": str(e)}), file=sys.stderr)
-    sys.exit(1)
-""")
 
 
 class LitkitError(Exception):
@@ -438,8 +291,7 @@ class LitkitProvider:
             # Build command args
             cmd = [
                 sys.executable,
-                "-c",
-                _RETRIEVAL_SCRIPT,
+                str(Path(__file__).with_name("semantic_engine.py")),
                 str(self._workspace),
                 str(self._db_path),
                 str(self._top_papers),
@@ -447,19 +299,33 @@ class LitkitProvider:
             ]
 
             # Run retrieval script in isolated subprocess
-            result = subprocess.run(
-                cmd,
-                input=json.dumps(request),
-                capture_output=True,
-                encoding="utf-8",
-                env={
-                    **os.environ,
-                    "HF_HOME": str(model_cache(self._workspace)),
-                    "PYTHONIOENCODING": "utf-8",
-                },
-                close_fds=True,  # Close all fds - avoids inheritance issues
-                timeout=timeout,  # Preserve the two-minute allowance per query.
+            from chatty.rag.local_service import query_worker
+
+            env = {
+                **os.environ,
+                "HF_HOME": str(model_cache(self._workspace)),
+                "PYTHONIOENCODING": "utf-8",
+            }
+            deadline = time.monotonic() + timeout
+            result = query_worker(
+                self._workspace,
+                self._db_path,
+                self._top_papers,
+                self._top_chunks,
+                request,
+                timeout,
+                env,
             )
+            if result is None:
+                result = subprocess.run(
+                    cmd,
+                    input=json.dumps(request),
+                    capture_output=True,
+                    encoding="utf-8",
+                    env=env,
+                    close_fds=True,
+                    timeout=max(0.0, deadline - time.monotonic()),
+                )
 
             if result.returncode != 0:
                 # Check for error message in stderr

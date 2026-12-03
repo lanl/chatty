@@ -1,0 +1,39 @@
+"""Fallback and isolation contracts for model reuse across CLI processes."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from chatty.rag import local_service
+
+
+def test_worker_connection_timeout_falls_back_but_response_timeout_is_final(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    workspace = tmp_path / "workspace"
+    (workspace / "indices").mkdir(parents=True)
+    (workspace / "indices/papers.faiss").write_bytes(b"index")
+    db = workspace / "litkit.sqlite"
+    env = dict(os.environ)
+    endpoint = local_service._endpoint(workspace, db, env)
+    endpoint.write_text(json.dumps({"port": 1, "key": "ff" * 32}), encoding="utf-8")
+    with patch("socket.create_connection", side_effect=TimeoutError):
+        assert local_service.query_worker(workspace, db, 1, 1, {}, 20, env) is None
+    with (
+        patch.object(local_service, "_exchange", side_effect=TimeoutError),
+        pytest.raises(subprocess.TimeoutExpired),
+    ):
+        local_service.query_worker(workspace, db, 1, 1, {}, 20, env)
+    assert local_service._endpoint(workspace, db, {**env, "MKL_NUM_THREADS": "7"}) != endpoint
+    assert (
+        local_service._endpoint(workspace, db, {**env, "PYTORCH_ENABLE_MPS_FALLBACK": "1"})
+        != endpoint
+    )
