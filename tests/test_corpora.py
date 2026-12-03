@@ -116,6 +116,18 @@ class TestSharedModelCache:
         assert model_cache(tmp_path / "kras") == expected
         assert model_cache(tmp_path / "hiv") == expected
 
+    def test_upgraded_workspace_keeps_its_model_cache_until_shared_cache_exists(
+        self, tmp_path: Path
+    ) -> None:
+        # Earlier releases downloaded models into <workspace>/hf_cache.
+        legacy = tmp_path / "workspace" / "hf_cache"
+        (legacy / "hub").mkdir(parents=True)
+        assert model_cache(tmp_path / "workspace") == legacy.resolve()
+        assert model_cache(tmp_path / "new-corpus") == default_hf_cache()
+
+        default_hf_cache().mkdir(parents=True)
+        assert model_cache(tmp_path / "workspace") == default_hf_cache()
+
     def test_explicit_hf_home_overrides_default(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

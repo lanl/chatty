@@ -285,14 +285,13 @@ def _parse_query(query: str) -> tuple[list[str], list[str]]:
     raw_tokens = [tok.strip(".,;:!?()[]{}\"'") for tok in _TOKEN_RE.findall(remainder)]
     raw_tokens = [tok for tok in raw_tokens if tok]
 
-    # Preserve scientific tokens (uppercase, digits, symbols, or non-ASCII Greek/units).
-    filtered: list[str] = []
-    for tok in raw_tokens:
-        is_scientific = (not tok.isascii()) or any(
-            ch.isupper() or ch.isdigit() or ch in "_-/+" for ch in tok
-        )
-        if is_scientific or tok.lower() not in _STOPWORDS:
-            filtered.append(tok)
+    # Drop stopwords written in lower or sentence case ("the", "How", "I"), but keep
+    # all-caps forms such as "OR" or "AT", which can be gene or protein symbols.
+    filtered = [
+        tok
+        for tok in raw_tokens
+        if not (tok.lower() in _STOPWORDS and tok in (tok.lower(), tok.capitalize()))
+    ]
 
     tokens = filtered or raw_tokens
     deduped = list(dict.fromkeys(tokens))
@@ -901,11 +900,14 @@ def _exact_search_chunks(
     *,
     section: str | None,
     limit: int,
+    paper_ids: list[int] | None = None,
 ) -> tuple[list[PassageHit], list[str]]:
     """Run exact lexical token/phrase search directly against LitKit SQLite chunks.
 
     Orders candidates in SQL by matched term count before applying LIMIT so
-    multi-term exact matches are never crowded out on large corpora.
+    multi-term exact matches are never crowded out on large corpora. With
+    paper_ids, only chunks of those papers are scanned (the hybrid Stage-1
+    shortlist), so the scan stays bounded on very large corpora.
     """
     warnings: list[str] = []
     paper_cols = _table_columns(conn, "papers")
@@ -921,13 +923,13 @@ def _exact_search_chunks(
     if not search_terms:
         return [], warnings
 
-    where_parts: list[str] = []
-    where_params: list[Any] = []
+    filter_parts: list[str] = []
+    filter_params: list[Any] = []
     if "in_index" in chunk_cols:
-        where_parts.append("COALESCE(c.in_index, 1) = 1")
+        filter_parts.append("COALESCE(c.in_index, 1) = 1")
     if section and has_section_col:
-        where_parts.append("py_lower(COALESCE(c.section, '')) LIKE ? ESCAPE '\\'")
-        where_params.append(f"%{_escape_like(section.strip().lower())}%")
+        filter_parts.append("py_lower(COALESCE(c.section, '')) LIKE ? ESCAPE '\\'")
+        filter_params.append(f"%{_escape_like(section.strip().lower())}%")
 
     or_clauses: list[str] = []
     or_params: list[Any] = []
@@ -940,23 +942,40 @@ def _exact_search_chunks(
         or_params.append(like_pat)
         score_exprs.append(f"(CASE WHEN {cond} THEN 1 ELSE 0 END)")
         score_params.append(like_pat)
-    where_parts.append("(" + " OR ".join(or_clauses) + ")")
+    match_clause = "(" + " OR ".join(or_clauses) + ")"
 
     # Use a wider pool when filtering legacy DB sections in Python.
     candidate_limit = (
         max(limit * 40, 2000) if (section and not has_section_col) else max(limit * 30, 500)
     )
-    sql = (
-        f"SELECT {_chunk_select_sql(chunk_cols, 'c')}, {_paper_select_sql(paper_cols, 'p')}, "
-        f"({' + '.join(score_exprs)}) AS _match_terms "
-        f"FROM chunks c JOIN papers p ON p.id = c.paper_id "
-        f"WHERE {' AND '.join(where_parts)} "
-        "ORDER BY _match_terms DESC, c.id ASC LIMIT ?"
+    paper_batches: list[list[int] | None] = (
+        [None]
+        if paper_ids is None
+        else [
+            paper_ids[offset : offset + _SQL_IN_BATCH]
+            for offset in range(0, len(paper_ids), _SQL_IN_BATCH)
+        ]
     )
-    params = [*score_params, *where_params, *or_params, candidate_limit]
+    rows: list[sqlite3.Row] = []
+    for batch in paper_batches:
+        where_parts = list(filter_parts)
+        where_params = list(filter_params)
+        if batch is not None:
+            where_parts.append(f"c.paper_id IN ({','.join('?' for _ in batch)})")
+            where_params.extend(batch)
+        where_parts.append(match_clause)
+        sql = (
+            f"SELECT {_chunk_select_sql(chunk_cols, 'c')}, {_paper_select_sql(paper_cols, 'p')}, "
+            f"({' + '.join(score_exprs)}) AS _match_terms "
+            f"FROM chunks c JOIN papers p ON p.id = c.paper_id "
+            f"WHERE {' AND '.join(where_parts)} "
+            "ORDER BY _match_terms DESC, c.id ASC LIMIT ?"
+        )
+        params = [*score_params, *where_params, *or_params, candidate_limit]
+        rows.extend(conn.execute(sql, params).fetchall())
 
     scored: list[PassageHit] = []
-    for row in conn.execute(sql, params).fetchall():
+    for row in rows:
         sec_val = _clean_str(row["section"])
         text = str(row["text"] or "")
         if section and not _section_matches(
@@ -1084,7 +1103,7 @@ def retrieve_passages(
     fetch_limit = min(max(limit * 4, 30), max(limit, 100)) if section else limit
     try:
         provider = LitkitProvider(workspace, top_papers=top_papers, top_chunks=fetch_limit)
-        raw_semantic = provider.retrieve(query)
+        raw_semantic, shortlist = provider.retrieve_with_shortlist(query)
     except LitkitNotInstalledError as exc:
         raise DependencyMissingError(
             f"{exc} Use `--mode exact` for SQLite-only lexical search."
@@ -1111,8 +1130,14 @@ def retrieve_passages(
         if mode == "semantic":
             final_hits = semantic_hits[:limit]
         else:
+            # Rank exact matches within the Stage-1 paper shortlist, as the semantic
+            # stage does, so hybrid never scans every chunk of a very large corpus.
             exact_hits, exact_warnings = _exact_search_chunks(
-                conn, query, section=section, limit=max(limit * 2, 30)
+                conn,
+                query,
+                section=section,
+                limit=max(limit * 2, 30),
+                paper_ids=[int(pid) for pid in shortlist],
             )
             for w in exact_warnings:
                 if w not in warnings:

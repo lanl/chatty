@@ -465,7 +465,13 @@ def retrieve(
     ] = None,
     mode: Annotated[
         RetrievalMode,
-        typer.Option("--mode", help="Retrieval mode: hybrid, semantic, or exact."),
+        typer.Option(
+            "--mode",
+            help=(
+                "Retrieval mode: hybrid (exact matches within the semantic paper shortlist), "
+                "semantic, or exact (scans every passage)."
+            ),
+        ),
     ] = RetrievalMode.hybrid,
     section: Annotated[
         str | None,

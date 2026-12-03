@@ -375,6 +375,10 @@ class LitkitProvider:
         chunks, _ = self._retrieve_chunks(query)
         return chunks
 
+    def retrieve_with_shortlist(self, query: str) -> tuple[list[RetrievedChunk], list[int]]:
+        """Run both local retrieval stages and also return the Stage-1 paper shortlist."""
+        return self._retrieve_chunks(query)
+
     def reset(self) -> None:
         """Discard the paper shortlist when switching conversations."""
         self._last_paper_ids = None

@@ -207,14 +207,24 @@ MODELS = (
 )
 
 
-def model_cache(workspace: Path | None = None) -> Path:  # noqa: ARG001
+def model_cache(workspace: Path | None = None) -> Path:
     """Return the Hugging Face cache directory shared across corpora.
 
     Honors an explicit HF_HOME environment variable; otherwise defaults to
     ~/.cache/chatty-suite/hf_cache so models are downloaded once for all corpora.
+    Earlier releases kept models in <workspace>/hf_cache. Until the shared cache
+    exists, such a workspace keeps using its own cache, so an upgrade neither
+    downloads the models again nor breaks offline retrieval.
     """
     explicit = os.environ.get("HF_HOME", "").strip()
-    return Path(explicit).expanduser().resolve() if explicit else default_hf_cache()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    shared = default_hf_cache()
+    if workspace is not None and not shared.is_dir():
+        legacy = workspace.expanduser() / "hf_cache"
+        if legacy.is_dir():
+            return legacy.resolve()
+    return shared
 
 
 def required_models(with_pdf: bool) -> tuple[HubModel, ...]:

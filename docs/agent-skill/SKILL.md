@@ -31,6 +31,8 @@ When acquiring online literature with `text-fetch` into a corpus's `sources/` or
 1. **Always preview first** with `--dry-run --json` and inspect matched paper counts and sample titles before downloading.
 2. **Enforce hard caps** (`--max-papers`, `--max-expansion`) so broad queries (e.g., `"HIV"`, `"immunology"`) never trigger runaway downloads.
 3. **Pass `--yes`** for non-interactive confirmation when downloading after a verified dry-run.
+
+`--json` and `--max-papers` arrive with lanl/text-fetch#70. Check `text-fetch fetch --help` first. Older releases cap downloads with `--max-results` and `--max-expansion`, and preview only Europe PMC citation expansion with `--dry-run`.
 4. **Respect air-gapped / offline environments:** if `HF_HUB_OFFLINE=1` or `TRANSFORMERS_OFFLINE=1` is set, network fetches and `chatty models --download` fail fast with an `offline_mode` error (exit code `6`). Local `chatty index` (with cached models), `chatty search`, `chatty retrieve`, `chatty context`, and `chatty paper` remain fully operational offline.
 
 ## 3. Progressive-Disclosure Evidence Retrieval
@@ -44,7 +46,7 @@ chatty search papers "KRAS G12C SOS1 nucleotide exchange" \
 ```
 
 ### Stage 2 — Retrieve Scored Passages (Hybrid or Exact)
-Use `--mode exact` for biochemical/physics tokens (`G12C`, `SOS1`, `SHP-2`, `k_off`, `Kd`, `pTyr`) or when running without FAISS/LitKit; use `--mode hybrid` for combined semantic + lexical recall. Bound payloads with `--limit` and `--max-chars`:
+Use `--mode exact` for biochemical/physics tokens (`G12C`, `SOS1`, `SHP-2`, `k_off`, `Kd`, `pTyr`) or when running without FAISS/LitKit; use `--mode hybrid` (the default) for combined semantic + lexical recall. Hybrid ranks exact matches only within the semantic paper shortlist; `--mode exact` scans every passage, which is slow on very large corpora. Bound payloads with `--limit` and `--max-chars`:
 
 ```bash
 chatty retrieve "KRAS G12C k_off GDP" \

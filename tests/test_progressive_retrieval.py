@@ -316,23 +316,26 @@ class TestRetrieveCLI:
         monkeypatch.setattr(LitkitProvider, "_check_litkit_installed", lambda _self: None)
         monkeypatch.setattr(
             LitkitProvider,
-            "retrieve",
-            lambda _self, _q: [
-                RetrievedChunk(
-                    chunk_id=102,
-                    text="Measured KRAS G12C GDP dissociation rate k_off = 0.015 s^-1 with 1 uM SOS1.",
-                    paper_title="Kinetic analysis of KRAS G12C activation by SOS1",
-                    pmid="34567890",
-                    pmcid="PMC1234567",
-                ),
-                RetrievedChunk(
-                    chunk_id=100,
-                    text="Introduction to KRAS G12C oncogenic signaling.",
-                    paper_title="Kinetic analysis of KRAS G12C activation by SOS1",
-                    pmid="34567890",
-                    pmcid="PMC1234567",
-                ),
-            ],
+            "retrieve_with_shortlist",
+            lambda _self, _q: (
+                [
+                    RetrievedChunk(
+                        chunk_id=102,
+                        text="Measured KRAS G12C GDP dissociation rate k_off = 0.015 s^-1 with 1 uM SOS1.",
+                        paper_title="Kinetic analysis of KRAS G12C activation by SOS1",
+                        pmid="34567890",
+                        pmcid="PMC1234567",
+                    ),
+                    RetrievedChunk(
+                        chunk_id=100,
+                        text="Introduction to KRAS G12C oncogenic signaling.",
+                        paper_title="Kinetic analysis of KRAS G12C activation by SOS1",
+                        pmid="34567890",
+                        pmcid="PMC1234567",
+                    ),
+                ],
+                [1, 2, 3],
+            ),
         )
 
         hyb = runner.invoke(
@@ -362,6 +365,54 @@ class TestRetrieveCLI:
             "Kinetic analysis of KRAS G12C activation by SOS1 · PMC1234567 · 34567890 [chunk 102]"
             in plain.stdout
         )
+
+    def test_hybrid_exact_matches_stay_within_stage1_shortlist(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _seed_corpus("kras-shortlist", extended_schema=True, with_faiss=True)
+        monkeypatch.setattr(LitkitProvider, "_check_litkit_installed", lambda _self: None)
+        monkeypatch.setattr(
+            LitkitProvider,
+            "retrieve_with_shortlist",
+            lambda _self, _q: (
+                [
+                    RetrievedChunk(
+                        chunk_id=200,
+                        text="SHP-2 SH2 domains bind PD-1 with Kd = 45 nM.",
+                        paper_title="PD-1 recruitment of SHP-2 in T cells",
+                        pmid="31111111",
+                        pmcid="PMC9999999",
+                    )
+                ],
+                [2],
+            ),
+        )
+
+        res = runner.invoke(
+            app,
+            ["retrieve", "KRAS G12C Kd", "--corpus", "kras-shortlist", "--json"],
+        )
+        assert res.exit_code == 0, (res.stdout, res.stderr)
+        # The KRAS chunks of paper 1 match exactly, but Stage 1 did not shortlist it.
+        assert [hit["paper_id"] for hit in json.loads(res.stdout)["results"]] == [2]
+
+    def test_exact_question_ignores_sentence_case_stopwords(self) -> None:
+        _seed_corpus("kras-question", extended_schema=True, with_faiss=False)
+        res = runner.invoke(
+            app,
+            [
+                "retrieve",
+                "How do I calibrate the flow cell?",
+                "--corpus",
+                "kras-question",
+                "--mode",
+                "exact",
+                "--json",
+            ],
+        )
+        assert res.exit_code == 0, (res.stdout, res.stderr)
+        # "I" would otherwise match every passage containing the letter i.
+        assert [hit["chunk_id"] for hit in json.loads(res.stdout)["results"]] == [300]
 
     def test_retrieve_missing_index_emits_structured_error(self) -> None:
         runner.invoke(app, ["corpus", "create", "empty-corpus", "--json"])
