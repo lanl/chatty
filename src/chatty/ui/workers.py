@@ -127,7 +127,9 @@ async def fetch_context_window(app: ChatApp) -> None:
     except Exception as e:
         reason = f"Failed to determine the context window for '{model}': {e}"
 
-    if model != app.config.model:
+    # Textual stops the app before unmounting the default screen. A
+    # pending /models request may complete while its children are disappearing.
+    if not app.is_running or model != app.config.model:
         return
     if context_length is None:
         app.query_one("#chat-log", ChatLog).add_message(
