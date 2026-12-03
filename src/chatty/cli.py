@@ -159,6 +159,31 @@ def main(
 
 
 @app.command()
+def mcp(
+    corpus: Annotated[
+        list[str] | None, typer.Option("--corpus", help="Allow this named corpus. Repeat for more.")
+    ] = None,
+    timeout: Annotated[int, typer.Option(min=1, help="Maximum seconds per CLI operation.")] = 120,
+    allow_writes: Annotated[
+        bool, typer.Option(help="Expose corpus creation and deletion tools.")
+    ] = False,
+) -> None:
+    """Serve Chatty tools to a desktop MCP client over stdio."""
+    try:
+        from chatty.mcp_server import serve
+    except ModuleNotFoundError as exc:
+        if exc.name != "mcp":
+            raise
+        typer.echo("Install the optional SDK with pip install 'chatty[mcp]'.", err=True)
+        raise typer.Exit(1) from exc
+    try:
+        serve(corpus or [], timeout, allow_writes)
+    except (StructuredCLIError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+
+
+@app.command()
 def skill(
     out: Annotated[Path | None, typer.Option(help="Write the guide to this file.")] = None,
 ) -> None:
@@ -192,12 +217,16 @@ def corpus_list(
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
     ] = False,
+    only: Annotated[
+        list[str] | None,
+        typer.Option("--only", help="Only inspect these named corpora. Repeat for more."),
+    ] = None,
 ) -> None:
     """List managed and attached named corpora."""
     config = _load_config_safe(as_json=as_json).config
     registry = CorpusRegistry(config.get_corpora_dir())
     try:
-        records = registry.list_corpora()
+        records = registry.list_corpora(only=only)
         cache = model_cache()
         statuses = [
             registry.status_for_record(record, hf_cache=cache, models_ready=False, count_tars=False)
@@ -373,6 +402,9 @@ def corpus_add(
 @corpus_app.command(name="create")
 def corpus_create(
     name: Annotated[str, typer.Argument(help="Unique name for the new corpus.")],
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Check and preview creation without writing.")
+    ] = False,
     description: Annotated[
         str,
         typer.Option("--description", "-d", help="Human-readable corpus description."),
@@ -419,6 +451,13 @@ def corpus_create(
     config = _load_config_safe(as_json=as_json).config
     registry = CorpusRegistry(config.get_corpora_dir())
     try:
+        if dry_run:
+            plan = registry.preview_create(name, description)
+            if as_json:
+                emit_json(plan)
+            else:
+                typer.echo(f"Would create corpus '{name}' at {plan['path']}")
+            return
         record = registry.create(name, description=description)
     except (StructuredCLIError, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)
