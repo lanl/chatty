@@ -179,9 +179,8 @@ def check(root: Path) -> None:
             assert run(*fetch_args, code=2)["error"]["code"] == "confirmation_required"
             assert calls == previous
             preview = run(*fetch_args, "--dry-run")
-            assert preview["would_download"] == 1 and preview["samples"][0]["pmcid"] == "PMC103", (
-                preview
-            )
+            assert preview["would_download"] == 1, preview
+            assert preview["samples"][0]["pmcid"] == "PMC103", preview
             assert preview["reference_summary"]["skipped"] == {
                 "ambiguous": 1,
                 "unresolved": 1,
