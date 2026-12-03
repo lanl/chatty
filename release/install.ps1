@@ -13,7 +13,7 @@ function Invoke-SuiteLifecycle {
     $PSNativeCommandUseErrorActionPreference = $false
     $ProgressPreference = 'SilentlyContinue'
 
-    $tag = 'laptop-2026.12.2'
+    $tag = 'laptop-2026.12.3'
     $manifestSha = '579a7dc8b6843791f374d145b376a72f469bd74a3befc53fc3c66728f55b6072'
     $uvSha = 'edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb'
     $suiteCommands = @('chatty', 'text-fetch', 'litkit')
