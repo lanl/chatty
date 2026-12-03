@@ -1,5 +1,8 @@
 """Public commands used before a laptop user configures an LLM."""
 
+import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -54,7 +57,11 @@ def test_retrieval_diagnostics(
             (tmp_path / "indices" / name).touch()
     (tmp_path / "sqlite").mkdir()
     if missing != "database":
-        (tmp_path / "sqlite/custom.sqlite3").touch()
+        with closing(sqlite3.connect(tmp_path / "sqlite/custom.sqlite3")) as conn:
+            conn.executescript(
+                "CREATE TABLE papers(id INTEGER PRIMARY KEY);"
+                "CREATE TABLE chunks(id INTEGER PRIMARY KEY, paper_id INTEGER, ord INTEGER, text TEXT);"
+            )
     result = runner.invoke(app, ["doctor", "--retrieval"])
     assert (result.exit_code == 0) == (missing == "neither")
     assert "base_url" not in result.stdout and "api_key" not in result.stdout
@@ -65,6 +72,37 @@ def test_retrieval_diagnostics(
         assert "indices partial" in result.stdout and f"Missing {missing}" in result.stdout
     elif missing == "database":
         assert "SQLite database missing" in result.stdout
+        assert not (tmp_path / "sqlite/custom.sqlite3").exists()
+
+
+@pytest.mark.parametrize("damage", ["plain text", "missing table", "missing column"])
+def test_doctor_rejects_unusable_database(monkeypatch: pytest.MonkeyPatch, damage: str) -> None:
+    created = runner.invoke(app, ["corpus", "create", "damaged", "--json"])
+    workspace = Path(json.loads(created.stdout)["path"])
+    db = workspace / "sqlite/litkit.sqlite3"
+    for name in ("papers.faiss", "chunks.faiss"):
+        (workspace / "indices" / name).write_bytes(b"FAISS")
+    monkeypatch.setattr(EmbeddingModel, "ready", lambda *_: True)
+    if damage == "plain text":
+        db.write_text("not a database", encoding="utf-8")
+    else:
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE papers(id INTEGER PRIMARY KEY)")
+            if damage == "missing column":
+                conn.execute("CREATE TABLE chunks(id INTEGER, paper_id INTEGER, ord INTEGER)")
+
+    before = db.read_bytes()
+    result = runner.invoke(app, ["doctor", "--corpus", "damaged", "--retrieval", "--json"])
+    assert result.exit_code == 1, result.output
+    report = json.loads(result.stdout)
+    assert report["ok"] is False
+    failed = [check for check in report["retrieval_checks"] if not check["passed"]]
+    assert len(failed) == 1
+    assert str(db) in failed[0]["message"]
+    assert "restore" in failed[0]["detail"].lower()
+    status = runner.invoke(app, ["corpus", "status", "damaged", "--json"])
+    assert json.loads(status.stdout)["index_ready"] is False
+    assert db.read_bytes() == before
 
 
 def test_llm_diagnostics_show_local_failure_separately(

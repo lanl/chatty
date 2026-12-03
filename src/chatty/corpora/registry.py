@@ -201,6 +201,12 @@ def open_readonly_db(db_path: Path) -> sqlite3.Connection:
         return _connect_checked(f"{uri}&immutable=1")
 
 
+def check_retrieval_tables(conn: sqlite3.Connection) -> None:
+    """Read the columns required by passage retrieval, including legacy databases."""
+    conn.execute("SELECT id FROM papers LIMIT 1").fetchone()
+    conn.execute("SELECT id, paper_id, ord, text FROM chunks LIMIT 1").fetchone()
+
+
 @dataclass(frozen=True)
 class CorpusRecord:
     """Metadata describing a managed or attached named corpus."""
@@ -338,15 +344,13 @@ def _inspect_sqlite(
         return False, 0, 0, 0, 0, {"papers": [], "chunks": []}
     try:
         with closing(open_readonly_db(db_path)) as conn:
+            check_retrieval_tables(conn)
             paper_cols = {
                 str(row[1]) for row in conn.execute("PRAGMA table_info(papers)").fetchall()
             }
             chunk_cols = {
                 str(row[1]) for row in conn.execute("PRAGMA table_info(chunks)").fetchall()
             }
-            if not paper_cols or not chunk_cols:
-                return False, 0, 0, 0, 0, {"papers": [], "chunks": []}
-
             if "in_index" in paper_cols:
                 p_row = conn.execute(
                     "SELECT count(*), COALESCE(sum(CASE WHEN in_index=1 THEN 1 ELSE 0 END), 0) "
