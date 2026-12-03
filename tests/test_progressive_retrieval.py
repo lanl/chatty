@@ -127,13 +127,68 @@ class TestCitationHandles:
     def test_citation_handle_precedence_and_fragments(self) -> None:
         assert paper_handle(1, pmcid="PMC123", pmid="456") == "pmcid:PMC123"
         assert paper_handle(1, pmid="456", doi="10.1/x") == "pmid:456"
-        assert paper_handle(1, doi="10.1/x", source_path="a.pdf") == "doi:10.1/x"
+        assert paper_handle(1, doi="10.1/x", source_path="a.pdf") == "file:a.pdf"
+        assert paper_handle(1, doi="10.1/x", doc_id="record") == "paper:1"
         assert paper_handle(1, source_path="manuals/paper.pdf") == "file:manuals/paper.pdf"
         assert paper_handle(7) == "paper:7"
 
         assert chunk_handle(1, 14, pmcid="PMC123") == "pmcid:PMC123#chunk:14"
         assert chunk_handle(3, 0, source_path="paper.pdf", page=6) == "file:paper.pdf#p:6"
         assert chunk_handle(3, 2, source_path="notes.md", page=None) == "file:notes.md#chunk:2"
+
+    def test_duplicate_doi_cannot_point_a_citation_to_another_record(self) -> None:
+        path = _seed_corpus("duplicate-doi")
+        with closing(sqlite3.connect(path / "sqlite/litkit.sqlite3")) as db:
+            db.execute(
+                "UPDATE papers SET pmcid=NULL, pmid=NULL, source_path=NULL, doi='10.1234/same' WHERE id IN (1,2)"
+            )
+            db.commit()
+        flags = ["--corpus", "duplicate-doi", "--json"]
+        hit = runner.invoke(app, ["retrieve", "SH2", "--mode", "exact", *flags])
+        passage = json.loads(hit.stdout)["results"][0]
+        assert passage["handle"] == "paper:2#chunk:0"
+        read = runner.invoke(app, ["paper", passage["handle"], *flags])
+        assert json.loads(read.stdout)["paper"]["paper_id"] == passage["paper_id"] == 2
+        ambiguous = runner.invoke(app, ["paper", "doi:10.1234/same#chunk:0", *flags])
+        assert ambiguous.exit_code == 5
+        error = json.loads(ambiguous.stderr)["error"]
+        assert error["code"] == "ambiguous_identifier" and set(error["details"]["candidates"]) == {
+            "paper:1",
+            "paper:2",
+        }
+
+    def test_duplicate_full_paths_use_distinct_handles_and_keep_source_metadata(self) -> None:
+        workspace = _seed_corpus("duplicate-file")
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute(
+                "UPDATE papers SET pmcid=NULL, pmid=NULL, source_path='same.pdf' WHERE id IN (1,2)"
+            )
+            db.execute("UPDATE chunks SET page=2 WHERE paper_id IN (1,2)")
+            db.commit()
+        flags = ["--corpus", "duplicate-file", "--json"]
+
+        def read(*args: str) -> dict[str, Any]:
+            result = runner.invoke(app, [*args, *flags])
+            assert result.exit_code == 0, result.output
+            return json.loads(result.stdout)
+
+        [hit] = read("retrieve", "SH2", "--mode", "exact", "--limit", "1")["results"]
+        assert (hit["handle"], hit["source_path"], hit["page"]) == (
+            "paper:2#chunk:0",
+            "same.pdf",
+            2,
+        )
+        paper = read("paper", hit["handle"])
+        assert (
+            paper["paper"]["handle"] == "paper:2" and paper["chunks"][0]["handle"] == hit["handle"]
+        )
+        ctx = read("context", hit["handle"], "0", "--window", "0")
+        assert ctx["paper"]["handle"] == "paper:2" and ctx["chunks"][0]["text"] == hit["text"]
+        papers = read("search", "papers", "same.pdf", "--mode", "exact")["papers"]
+        assert {p["handle"] for p in papers if p["source_path"] == "same.pdf"} == {
+            "paper:1",
+            "paper:2",
+        }
 
     def test_table_detection(self) -> None:
         assert is_table_chunk("Table 2", "Some values") is True
@@ -429,6 +484,31 @@ class TestRetrieveCLI:
 
 class TestContextAndPaperCLI:
     """Test `chatty context` and `chatty paper` progressive drill-down commands."""
+
+    def test_abstract_ordinal_round_trips_through_context(self) -> None:
+        workspace = _seed_corpus("abstract")
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+            conn.execute("UPDATE chunks SET ord=-1 WHERE id=100")
+            conn.commit()
+        result = runner.invoke(
+            app,
+            [
+                "context",
+                "--corpus",
+                "abstract",
+                "--window",
+                "0",
+                "--max-chars",
+                "500",
+                "--json",
+                "--",
+                "pmcid:PMC1234567#chunk:-1",
+                "-1",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        [chunk] = json.loads(result.stdout)["chunks"]
+        assert chunk["is_center"] and chunk["handle"] == "pmcid:PMC1234567#chunk:-1"
 
     def test_context_expands_neighbor_window_and_respects_budget(self) -> None:
         _seed_corpus("kras-ctx", extended_schema=True, with_faiss=False)

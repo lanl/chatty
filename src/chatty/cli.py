@@ -566,7 +566,12 @@ def context(
     paper_id: Annotated[
         str, typer.Argument(help="Paper ID, PMCID, PMID, DOI, or citation handle.")
     ],
-    chunk_ord: Annotated[int, typer.Argument(help="Chunk ordinal (ord) to expand around.")],
+    chunk_ord: Annotated[
+        int,
+        typer.Argument(
+            help="Chunk ordinal. For an abstract, put options first, then -- HANDLE -1."
+        ),
+    ],
     window: Annotated[
         int,
         typer.Option(

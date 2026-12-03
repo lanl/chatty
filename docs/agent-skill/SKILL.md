@@ -5,7 +5,7 @@ description: Build and search local corpora of scientific papers, manuals, polic
 
 # Search and cite a corpus with Chatty
 
-Use the non-interactive commands below with `--json`. They work without a chat endpoint or API key. The corpus names, paper ID and chunk ordinal in the examples are illustrative. Substitute names from your registry and identifiers from your own search results.
+For the installed suite, use the Chatty commands below with `--json`. They resolve the named corpus and return passages in the format used by this guide. LitKit also provides lower-level commands for direct workspace access. They work without a chat endpoint or API key. The corpus names, paper ID and chunk ordinal in the examples are illustrative. Substitute names from your registry and identifiers from your own search results.
 
 ## 1. Choose a corpus
 
@@ -52,7 +52,9 @@ chatty context pmcid:PMC1234567#chunk:2 2 --window 2 --corpus kras-signaling --j
 chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --max-chars 16000 --json
 ```
 
-Cite the exact handle from the evidence, such as `pmcid:PMC1234567#chunk:2`. Other article handles can start with `pmid:` or `doi:`.
+Cite the exact handle from the evidence, such as `pmcid:PMC1234567#chunk:2`. Other article handles can start with `pmid:` or `paper:`. A DOI may be shared by several records. If a DOI lookup returns `ambiguous_identifier`, inspect the candidate paper IDs before citing one.
+
+An abstract can have ordinal -1. Put options first and use the end-of-options marker before its handle and ordinal, for example `chatty context --window 0 --corpus kras-signaling --json -- 'pmcid:PMC1234567#chunk:-1' -1`.
 
 ## 4. Find an instruction in a manual or policy
 
@@ -81,7 +83,7 @@ Searches with zero matches succeed and report `total_returned: 0`. For a failed 
 | 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
 | 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
 | 4 | `index_not_built` | Index the source documents in the named corpus. |
-| 5 | `already_exists`, `read_only` | Reuse the existing corpus or select a writable one. |
+| 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
 | 6 | `offline_mode` | Use cached models and local indices. |
 
 The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.
