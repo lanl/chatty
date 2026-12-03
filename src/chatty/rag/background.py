@@ -25,7 +25,7 @@ def read_job(workspace: Path) -> dict[str, Any]:
     from chatty.hpc import collection_state
 
     try:
-        job = json.loads((workspace / "job_status.json").read_bytes())
+        job: dict[str, Any] = json.loads((workspace / "job_status.json").read_bytes())
     except (OSError, ValueError):
         job = {}
     if not isinstance(job, dict) or job.get("executor") != "local":
