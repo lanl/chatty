@@ -22,6 +22,7 @@ from chatty.cli_json import (
     EXIT_NOT_FOUND,
     EXIT_USAGE,
     StructuredCLIError,
+    close_names,
 )
 from chatty.rag.litkit_provider import database_path, missing_indices
 from chatty.rag.models import model_cache, required_models
@@ -66,13 +67,21 @@ class CorpusNotFoundError(CorpusError):
         *,
         corpus: str | None = None,
         path: Path | None = None,
+        close_matches: list[str] | None = None,
     ) -> None:
         details: dict[str, Any] = {}
         if corpus is not None:
             details["corpus"] = corpus
         if path is not None:
             details["path"] = str(path)
-        super().__init__("not_found", message, exit_code=EXIT_NOT_FOUND, details=details)
+        details["close_matches"] = close_matches or []
+        super().__init__(
+            "not_found",
+            message,
+            exit_code=EXIT_NOT_FOUND,
+            details=details,
+            remedies=[{"kind": "use_name", "name": name} for name in close_matches or ()],
+        )
 
 
 class CorpusAlreadyExistsError(CorpusError):
@@ -492,6 +501,13 @@ class CorpusRegistry:
         records.update(self._load_managed(skip_corrupt=True))
         return sorted(records.values(), key=lambda r: r.name.lower())
 
+    def _unknown_name(self, name: str) -> CorpusNotFoundError:
+        return CorpusNotFoundError(
+            f"Corpus {name!r} not found. Run `chatty corpus list` to see available corpora.",
+            corpus=name,
+            close_matches=close_names(name, (record.name for record in self.list_corpora())),
+        )
+
     def get(self, name: str) -> CorpusRecord:
         """Resolve a corpus by name directly without failing on unrelated corrupt corpora."""
         validated = validate_corpus_name(name)
@@ -505,10 +521,7 @@ class CorpusRegistry:
         attached = self._load_attached()
         if validated in attached:
             return self._attached_record(validated, attached[validated])
-        raise CorpusNotFoundError(
-            f"Corpus {validated!r} not found. Run `chatty corpus list` to see available corpora.",
-            corpus=validated,
-        )
+        raise self._unknown_name(validated)
 
     def _assert_not_duplicate(self, name: str) -> None:
         lower = name.lower()
@@ -657,10 +670,7 @@ class CorpusRegistry:
         """Delete a managed corpus directory or detach an attached external corpus."""
         validated = validate_corpus_name(name)
         if not self.corpora_dir.is_dir():
-            raise CorpusNotFoundError(
-                f"Corpus {validated!r} not found. Run `chatty corpus list` to see available corpora.",
-                corpus=validated,
-            )
+            raise self._unknown_name(validated)
         candidate = self.corpora_dir / validated
         with _registry_lock(self.corpora_dir):
             attached = self._load_attached()
@@ -680,10 +690,7 @@ class CorpusRegistry:
                         "detached": True,
                         "deleted_files": False,
                     }
-                raise CorpusNotFoundError(
-                    f"Corpus {validated!r} not found. Run `chatty corpus list` to see available corpora.",
-                    corpus=validated,
-                )
+                raise self._unknown_name(validated)
 
             # Allow deleting a managed corpus even if its corpus.json is corrupt,
             # but honor read_only: true whenever the manifest is readable.

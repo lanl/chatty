@@ -20,6 +20,7 @@ from chatty.cli_json import (
     EXIT_ERROR,
     EXIT_OFFLINE,
     EXIT_USAGE,
+    JSONUsageGroup,
     StructuredCLIError,
     emit_error,
     emit_json,
@@ -52,6 +53,7 @@ def version_callback(value: bool) -> None:
 
 
 app = typer.Typer(
+    cls=JSONUsageGroup,
     name="chatty",
     help=(
         "Build and search a corpus of papers or your own documents with citations, "
@@ -60,11 +62,13 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 corpus_app = typer.Typer(
+    cls=JSONUsageGroup,
     name="corpus",
     help="Manage isolated named corpora and external read-only corpora.",
     no_args_is_help=True,
 )
 search_app = typer.Typer(
+    cls=JSONUsageGroup,
     name="search",
     help="Search papers and metadata in a local corpus.",
     no_args_is_help=True,
@@ -100,6 +104,7 @@ def _handle_structured_error(exc: StructuredCLIError, *, as_json: bool) -> NoRet
         as_json=as_json,
         exit_code=exc.exit_code,
         details=exc.details,
+        remedies=exc.remedies,
     )
 
 
@@ -840,15 +845,25 @@ def index(
                 "Supply a document source or --example, exactly once.",
                 as_json=True,
                 exit_code=EXIT_USAGE,
+                details={
+                    "source": str(source) if source is not None else None,
+                    "--example": example,
+                },
             )
         raise typer.BadParameter("Supply a document source or --example, exactly once.")
-    if rich and pdf_backend not in (None, PdfBackend.docling):
+    if rich and pdf_backend is not None and pdf_backend != PdfBackend.docling:
         if as_json:
             emit_error(
                 "invalid_argument",
                 "--rich requires --pdf-backend docling.",
                 as_json=True,
                 exit_code=EXIT_USAGE,
+                details={
+                    "option": "--pdf-backend",
+                    "value": pdf_backend.value,
+                    "allowed_values": ["docling"],
+                },
+                remedies=[{"kind": "use_value", "option": "--pdf-backend", "value": "docling"}],
             )
         raise typer.BadParameter("--rich requires --pdf-backend docling.")
 
