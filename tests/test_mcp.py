@@ -89,6 +89,39 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
             {"corpus": name, "handle": "paper:1"},
             ["paper", "--corpus", name, "--max-chars", "16000", "paper:1"],
         ),
+        (
+            "verify",
+            {"corpus": name, "handle": "paper:1#chunk:0", "quote": "Level the base."},
+            ["verify", "--corpus", name, "--quote", "Level the base.", "paper:1#chunk:0"],
+        ),
+        (
+            "refs",
+            {"corpus": name, "handle": "paper:1"},
+            ["refs", "--corpus", name, "--limit", "20", "--offset", "0", "paper:1"],
+        ),
+        (
+            "cited_by",
+            {"corpus": name, "handle": "paper:1"},
+            [
+                "cited-by",
+                "--corpus",
+                name,
+                "--limit",
+                "20",
+                "--offset",
+                "0",
+                "--passage-limit",
+                "20",
+                "--passage-offset",
+                "0",
+                "paper:1",
+            ],
+        ),
+        (
+            "citation_graph",
+            {"corpus": name},
+            ["corpus", "graph", "--limit", "100", "--offset", "0", name],
+        ),
     ]
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         info = await client.initialize()
@@ -99,6 +132,14 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
             result = await client.call_tool(str(tool), args)
             assert not result.isError, result.content
             assert result.structuredContent == cli(*argv, "--json")
+        unsupported = await client.call_tool(
+            "verify", {"corpus": name, "handle": "paper:1#chunk:0", "quote": "Tilt the base."}
+        )
+        assert (
+            unsupported.isError
+            and unsupported.structuredContent
+            and unsupported.structuredContent["code"] == "claim_not_supported"
+        )
         denied = await client.call_tool("corpus_status", {"corpus": "other"})
         assert denied.structuredContent is not None
         assert denied.isError and denied.structuredContent["error"]["code"] == "corpus_not_allowed"
@@ -128,6 +169,21 @@ async def test_write_tools_preview_then_apply() -> None:
         result = await client.call_tool("create_corpus", {"corpus": "demo", "yes": True})
         assert result.structuredContent is not None
         assert result.structuredContent["managed"]
+        plan = await client.call_tool("index_corpus", {"corpus": "demo"})
+        assert not plan.isError and plan.structuredContent == cli(
+            "corpus", "index", "demo", "--dry-run", "--json"
+        )
+        for tool, extra in (
+            ("index_corpus", {}),
+            ("collect_papers", {"topic": "gauge"}),
+            ("fetch_references", {"handle": "paper:1"}),
+        ):
+            denied = await client.call_tool(tool, {"corpus": "other", **extra})
+            assert (
+                denied.isError
+                and denied.structuredContent
+                and denied.structuredContent["error"]["code"] == "corpus_not_allowed"
+            )
         duplicate = await client.call_tool("create_corpus", {"corpus": "demo"})
         assert duplicate.isError and duplicate.structuredContent is not None
         assert duplicate.structuredContent["error"]["code"] == "already_exists"

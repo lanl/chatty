@@ -403,9 +403,6 @@ def corpus_add(
 @corpus_app.command(name="create")
 def corpus_create(
     name: Annotated[str, typer.Argument(help="Unique name for the new corpus.")],
-    dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Check and preview creation without writing.")
-    ] = False,
     description: Annotated[
         str,
         typer.Option("--description", "-d", help="Human-readable corpus description."),
@@ -427,7 +424,6 @@ def corpus_create(
     if (
         topic is not None
         or seed
-        or dry_run
         or yes
         or expand
         or sources != "europepmc"
@@ -786,6 +782,8 @@ def _citation_query(
     as_json: bool,
     *,
     missing: bool = False,
+    passage_limit: int | None = None,
+    passage_offset: int = 0,
 ) -> dict[str, Any]:
     from chatty.corpora.citations import cited_by, graph, references
 
@@ -795,7 +793,14 @@ def _citation_query(
         if action == "refs":
             data = references(workspace, identifier, missing=missing, limit=limit, offset=offset)
         elif action == "cited-by":
-            data = cited_by(workspace, identifier, limit=limit, offset=offset)
+            data = cited_by(
+                workspace,
+                identifier,
+                limit=limit,
+                offset=offset,
+                passage_limit=passage_limit,
+                passage_offset=passage_offset,
+            )
         else:
             data = graph(workspace, limit=limit, offset=offset)
         return {"corpus": record.name if record else corpus, **data}
@@ -873,10 +878,25 @@ def incoming(
     corpus: CitationCorpus = None,
     limit: CitationLimit = 50,
     offset: CitationOffset = 0,
+    passage_limit: Annotated[
+        int | None, typer.Option(min=1, help="Maximum passage handles per citing paper.")
+    ] = None,
+    passage_offset: Annotated[
+        int, typer.Option(min=0, help="Starting passage per citing paper.")
+    ] = 0,
     as_json: CitationJSON = False,
 ) -> None:
     """Find papers in the corpus that cite this paper and their citing passages."""
-    data = _citation_query("cited-by", identifier, corpus, limit, offset, as_json)
+    data = _citation_query(
+        "cited-by",
+        identifier,
+        corpus,
+        limit,
+        offset,
+        as_json,
+        passage_limit=passage_limit,
+        passage_offset=passage_offset,
+    )
     if as_json:
         emit_json(data)
         return
@@ -1244,6 +1264,62 @@ def workspace(
             typer.echo(f"Could not prepare the example: {exc}", err=True)
             raise typer.Exit(1) from exc
     typer.echo(str(path))
+
+
+@corpus_app.command(name="index")
+def corpus_index_sources(
+    name: str,
+    dry_run: Preview = False,
+    yes: Confirmed = False,
+    as_json: CitationJSON = False,
+) -> None:
+    """Preview or index the local documents in a named corpus's sources directory."""
+    from chatty.rag.indexing import _documents
+
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        workspace, _ = resolve_workspace(config, name, require_writable=True)
+        source = workspace / "sources"
+        if source.is_symlink() or not source.is_dir():
+            raise StructuredCLIError(
+                "invalid_argument",
+                "Provide a sources directory within the corpus.",
+                exit_code=EXIT_USAGE,
+            )
+        documents = list(_documents(source))
+        if any(not path.resolve().is_relative_to(source.resolve()) for path in documents):
+            raise StructuredCLIError(
+                "invalid_argument",
+                "A source document points outside the corpus.",
+                exit_code=EXIT_USAGE,
+            )
+        if dry_run:
+            plan = {
+                "corpus": name,
+                "source": str(source),
+                "dry_run": True,
+                "documents": len(documents),
+            }
+            if as_json:
+                emit_json(plan)
+            else:
+                typer.echo(f"{len(documents)} local documents in {source}")
+            return
+        if not yes:
+            raise StructuredCLIError(
+                "confirmation_required",
+                "Preview with --dry-run, then pass --yes to index.",
+                exit_code=EXIT_USAGE,
+            )
+        if not documents:
+            raise StructuredCLIError(
+                "invalid_argument",
+                "No PDF, Markdown, or text documents in the corpus sources directory.",
+                exit_code=EXIT_USAGE,
+            )
+    except (StructuredCLIError, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+    index(source=source, corpus=name, update=True, background=True, as_json=as_json)
 
 
 @app.command()

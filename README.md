@@ -406,6 +406,9 @@ Chatty runs litkit retrieval in a completely isolated subprocess using `subproce
 
 ---
 
+Use `chatty corpus index NAME --dry-run --json` to preview local documents placed
+in that corpus’s `sources` directory. Supply `--yes` to append them to the index.
+
 ### Follow citations
 
 Use `chatty refs HANDLE --corpus NAME --json` on a paper or passage. Use

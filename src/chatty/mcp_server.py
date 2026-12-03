@@ -26,7 +26,11 @@ Budget = Annotated[int, Field(ge=1, le=64000)]
 
 def _result(payload: dict[str, Any], *, failed: bool = False) -> CallToolResult:
     return CallToolResult(
-        content=[TextContent(type="text", text=json.dumps(payload))],
+        content=[
+            TextContent(
+                type="text", text=json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            )
+        ],
         structuredContent=payload,
         isError=failed,
     )
@@ -34,6 +38,24 @@ def _result(payload: dict[str, Any], *, failed: bool = False) -> CallToolResult:
 
 def _error(code: str, message: str) -> CallToolResult:
     return _result({"error": {"code": code, "message": message}}, failed=True)
+
+
+_MAX_BYTES = 65536
+
+
+class _OutputTooLarge(Exception):
+    pass
+
+
+async def _read_output(stream: asyncio.StreamReader, *, tail: bool) -> bytes:
+    buffer = bytearray()
+    while block := await stream.read(16384):
+        buffer.extend(block)
+        if len(buffer) > _MAX_BYTES:
+            if not tail:
+                raise _OutputTooLarge
+            del buffer[:-_MAX_BYTES]
+    return bytes(buffer)
 
 
 async def _cli(args: list[str], timeout: int) -> CallToolResult:
@@ -48,9 +70,19 @@ async def _cli(args: list[str], timeout: int) -> CallToolResult:
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         start_new_session=os.name != "nt",
     )
+    assert process.stdout is not None and process.stderr is not None
+    readers = [
+        asyncio.create_task(_read_output(process.stdout, tail=False)),
+        asyncio.create_task(_read_output(process.stderr, tail=True)),
+    ]
     try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout)
-    except (TimeoutError, asyncio.CancelledError) as exc:
+        async with asyncio.timeout(timeout):
+            stdout, stderr = await asyncio.gather(*readers)
+            await process.wait()
+    except (TimeoutError, asyncio.CancelledError, _OutputTooLarge) as exc:
+        for reader in readers:
+            reader.cancel()
+        await asyncio.gather(*readers, return_exceptions=True)
         if process.returncode is None:
             if os.name == "nt":
                 killer = await asyncio.create_subprocess_exec(
@@ -66,17 +98,27 @@ async def _cli(args: list[str], timeout: int) -> CallToolResult:
             else:
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
+            # Drain pipes after termination so asyncio can complete the transport.
+            await process.communicate()
+        if isinstance(exc, _OutputTooLarge):
+            return _error(
+                "output_too_large",
+                "The result exceeds 64 KiB. Reduce the page size or use the CLI to export the full record.",
+            )
         if isinstance(exc, asyncio.CancelledError):
             raise
         return _error("timeout", f"The command exceeded {timeout} seconds.")
     failed = process.returncode != 0
-    try:
-        data = json.loads(stderr if failed else stdout)
-        if isinstance(data, dict):
-            return _result(data, failed=failed)
-    except (ValueError, UnicodeError):
-        pass
+    # Verification returns its full claim report on stdout even with exit 7.
+    # Collection may write progress to stderr before a terminal JSON error.
+    streams = [stdout, *reversed(stderr.splitlines())] if failed else [stdout]
+    for raw in streams:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return _result(data, failed=failed)
+        except (ValueError, UnicodeError):
+            continue
     return _error(
         "command_failed", f"Chatty exited with status {process.returncode} without a JSON response."
     )
@@ -188,7 +230,77 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
             opts.append("--tables")
         return await run(corpus, ["paper"], opts, handle)
 
-    for tool in (list_corpora, corpus_status, search_papers, retrieve, context, paper):
+    async def verify(
+        corpus: str, handle: str, quote: str, value: str | None = None, unit: str | None = None
+    ) -> CallToolResult:
+        """Check an exact quotation and optional measurement at a cited location."""
+        opts = ["--corpus", corpus, "--quote", quote]
+        if value is not None:
+            opts.extend(["--value", value])
+        if unit is not None:
+            opts.extend(["--unit", unit])
+        return await run(corpus, ["verify"], opts, handle)
+
+    async def refs(
+        corpus: str,
+        handle: str,
+        missing: StrictBool = False,
+        limit: Limit = 20,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> CallToolResult:
+        """List references cited by a paper, passage, or page."""
+        opts = ["--corpus", corpus, "--limit", str(limit), "--offset", str(offset)]
+        if missing:
+            opts.append("--missing")
+        return await run(corpus, ["refs"], opts, handle)
+
+    async def cited_by(
+        corpus: str,
+        handle: str,
+        limit: Limit = 20,
+        offset: Annotated[int, Field(ge=0)] = 0,
+        passage_limit: Limit = 20,
+        passage_offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> CallToolResult:
+        """List papers citing this paper and their citing passage handles."""
+        return await run(
+            corpus,
+            ["cited-by"],
+            [
+                "--corpus",
+                corpus,
+                "--limit",
+                str(limit),
+                "--offset",
+                str(offset),
+                "--passage-limit",
+                str(passage_limit),
+                "--passage-offset",
+                str(passage_offset),
+            ],
+            handle,
+        )
+
+    async def citation_graph(
+        corpus: str, limit: Limit = 100, offset: Annotated[int, Field(ge=0)] = 0
+    ) -> CallToolResult:
+        """Read a page of directed citation edges."""
+        return await run(
+            corpus, ["corpus", "graph"], ["--limit", str(limit), "--offset", str(offset)], corpus
+        )
+
+    for tool in (
+        list_corpora,
+        corpus_status,
+        search_papers,
+        retrieve,
+        context,
+        paper,
+        verify,
+        refs,
+        cited_by,
+        citation_graph,
+    ):
         server.add_tool(tool, annotations=readonly)
 
     if allow_writes:
@@ -213,6 +325,49 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
                 )
             return await run(corpus, ["corpus", "delete"], ["--yes"], corpus)
 
+        async def collect_papers(
+            corpus: str,
+            topic: str | None = None,
+            seeds: list[str] | None = None,
+            max_papers: Limit = 10,
+            yes: StrictBool = False,
+        ) -> CallToolResult:
+            """Preview publications for an existing corpus, then confirm their acquisition and indexing."""
+            opts = ["--max-papers", str(max_papers), "--yes" if yes else "--dry-run"]
+            if topic is not None:
+                opts.extend(["--topic", topic])
+            for seed in seeds or []:
+                opts.extend(["--seed", seed])
+            return await run(corpus, ["corpus", "add"], opts, corpus)
+
+        async def fetch_references(
+            corpus: str, handle: str, max_papers: Limit = 10, yes: StrictBool = False
+        ) -> CallToolResult:
+            """Preview identifiable missing references, then confirm their acquisition and indexing."""
+            opts = [
+                "--corpus",
+                corpus,
+                "--missing",
+                "--fetch",
+                "--max-papers",
+                str(max_papers),
+                "--yes" if yes else "--dry-run",
+            ]
+            return await run(corpus, ["refs"], opts, handle)
+
+        async def index_corpus(corpus: str, yes: StrictBool = False) -> CallToolResult:
+            """Preview or index documents from the named corpus's own sources directory."""
+            return await run(corpus, ["corpus", "index"], ["--yes" if yes else "--dry-run"], corpus)
+
+        for write_tool in (collect_papers, fetch_references, index_corpus):
+            server.add_tool(
+                write_tool,
+                annotations=ToolAnnotations(
+                    readOnlyHint=False,
+                    destructiveHint=False,
+                    openWorldHint=write_tool != index_corpus,
+                ),
+            )
         server.add_tool(
             create_corpus, annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False)
         )
