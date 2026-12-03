@@ -100,6 +100,7 @@ def _handle_structured_error(exc: StructuredCLIError, *, as_json: bool) -> NoRet
         as_json=as_json,
         exit_code=exc.exit_code,
         details=exc.details,
+        remedies=exc.remedies,
     )
 
 
@@ -716,12 +717,142 @@ def retrieve(
         typer.echo(f"{source or 'Untitled source'} [chunk {hit['chunk_id']}]\n{hit['text']}\n")
 
 
+CitationCorpus = Annotated[
+    str | None, typer.Option("--corpus", envvar="CHATTY_CORPUS", help="Named corpus to query.")
+]
+CitationLimit = Annotated[int, typer.Option("--limit", min=1, help="Maximum records to return.")]
+CitationOffset = Annotated[
+    int, typer.Option("--offset", min=0, help="Start offset returned by the previous page.")
+]
+CitationJSON = Annotated[bool, typer.Option("--json", help="Emit structured JSON output.")]
+
+
+def _citation_query(
+    action: str,
+    identifier: str,
+    corpus: str | None,
+    limit: int,
+    offset: int,
+    as_json: bool,
+    *,
+    missing: bool = False,
+) -> dict[str, Any]:
+    from chatty.corpora.citations import cited_by, graph, references
+
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        workspace, record = resolve_workspace(config, corpus)
+        if action == "refs":
+            data = references(workspace, identifier, missing=missing, limit=limit, offset=offset)
+        elif action == "cited-by":
+            data = cited_by(workspace, identifier, limit=limit, offset=offset)
+        else:
+            data = graph(workspace, limit=limit, offset=offset)
+        return {"corpus": record.name if record else corpus, **data}
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+
+@app.command(name="refs")
+def refs(
+    identifier: str,
+    corpus: CitationCorpus = None,
+    missing: Annotated[
+        bool, typer.Option("--missing", help="Show references absent from the local corpus.")
+    ] = False,
+    limit: CitationLimit = 50,
+    offset: CitationOffset = 0,
+    as_json: CitationJSON = False,
+) -> None:
+    """Show the references of one paper, passage or physical page."""
+    data = _citation_query("refs", identifier, corpus, limit, offset, as_json, missing=missing)
+    if as_json:
+        emit_json(data)
+        return
+    typer.echo(f"{data['paper']['title']} — bibliography {data['bibliography']}")
+    for ref in data["references"]:
+        label = (
+            ref.get("title")
+            or ref.get("citation")
+            or ref.get("id")
+            or ref.get("pmcid")
+            or ref.get("external_id")
+        )
+        typer.echo(f"  {label}  [{ref['paper_handle'] or ref['resolution']}]")
+
+
+@app.command(name="cited-by")
+def incoming(
+    identifier: str,
+    corpus: CitationCorpus = None,
+    limit: CitationLimit = 50,
+    offset: CitationOffset = 0,
+    as_json: CitationJSON = False,
+) -> None:
+    """Find papers in the corpus that cite this paper and their citing passages."""
+    data = _citation_query("cited-by", identifier, corpus, limit, offset, as_json)
+    if as_json:
+        emit_json(data)
+        return
+    typer.echo(f"{data['total']} citing papers (citation index {data['citation_index']})")
+    for hit in data["cited_by"]:
+        typer.echo(f"  {hit['paper']['handle']}  {hit['paper']['title']}")
+        for handle in hit["passages"]:
+            typer.echo(f"    {handle}")
+
+
+class GraphFormat(str, Enum):
+    json = "json"
+    csv = "csv"
+
+
+@corpus_app.command(name="graph")
+def corpus_graph(
+    name: str,
+    limit: CitationLimit = 1000,
+    offset: CitationOffset = 0,
+    output_format: Annotated[
+        GraphFormat, typer.Option("--format", help="Edge list output format.")
+    ] = GraphFormat.json,
+    as_json: CitationJSON = False,
+) -> None:
+    """Export a page of the directed citation graph."""
+    if as_json and output_format == GraphFormat.csv:
+        emit_error(
+            "invalid_argument",
+            "Choose either --json or --format csv.",
+            as_json=True,
+            exit_code=EXIT_USAGE,
+        )
+    data = _citation_query(
+        "graph", "", name, limit, offset, as_json or output_format == GraphFormat.json
+    )
+    if output_format == GraphFormat.json:
+        emit_json(data)
+        return
+    import csv
+    import sys
+
+    writer = csv.DictWriter(
+        sys.stdout, fieldnames=["citing", "cited", "in_corpus", "origin"], lineterminator="\n"
+    )
+    writer.writeheader()
+    writer.writerows(data["edges"])
+    if data["next_offset"] is not None:
+        typer.echo(f"More edges: --offset {data['next_offset']}", err=True)
+
+
 @app.command()
 def context(
     paper_id: Annotated[
         str, typer.Argument(help="Paper ID, PMCID, PMID, DOI, or citation handle.")
     ],
-    chunk_ord: Annotated[int, typer.Argument(help="Chunk ordinal (ord) to expand around.")],
+    chunk_ord: Annotated[
+        int,
+        typer.Argument(
+            help="Chunk ordinal. For an abstract, put options first, then -- HANDLE -1."
+        ),
+    ],
     window: Annotated[
         int,
         typer.Option(

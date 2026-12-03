@@ -16,11 +16,19 @@ from pathlib import Path
 from typing import Any
 
 from chatty.cli_json import (
+    EXIT_CONFLICT,
     EXIT_ERROR,
     EXIT_INDEX_NOT_BUILT,
     EXIT_NOT_FOUND,
     EXIT_USAGE,
     StructuredCLIError,
+)
+from chatty.corpora.evidence import (
+    StaleHandleError,
+    check_passage,
+    evidence_handle,
+    parse_evidence_handle,
+    source_digest,
 )
 from chatty.corpora.registry import open_readonly_db
 from chatty.rag.background import read_job
@@ -76,7 +84,7 @@ _PHRASE_RE = re.compile(r'"([^"]+)"')
 # Unicode-aware scientific token matcher preserving Greek letters, subscripts,
 # hyphens, underscores, slashes, and dots (e.g., TNF-α, IL-1β, μM, ΔG, k_off, G12C).
 _TOKEN_RE = re.compile(r"[^\s.,;:!?()\[\]{}\"']+", re.UNICODE)
-_HANDLE_FRAGMENT_RE = re.compile(r"#(?:chunk|chunk_id|p):\d+$")
+_HANDLE_FRAGMENT_RE = re.compile(r"#(?:chunk:-?\d+|(?:chunk_id|p):\d+)$")
 _TABLE_LABEL_RE = re.compile(r"^\s*table\s+[A-Za-z0-9]+(?:\b|[:.\s])", re.IGNORECASE)
 _PIPE_ROW_RE = re.compile(r"^\s*\|.+\|\s*$")
 _PIPE_SEP_RE = re.compile(r"^\s*\|\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|\s*$")
@@ -153,13 +161,16 @@ def paper_handle(
         return f"pmcid:{pmcid}"
     if pmid:
         return f"pmid:{pmid}"
-    if doi:
-        return f"doi:{doi}"
     if source_path:
         return f"file:{source_path}"
+    if paper_id is not None:
+        return f"paper:{paper_id}"
+    # Older semantic providers may omit the numeric paper ID.
+    if doi:
+        return f"doi:{doi}"
     if doc_id:
         return f"doc:{doc_id}"
-    return f"paper:{paper_id if paper_id is not None else 0}"
+    return "paper:0"
 
 
 def chunk_handle(
@@ -456,6 +467,35 @@ def _stage1_semantic_paper_ids(workspace: Path, query: str, top_k: int) -> list[
             f"Failed to parse Stage-1 paper search output: {exc}",
             exit_code=EXIT_ERROR,
         ) from exc
+
+
+def _disambiguate_file_handles(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
+    """Keep filenames as metadata when a file handle cannot identify one record."""
+    files = [
+        row for row in rows if row["handle"].startswith("file:") and row["paper_id"] is not None
+    ]
+    if not files:
+        return
+    # Older suite releases truncate filenames at a literal '#'.
+    paths = sorted({row["source_path"] for row in files if "#" not in row["source_path"]})
+    owners: dict[str, int] = {}
+    if "source_path" in _table_columns(conn, "papers"):
+        for i in range(0, len(paths), 500):
+            batch = paths[i : i + 500]
+            marks = ",".join("?" for _ in batch)
+            owners.update(
+                conn.execute(
+                    f"SELECT source_path, MIN(id) FROM papers WHERE source_path IN ({marks}) "
+                    "GROUP BY source_path HAVING count(*) = 1",
+                    batch,
+                )
+            )
+    for row in files:
+        if owners.get(row["source_path"]) != row["paper_id"]:
+            handle = f"paper:{row['paper_id']}"
+            if row.get("chunk_ord") is not None:
+                handle += f"#chunk:{row['chunk_ord']}"
+            row["handle"] = handle
 
 
 def _row_to_paper_dict(row: sqlite3.Row, *, chunk_count: int = 0) -> dict[str, Any]:
@@ -780,6 +820,8 @@ def search_papers(
             for pid in ordered_ids
         ]
 
+        _disambiguate_file_handles(conn, papers)
+
     bounded, truncated = _apply_paper_char_budget(papers, max_chars)
     payload: dict[str, Any] = {
         "corpus": corpus,
@@ -1050,6 +1092,20 @@ def _apply_chunk_char_budget(
     return results, truncated
 
 
+def _add_passage_handles(
+    conn: sqlite3.Connection, results: list[dict[str, Any]], hits: list[PassageHit]
+) -> None:
+    _disambiguate_file_handles(conn, results)
+    for result, hit in zip(results, hits, strict=False):
+        if hit.chunk_ord is not None:
+            result["evidence_handle"] = evidence_handle(
+                result["handle"],
+                hit.chunk_ord,
+                hit.text,
+                source_digest(hit.doc_id, hit.doi, hit.source_path, hit.paper_title),
+            )
+
+
 def retrieve_passages(
     workspace: Path,
     query: str,
@@ -1099,7 +1155,8 @@ def retrieve_passages(
                 conn, query, section=section, limit=limit
             )
             warnings.extend(exact_warnings)
-        results, truncated = _apply_chunk_char_budget(exact_hits, max_chars)
+            results, truncated = _apply_chunk_char_budget(exact_hits, max_chars)
+            _add_passage_handles(conn, results, exact_hits)
         payload: dict[str, Any] = {
             "corpus": corpus,
             "workspace": str(workspace),
@@ -1229,7 +1286,8 @@ def retrieve_passages(
                     )
                 )
 
-    results, truncated = _apply_chunk_char_budget(final_hits, max_chars)
+        results, truncated = _apply_chunk_char_budget(final_hits, max_chars)
+        _add_passage_handles(conn, results, final_hits)
     payload = {
         "corpus": corpus,
         "workspace": str(workspace),
@@ -1261,11 +1319,18 @@ def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row
     select_sql = _paper_select_sql(paper_cols, "p")
 
     def query_one(where: str, value: Any) -> sqlite3.Row | None:
-        row: sqlite3.Row | None = conn.execute(
-            f"SELECT {select_sql} FROM papers p WHERE {where} LIMIT 1",
-            (value,),
-        ).fetchone()
-        return row
+        rows = conn.execute(
+            f"SELECT {select_sql} FROM papers p WHERE {where} ORDER BY p.id LIMIT 2", (value,)
+        ).fetchall()
+        if len(rows) > 1:
+            candidates = [f"paper:{row['paper_id']}" for row in rows]
+            raise RetrievalError(
+                "ambiguous_identifier",
+                f"{identifier!r} matches multiple papers. Select a numeric paper handle.",
+                exit_code=EXIT_CONFLICT,
+                details={"identifier": identifier, "candidates": candidates},
+            )
+        return rows[0] if rows else None
 
     lower = base.lower()
     prefix_map: list[tuple[str, str, bool]] = [
@@ -1280,15 +1345,20 @@ def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row
         if lower.startswith(prefix):
             val = base[len(prefix) :].strip()
             if column == "id":
-                if not val.isdigit():
+                if (
+                    not val.isascii()
+                    or not val.isdecimal()
+                    or len(val.lstrip("0")) > 19
+                    or int(val.lstrip("0") or "0") >= 2**63
+                ):
                     raise ResourceNotFoundError(
                         f"Paper {identifier!r} not found.",
                         details={"paper": identifier},
                     )
-                row = query_one("p.id = ?", int(val))
-            elif column in paper_cols:
+                row = query_one("p.id = ?", int(val.lstrip("0") or "0"))
+            elif column in paper_cols and val:
                 where = f"LOWER(p.{column}) = LOWER(?)" if case_insensitive else f"p.{column} = ?"
-                row = query_one(where, val)
+                row = query_one(f"p.{column} <> '' AND {where}", val)
             else:
                 row = None
             if row is None:
@@ -1299,8 +1369,13 @@ def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row
             return row
 
     # Unprefixed lookup: integer paper.id -> pmid -> pmcid -> doi -> doc_id -> source_path.
-    if base.isdigit():
-        row = query_one("p.id = ?", int(base))
+    if base.isascii() and base.isdecimal():
+        number = base.lstrip("0") or "0"
+        row = (
+            query_one("p.id = ?", int(number))
+            if len(number) <= 19 and int(number) < 2**63
+            else None
+        )
         if row is not None:
             return row
         if "pmid" in paper_cols:
@@ -1331,6 +1406,44 @@ def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row
     )
 
 
+def _checked_paper_row(
+    conn: sqlite3.Connection,
+    identifier: str,
+    requested_ord: int | None = None,
+) -> sqlite3.Row:
+    try:
+        parsed = parse_evidence_handle(identifier)
+        if parsed is None:
+            return _resolve_paper_row(conn, identifier)
+        base, ordinal, _ = parsed
+        if requested_ord is not None and requested_ord != ordinal:
+            raise RetrievalError(
+                "invalid_argument",
+                f"The evidence handle names ordinal {ordinal}.",
+                exit_code=EXIT_USAGE,
+                details={"handle": identifier, "ordinal": ordinal},
+            )
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        try:
+            row = _resolve_paper_row(conn, base)
+        except RetrievalError as exc:
+            if exc.code in {"not_found", "ambiguous_identifier"}:
+                raise StaleHandleError(identifier) from exc
+            raise
+        check_passage(conn, int(row["paper_id"]), identifier, parsed)
+        return row
+    except StaleHandleError as exc:
+        remedies = [{"kind": "use_handle", "handle": exc.replacement}] if exc.replacement else []
+        raise RetrievalError(
+            "stale_handle",
+            str(exc),
+            exit_code=EXIT_CONFLICT,
+            details={"handle": identifier},
+            remedies=remedies,
+        ) from exc
+
+
 def get_chunk_context(
     workspace: Path,
     paper_identifier: str,
@@ -1352,7 +1465,7 @@ def get_chunk_context(
 
     db_path = _require_db(workspace)
     with closing(open_readonly_db(db_path)) as conn:
-        paper_row = _resolve_paper_row(conn, paper_identifier)
+        paper_row = _checked_paper_row(conn, paper_identifier, chunk_ord)
         paper_id = int(paper_row["paper_id"])
         chunk_cols = _table_columns(conn, "chunks")
         select_chunk = _chunk_select_sql(chunk_cols, "c")
@@ -1372,7 +1485,7 @@ def get_chunk_context(
                 0
             ]
         )
-        lo = max(0, chunk_ord - window)
+        lo = chunk_ord - window
         hi = chunk_ord + window
         rows = conn.execute(
             f"SELECT {select_chunk} FROM chunks c "
@@ -1381,6 +1494,10 @@ def get_chunk_context(
         ).fetchall()
 
         paper_dict = _row_to_paper_dict(paper_row, chunk_count=total_chunks)
+        _disambiguate_file_handles(conn, [paper_dict])
+        file_handle_path = (
+            paper_dict["source_path"] if paper_dict["handle"].startswith("file:") else None
+        )
         chunk_items: list[dict[str, Any]] = []
         for row in rows:
             ord_val = _clean_int(row["ord"])
@@ -1397,7 +1514,7 @@ def get_chunk_context(
                         pmcid=paper_dict["pmcid"],
                         pmid=paper_dict["pmid"],
                         doi=paper_dict["doi"],
-                        source_path=paper_dict["source_path"],
+                        source_path=file_handle_path,
                         doc_id=paper_dict["doc_id"],
                         page=page_val,
                     ),
@@ -1407,6 +1524,14 @@ def get_chunk_context(
                     "text_truncated": False,
                 }
             )
+
+    source = source_digest(
+        paper_dict["doc_id"], paper_dict["doi"], paper_dict["source_path"], paper_dict["title"]
+    )
+    for item in chunk_items:
+        item["evidence_handle"] = evidence_handle(
+            item["handle"], item["chunk_ord"], item["text"], source
+        )
 
     truncated = False
     if max_chars is not None and chunk_items:
@@ -1531,7 +1656,7 @@ def get_paper(
     db_path = _require_db(workspace)
     warnings: list[str] = []
     with closing(open_readonly_db(db_path)) as conn:
-        paper_row = _resolve_paper_row(conn, identifier)
+        paper_row = _checked_paper_row(conn, identifier)
         paper_id = int(paper_row["paper_id"])
         chunk_cols = _table_columns(conn, "chunks")
         has_section_col = "section" in chunk_cols
@@ -1543,6 +1668,13 @@ def get_paper(
         ).fetchall()
 
         paper_dict = _row_to_paper_dict(paper_row, chunk_count=len(rows))
+        _disambiguate_file_handles(conn, [paper_dict])
+        file_handle_path = (
+            paper_dict["source_path"] if paper_dict["handle"].startswith("file:") else None
+        )
+        source = source_digest(
+            paper_dict["doc_id"], paper_dict["doi"], paper_dict["source_path"], paper_dict["title"]
+        )
         available_sections: list[str] = []
         seen_sections: set[str] = set()
         all_chunks: list[dict[str, Any]] = []
@@ -1557,7 +1689,7 @@ def get_paper(
                 seen_sections.add(sec_val)
                 available_sections.append(sec_val)
 
-            item = {
+            item: dict[str, Any] = {
                 "chunk_id": int(row["chunk_id"]),
                 "chunk_ord": ord_val,
                 "handle": chunk_handle(
@@ -1567,7 +1699,7 @@ def get_paper(
                     pmcid=paper_dict["pmcid"],
                     pmid=paper_dict["pmid"],
                     doi=paper_dict["doi"],
-                    source_path=paper_dict["source_path"],
+                    source_path=file_handle_path,
                     doc_id=paper_dict["doc_id"],
                     page=page_val,
                 ),
@@ -1577,6 +1709,8 @@ def get_paper(
                 "text": text,
                 "text_truncated": False,
             }
+            if ord_val is not None:
+                item["evidence_handle"] = evidence_handle(item["handle"], ord_val, text, source)
             all_chunks.append(item)
             if item["is_table"]:
                 table_chunks.append(item)
