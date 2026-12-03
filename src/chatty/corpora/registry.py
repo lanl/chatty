@@ -483,9 +483,14 @@ class CorpusRegistry:
             else {},
         )
 
-    def list_corpora(self) -> list[CorpusRecord]:
+    def list_corpora(self, *, only: list[str] | None = None) -> list[CorpusRecord]:
         """Return all valid managed and attached corpora sorted by name."""
         records: dict[str, CorpusRecord] = {}
+        if only:
+            for name in only:
+                with suppress(CorpusNotFoundError, CorpusCorruptError):
+                    records[name] = self.get(name)
+            return sorted(records.values(), key=lambda r: r.name.lower())
         for name, data in self._load_attached().items():
             with suppress(CorpusCorruptError):
                 records[name] = self._attached_record(name, data)
@@ -519,6 +524,17 @@ class CorpusRegistry:
             for entry in self.corpora_dir.iterdir():
                 if entry.name.lower() == lower:
                     raise CorpusAlreadyExistsError(name)
+
+    def preview_create(self, name: str, description: str) -> dict[str, Any]:
+        validated = validate_corpus_name(name)
+        self._assert_not_duplicate(validated)
+        return {
+            "action": "create",
+            "corpus": validated,
+            "path": str(self.corpora_dir / validated),
+            "description": description,
+            "dry_run": True,
+        }
 
     def create(
         self,

@@ -36,6 +36,20 @@ api_key_file = "~/.config/chatty/api-key"
 
 Store the key on its own line in that file. On Linux or macOS, run `chmod 600 ~/.config/chatty/api-key`. To use `OPENAI_API_KEY` instead, omit `api_key_file`. Run `chatty chat` and ask the same question.
 
+## Use a named corpus in Claude Desktop
+
+Install the desktop integration from a checkout with `uv sync --locked --python 3.12 --extra mcp --extra index`. Create and index a named corpus with the same Chatty installation. This integration is available in source builds after laptop suite 2026.12.3.
+
+Download and open the [Chatty desktop extension](../integrations/chatty.mcpb?raw=1) in Claude Desktop. Select the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to list available corpora, search one and open the passage it cites.
+
+For a client that accepts an MCP configuration file, use an absolute command path. This example limits the server to the corpus named `manuals`.
+
+```json
+{"mcpServers":{"chatty":{"command":"/absolute/path/to/.venv/bin/chatty","args":["mcp","--corpus","manuals"]}}}
+```
+
+Repeat `--corpus` to allow more names. Each call has a 120-second time limit, adjustable with `--timeout`. An administrator can add `--allow-writes` to expose preview and confirmation of corpus creation and deletion.
+
 ## Advanced / Custom Pipelines
 
 The standalone commands below work with laptop suite 2026.11.4 or later (2026.12.2 on Linux) and with the source installation above. They build the same example in a fresh workspace. Use them to customize the importer, archive layout or LitKit indexing parameters.

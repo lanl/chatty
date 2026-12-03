@@ -2,6 +2,8 @@
 
 Build a searchable corpus from papers, PDFs, Markdown or plain text. Retrieve passages with citations through the JSON CLI, or discuss them in a terminal chat UI connected to an OpenAI-compatible endpoint. Chatty runs on laptops and HPC systems.
 
+Desktop chat clients can search a named corpus and reopen its cited passages through the optional `chatty mcp` stdio server. [Claude Desktop setup](docs/laptop-quickstart.md#use-a-named-corpus-in-claude-desktop)
+
 ## Installation
 
 ### Laptop release (Chatty, text-fetch and LANL LitKit)

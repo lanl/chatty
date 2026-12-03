@@ -1,0 +1,163 @@
+"""Drive the public stdio server and compare its results with the JSON CLI."""
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+from zipfile import ZipFile
+
+import pytest
+
+pytest.importorskip("mcp")
+from mcp import ClientSession, StdioServerParameters  # noqa: E402
+from mcp.client.stdio import stdio_client  # noqa: E402
+
+
+def cli(*args: str) -> dict[str, Any]:
+    output = subprocess.check_output([sys.executable, "-m", "chatty.cli", *args])
+    data: dict[str, Any] = json.loads(output)
+    return data
+
+
+async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
+    name = "Manuals"
+    row = cli("corpus", "create", name, "--json")
+    cli("corpus", "create", "other", "--json")
+    path = Path(row["path"]) / "sqlite/litkit.sqlite3"
+    db = sqlite3.connect(path)
+    try:
+        db.executescript("""
+            CREATE TABLE papers (id INTEGER PRIMARY KEY, title TEXT, abstract TEXT, pmcid TEXT, pmid TEXT, doc_id TEXT, source_path TEXT, in_index INTEGER);
+            CREATE TABLE chunks (id INTEGER PRIMARY KEY, paper_id INTEGER, ord INTEGER, text TEXT, page INTEGER, in_index INTEGER);
+            INSERT INTO papers VALUES (1, 'Gauge manual', 'Gauge setup', NULL, NULL, 'gauge', 'manual.pdf', 1);
+            INSERT INTO chunks VALUES (1, 1, 0, 'Level the base.', 2, 1);
+        """)
+    finally:
+        db.close()
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "chatty.cli", "mcp", "--corpus", name],
+        env=dict(os.environ),
+    )
+    cases: list[tuple[str, dict[str, Any], list[str]]] = [
+        ("list_corpora", {}, ["corpus", "list", "--only", name]),
+        ("corpus_status", {"corpus": name}, ["corpus", "status", name]),
+        (
+            "search_papers",
+            {"corpus": name, "query": "gauge", "mode": "exact"},
+            [
+                "search",
+                "papers",
+                "--corpus",
+                name,
+                "--mode",
+                "exact",
+                "--limit",
+                "20",
+                "--max-chars",
+                "8000",
+                "gauge",
+            ],
+        ),
+        (
+            "retrieve",
+            {"corpus": name, "query": "base", "mode": "exact"},
+            [
+                "retrieve",
+                "--corpus",
+                name,
+                "--mode",
+                "exact",
+                "--limit",
+                "10",
+                "--max-chars",
+                "8000",
+                "base",
+            ],
+        ),
+        (
+            "context",
+            {"corpus": name, "handle": "paper:1", "ordinal": 0},
+            ["context", "--corpus", name, "--window", "2", "--max-chars", "8000", "paper:1", "0"],
+        ),
+        (
+            "paper",
+            {"corpus": name, "handle": "paper:1"},
+            ["paper", "--corpus", name, "--max-chars", "16000", "paper:1"],
+        ),
+    ]
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+        info = await client.initialize()
+        assert info.instructions and "chatty retrieve" in info.instructions
+        tools = await client.list_tools()
+        assert {t.name for t in tools.tools} == {c[0] for c in cases}
+        for tool, args, argv in cases:
+            result = await client.call_tool(str(tool), args)
+            assert not result.isError, result.content
+            assert result.structuredContent == cli(*argv, "--json")
+        denied = await client.call_tool("corpus_status", {"corpus": "other"})
+        assert denied.structuredContent is not None
+        assert denied.isError and denied.structuredContent["error"]["code"] == "corpus_not_allowed"
+        missing = await client.call_tool("paper", {"corpus": name, "handle": "paper:99"})
+        assert missing.structuredContent is not None
+        assert missing.isError and missing.structuredContent["error"]["code"] == "not_found"
+        probe = await client.call_tool(
+            "retrieve", {"corpus": name, "query": "--help", "mode": "exact"}
+        )
+        assert probe.structuredContent is not None
+        assert not probe.isError and probe.structuredContent["query"] == "--help"
+
+
+async def test_write_tools_preview_then_apply() -> None:
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "chatty.cli", "mcp", "--allow-writes", "--corpus", "demo"],
+        env=dict(os.environ),
+    )
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+        await client.initialize()
+        preview = await client.call_tool("create_corpus", {"corpus": "demo"})
+        assert preview.structuredContent is not None
+        assert (
+            preview.structuredContent["dry_run"] and not cli("corpus", "list", "--json")["corpora"]
+        )
+        result = await client.call_tool("create_corpus", {"corpus": "demo", "yes": True})
+        assert result.structuredContent is not None
+        assert result.structuredContent["managed"]
+        duplicate = await client.call_tool("create_corpus", {"corpus": "demo"})
+        assert duplicate.isError and duplicate.structuredContent is not None
+        assert duplicate.structuredContent["error"]["code"] == "already_exists"
+        coerced = await client.call_tool("delete_corpus", {"corpus": "demo", "yes": 1})
+        assert coerced.isError and cli("corpus", "list", "--json")["corpora"]
+        plan = await client.call_tool("delete_corpus", {"corpus": "demo"})
+        assert plan.structuredContent is not None
+        assert plan.structuredContent["dry_run"] and cli("corpus", "list", "--json")["corpora"]
+        removed = await client.call_tool("delete_corpus", {"corpus": "demo", "yes": True})
+        assert not removed.isError and not cli("corpus", "list", "--json")["corpora"]
+
+
+async def test_desktop_extension_starts_the_read_only_server(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("The desktop extension launcher requires Node.js")
+    folder = Path(__file__).resolve().parents[1] / "integrations"
+    with ZipFile(folder / "chatty.mcpb") as bundle:
+        assert sorted(bundle.namelist()) == ["manifest.json", "server.cjs"]
+        for name in bundle.namelist():
+            assert bundle.read(name) == (folder / "desktop" / name).read_bytes()
+            bundle.extract(name, tmp_path)
+    manifest = json.loads((tmp_path / "manifest.json").read_bytes())
+    command = Path(sys.executable).with_name("chatty.exe" if os.name == "nt" else "chatty")
+    params = StdioServerParameters(
+        command=node,
+        args=[str(tmp_path / manifest["server"]["entry_point"]), str(command)],
+        env=dict(os.environ),
+    )
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+        await client.initialize()
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        assert "retrieve" in names and "delete_corpus" not in names
