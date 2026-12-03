@@ -22,13 +22,20 @@ from chatty.rag.litkit_provider import database_path
 
 
 def read_job(workspace: Path) -> dict[str, Any]:
+    from chatty.hpc import collection_state
+
     try:
         job = json.loads((workspace / "job_status.json").read_bytes())
     except (OSError, ValueError):
-        return {}
+        job = {}
     if not isinstance(job, dict) or job.get("executor") != "local":
-        return {}
-    if job.get("state") in {"importing", "building"} and job.get("host") == socket.gethostname():
+        job = {}
+    job = collection_state(workspace, job)
+    if (
+        job.get("executor") == "local"
+        and job.get("state") in {"importing", "building"}
+        and job.get("host") == socket.gethostname()
+    ):
         pid = job.get("pid")
         if isinstance(pid, int) and 0 < pid < 2**31 and not _running(pid):
             job["state"] = "interrupted"
@@ -114,7 +121,7 @@ def _contain_windows_children() -> None:
 
 
 class BackgroundJob:
-    def __init__(self, workspace: Path, reply: Path, job_id: str) -> None:
+    def __init__(self, workspace: Path, reply: Path | None, job_id: str) -> None:
         self.workspace = workspace
         self.reply = reply
         self.path = workspace / "job_status.json"
@@ -150,7 +157,7 @@ class BackgroundJob:
             raise RuntimeError("The import produced no exact-search passages.")
         self.status.update(state="building", exact_ready=True, added=added)
         _write_json_atomic(self.path, self.status)
-        if self.reply.parent.exists():
+        if self.reply is not None and self.reply.parent.exists():
             _write_json_atomic(self.reply, self.status)
         self.monitor = Thread(target=self._poll, daemon=True)
         self.monitor.start()

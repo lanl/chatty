@@ -91,14 +91,19 @@ def _state_dir() -> Path:
 
 
 def script_and_args(
-    site: Profile, workspace: Path, source: Path | None, options: list[str]
+    site: Profile,
+    workspace: Path,
+    source: Path | None,
+    options: list[str],
+    *,
+    planned_input: bool = False,
 ) -> tuple[str, list[str]]:
     for path in (workspace, source):
         if path == Path("/"):
             raise ValueError("Choose a corpus workspace and input below the filesystem root.")
         if path and any(c in str(path) for c in ":\r\n\0"):
             raise ValueError("Charliecloud bind paths cannot contain a colon, newline or NUL.")
-    if source and not (source.is_dir() or source.is_file()):
+    if source and not planned_input and not (source.is_dir() or source.is_file()):
         raise ValueError(f"Document source does not exist: {source}")
     if source and workspace.is_relative_to(source):
         raise ValueError("Choose a source outside the workspace.")
@@ -269,6 +274,31 @@ def job_status(identifier: str) -> dict[str, Any]:
         raise StructuredCLIError(
             "corrupt_job_record", f"Invalid local job record for {identifier}."
         )
+    state = scheduler_state(identifier)
+    workspace = Path(record["workspace"])
+    ckpt = workspace / "sqlite/build_checkpoint.json"
+    try:
+        checkpoint = json.loads(ckpt.read_bytes())
+    except FileNotFoundError:
+        checkpoint = None
+    except (ValueError, OSError) as exc:
+        raise StructuredCLIError(
+            "checkpoint_unreadable",
+            f"Job {identifier} is {state}; could not read {ckpt}: {exc}",
+            details={"state": state, "job_id": identifier},
+        ) from exc
+    return {
+        "executor": "slurm",
+        "job_id": identifier,
+        "workspace": str(workspace),
+        "state": state,
+        "workspace_checkpoint": checkpoint,
+    }
+
+
+def scheduler_state(identifier: str) -> str:
+    if not _JOB_ID.fullmatch(identifier):
+        raise ValueError("Invalid SLURM job identifier.")
     number, _, cluster = identifier.partition(";")
     flags = ["--clusters", cluster] if cluster else []
     # Listing by user also returns an empty result on SLURM versions where
@@ -302,22 +332,196 @@ def job_status(identifier: str) -> dict[str, Any]:
             ),
             "UNKNOWN",
         )
-    workspace = Path(record["workspace"])
-    ckpt = workspace / "sqlite/build_checkpoint.json"
+    return state
+
+
+def collection_ticket(workspace: Path) -> dict[str, Any]:
+    path = workspace / "sources/slurm-index.json"
     try:
-        checkpoint = json.loads(ckpt.read_bytes())
+        record = json.loads(path.read_bytes())
+        if (
+            not isinstance(record, dict)
+            or not _JOB_ID.fullmatch(record["job_id"])
+            or not all(isinstance(record.get(k), str) and record[k] for k in ("run", "operation"))
+            or not isinstance(record.get("released"), bool)
+        ):
+            raise ValueError
+        return record
     except FileNotFoundError:
-        checkpoint = None
-    except (ValueError, OSError) as exc:
+        return {}
+    except (KeyError, TypeError, ValueError) as exc:
         raise StructuredCLIError(
-            "checkpoint_unreadable",
-            f"Job {identifier} is {state}; could not read {ckpt}: {exc}",
-            details={"state": state, "job_id": identifier},
+            "corrupt_job_record", f"Invalid collection job record at {path}."
         ) from exc
+
+
+def collection_state(workspace: Path, progress: dict[str, Any]) -> dict[str, Any]:
+    ticket = collection_ticket(workspace)
+    if not ticket:
+        return progress
+    if progress.get("job_id") == ticket["run"] and progress.get("state") in {"complete", "failed"}:
+        return {
+            **progress,
+            "executor": "slurm",
+            "job_id": ticket["job_id"],
+            "operation": ticket["operation"],
+        }
+    try:
+        state = scheduler_state(ticket["job_id"]).split()[0].rstrip("+").upper()
+    except (StructuredCLIError, ValueError, IndexError):
+        state = "UNKNOWN"
+    complete = state == "COMPLETED"
+    failed = state in {
+        "FAILED",
+        "CANCELLED",
+        "TIMEOUT",
+        "OUT_OF_MEMORY",
+        "PREEMPTED",
+        "NODE_FAIL",
+        "BOOT_FAIL",
+        "DEADLINE",
+        "REVOKED",
+        "SPECIAL_EXIT",
+    }
+    own = progress if progress.get("job_id") == ticket["run"] else {}
+    if (complete or failed) and not own and progress:
+        # A terminal scheduler ticket describes the preceding generation. A later
+        # local job owns its own progress, including its completion or diagnostics.
+        status_file = workspace / "job_status.json"
+        ticket_file = workspace / "sources/slurm-index.json"
+        if (
+            progress.get("state") in {"importing", "building"}
+            or status_file.stat().st_mtime_ns >= ticket_file.stat().st_mtime_ns
+        ):
+            return progress
+    return {
+        **own,
+        "job_id": ticket["job_id"],
+        "executor": "slurm",
+        "operation": ticket["operation"],
+        "scheduler_state": state,
+        "state": "failed"
+        if failed
+        else "interrupted"
+        if complete
+        else own.get("state", "importing"),
+    }
+
+
+def collection_submission(
+    site: Profile, workspace: Path, operation: str, *, dry_run: bool
+) -> dict[str, Any]:
+    """Serialize ownership with local writers before publishing a held scheduler job."""
+    if dry_run:
+        return _submit_collection(site, workspace, operation, dry_run=True)
+    from filelock import FileLock, Timeout
+
+    from chatty.rag.background import read_job
+
+    directory = workspace / "tars/chatty"
+    _mkdir_private(directory)
+    try:
+        with FileLock(directory / ".chatty-index.lock", timeout=0):
+            current = read_job(workspace)
+            if current.get("state") in {"importing", "building"} and (
+                current.get("executor") != "slurm" or current.get("operation") != operation
+            ):
+                raise StructuredCLIError(
+                    "index_in_progress", "An index job already owns this workspace.", exit_code=5
+                )
+            return _submit_collection(site, workspace, operation, dry_run=False)
+    except Timeout as exc:
+        raise StructuredCLIError(
+            "index_in_progress", "Another worker holds the workspace index lock.", exit_code=5
+        ) from exc
+
+
+def _submit_collection(
+    site: Profile, workspace: Path, operation: str, *, dry_run: bool
+) -> dict[str, Any]:
+    """Persist the held job before release so it can only write its own corpus."""
+    from uuid import uuid4
+
+    source = workspace / "sources/valid"
+    previous = collection_ticket(workspace)
+    from chatty.rag.background import read_job
+
+    state = read_job(workspace).get("state") if previous and not dry_run else None
+    reuse_hold = (
+        not dry_run
+        and previous
+        and previous.get("released") is False
+        and state not in {"failed", "interrupted"}
+    )
+    if reuse_hold:
+        if previous["operation"] != operation:
+            raise StructuredCLIError(
+                "index_in_progress",
+                "Resume the held collection before starting another.",
+                exit_code=5,
+            )
+        job = previous["job_id"]
+        run = previous["run"]
+    else:
+        # A confirmed job receives its own generation. Previews show the stable
+        # operation name and the argument substituted at submission.
+        run = str(uuid4()) if not dry_run else "RUN_ID"
+        opts = ["--collection-run", run, "--update"]
+        script, args = script_and_args(site, workspace, source, opts, planned_input=dry_run)
+        args.append("--hold")
+        if dry_run:
+            return {
+                "executor": "slurm",
+                "command": args,
+                "script": script,
+                "source": str(source),
+                "run_id_placeholder": run,
+                "resources": {
+                    "nodes": 1,
+                    "partition": site.partition,
+                    "account": site.account,
+                    "gpus_per_node": site.gpus_per_node,
+                },
+            }
+        job = _command(args, script)
+        if not _JOB_ID.fullmatch(job):
+            raise StructuredCLIError(
+                "scheduler_error", f"Unexpected sbatch job identifier: {job!r}"
+            )
+        previous = {"job_id": job, "run": run, "operation": operation, "released": False}
+        try:
+            _write_json_atomic(workspace / "sources/slurm-index.json", previous)
+        except OSError as exc:
+            raise StructuredCLIError(
+                "job_record_failed",
+                f"Job {job} is held. Check its records before releasing it.",
+                details={"job_id": job},
+            ) from exc
+    try:
+        # A prior interruption can leave just the workspace ticket. Repair the
+        # submitter's job-status record before releasing a recovered hold.
+        _write_json_atomic(
+            _state_dir() / f"{job}.json", {"workspace": str(workspace), "job_id": job}
+        )
+    except OSError as exc:
+        raise StructuredCLIError(
+            "job_record_failed",
+            f"Job {job} is held. Resume this collection to record and release it.",
+            details={"job_id": job},
+        ) from exc
+    if not (reuse_hold and state == "complete"):
+        number, _, cluster = job.partition(";")
+        flags = ["--clusters", cluster] if cluster else []
+        try:
+            _command(["scontrol", *flags, "release", number])
+        except StructuredCLIError:
+            # A retry after an acknowledged release can find the job already running.
+            if scheduler_state(job).split()[0] not in {"RUNNING", "COMPLETING", "COMPLETED"}:
+                raise
+    _write_json_atomic(workspace / "sources/slurm-index.json", {**previous, "released": True})
     return {
         "executor": "slurm",
-        "job_id": identifier,
-        "workspace": str(workspace),
-        "state": state,
-        "workspace_checkpoint": checkpoint,
+        "state": "complete" if reuse_hold and state == "complete" else "submitted",
+        "job_id": job,
+        "operation": operation,
     }

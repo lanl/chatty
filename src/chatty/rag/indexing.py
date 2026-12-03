@@ -209,13 +209,25 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
 
 
 def _check_job(workspace: Path, job: BackgroundJob | None) -> AbstractContextManager[None]:
+    from chatty.hpc import collection_ticket
     from chatty.rag.background import read_job
 
+    # The scheduler job must still own the exact generation issued to this
+    # workspace. A removed/recreated corpus or a superseded job cannot enter.
+    if job is not None and job.reply is None:
+        if collection_ticket(workspace).get("run") != job.status["job_id"]:
+            raise RuntimeError("This collection job no longer owns the corpus.")
+        return job.track()
     if read_job(workspace).get("state") in {"building", "importing"}:
         raise RuntimeError(
             f"Another chatty index is running in {workspace}. Retry when it finishes."
         )
-    return job.track() if job else nullcontext()
+    if job is not None:
+        # We hold the workspace index lock and have verified any prior queued
+        # generation is terminal. Retire its ticket before publishing a local job.
+        (workspace / "sources/slurm-index.json").unlink(missing_ok=True)
+        return job.track()
+    return nullcontext()
 
 
 def index_documents(
@@ -250,7 +262,10 @@ def index_documents(
     directory = workspace / "tars" / "chatty"
     directory.mkdir(parents=True, exist_ok=True)
     try:
-        lock = FileLock(directory / ".chatty-index.lock").acquire(timeout=0)
+        # A fast compute node can enter while its submitter is returning from
+        # scontrol release. Only that enrolled job waits for the short handoff.
+        timeout = 90 if job is not None and job.reply is None else 0
+        lock = FileLock(directory / ".chatty-index.lock").acquire(timeout=timeout)
     except Timeout as exc:
         raise RuntimeError(
             f"Another chatty index is running in {workspace}. Retry when it finishes."

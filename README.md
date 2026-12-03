@@ -304,6 +304,15 @@ chatty can query a pre-built scientific literature corpus to ground LLM response
 
 Build an index with `chatty index YOUR_FOLDER` using the [laptop quickstart](docs/laptop-quickstart.md). For a custom pipeline, follow the [standalone LitKit instructions](#building-a-vector-store).
 
+
+With a SLURM profile, a confirmed literature collection acquires its JATS files
+on the submitting host and queues the index build. The collection preview includes
+the batch script and resource request. The confirmed result includes the scheduler
+job ID. Check `chatty job status JOB --json` or `chatty corpus status NAME --json`;
+exact searches become available when the compute job finishes importing text.
+The scheduler holds the job until Chatty records it against the corpus. Resubmitting
+the same active collection returns its job ID.
+
 ### Installing RAG Dependencies
 
 Base chatty supports Python 3.13. The locked versions of LANL's litkit and

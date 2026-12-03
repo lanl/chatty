@@ -341,6 +341,8 @@ def _collect(
         emit_error("collection_failed", str(exc), as_json=as_json)
     if as_json:
         emit_json(result)
+    elif result.get("index_job"):
+        typer.echo(f"SLURM index job {result['index_job']['job_id']} for {result['corpus']}.")
     elif dry_run:
         typer.echo(
             f"{result['would_download']} papers selected, {result['from_expansion']} from citation expansion."
@@ -998,6 +1000,7 @@ def index(
         bool, typer.Option("--dry-run", help="Preview the executor and resource request.")
     ] = False,
     update: Annotated[bool, typer.Option(help="Append documents to the existing index.")] = False,
+    collection_run: Annotated[str | None, typer.Option(hidden=True)] = None,
     background: Annotated[
         bool,
         typer.Option(
@@ -1082,6 +1085,30 @@ def index(
         path = (
             install_example(target_workspace) if source is None else source.expanduser().resolve()
         )
+        if collection_run is not None:
+            from chatty.hpc import collection_ticket
+            from chatty.rag.background import BackgroundJob
+
+            if (
+                path != target_workspace / "sources/valid"
+                or collection_ticket(target_workspace).get("run") != collection_run
+            ):
+                raise StructuredCLIError(
+                    "stale_job", "This collection job no longer owns the corpus.", exit_code=5
+                )
+            summary = index_documents(
+                path,
+                target_workspace,
+                pdf_backend=None,
+                ocr_engine=None,
+                update=True,
+                report=reporter,
+                jats=True,
+                job=BackgroundJob(target_workspace, None, collection_run),
+            )
+            if as_json:
+                emit_json(summary)
+            return
         if background:
             from chatty.rag.background import start
 

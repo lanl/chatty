@@ -102,3 +102,29 @@ def test_submit_preview_status_and_scratch_cleanup(
         status["state"] == "COMPLETED"
         and status["workspace_checkpoint"]["build_stream"]["rain.tar"] == 1
     )
+
+
+def test_reconcile_completed_hold_and_later_local_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty import hpc
+    from chatty.corpora.registry import _write_json_atomic
+    from chatty.rag.background import read_job
+
+    ticket = tmp_path / "sources/slurm-index.json"
+    progress = tmp_path / "job_status.json"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(hpc, "scheduler_state", lambda _job: "COMPLETED")
+    _write_json_atomic(
+        ticket, {"job_id": "111", "run": "one", "operation": "op", "released": False}
+    )
+    assert read_job(tmp_path)["state"] == "interrupted"
+    _write_json_atomic(progress, {"job_id": "one", "executor": "local", "state": "complete"})
+    result = hpc.collection_submission(hpc.Profile(), tmp_path, "op", dry_run=False)
+    assert result["state"] == "complete" and result["job_id"] == "111"
+    assert hpc.collection_ticket(tmp_path)["released"]
+    assert (tmp_path / "state/chatty/jobs/111.json").is_file()
+    for state in ("building", "complete", "failed"):
+        _write_json_atomic(progress, {"job_id": "later", "executor": "local", "state": state})
+        current = read_job(tmp_path)
+        assert current["job_id"] == "later" and current["state"] == state
