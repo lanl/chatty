@@ -234,7 +234,9 @@ class TestCitationHandles:
             db.execute("UPDATE papers SET doc_id='replacement' WHERE id=2")
             db.commit()
         changed = runner.invoke(app, ["paper", saved, *flags])
-        assert changed.exit_code == 5 and json.loads(changed.stderr)["error"]["code"] == "stale_handle"
+        assert (
+            changed.exit_code == 5 and json.loads(changed.stderr)["error"]["code"] == "stale_handle"
+        )
 
     def test_table_detection(self) -> None:
         assert is_table_chunk("Table 2", "Some values") is True
