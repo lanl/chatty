@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `chatty retrieve` combines semantic search with exact matches inside the shortlisted papers by default, so a query can return different passages than in 0.4.8. Pass `--mode semantic` for the previous behavior. New options: `--mode`, `--section`, `--limit` and `--max-chars`.
 - Models now live in one shared cache, `~/.cache/chatty-suite/hf_cache`, unless `HF_HOME` is set. A workspace indexed by an earlier release keeps using its own `hf_cache` folder until the shared cache exists, so upgrading doesn't download the models again.
-- On Linux and macOS, the laptop suite installer uses the standard XDG layout (`~/.local/bin` and `~/.local/share/chatty-suite`) and migrates installs from `~/Library/Application Support/ChattySuite`. It prunes older runtimes, adds `--status`, `--clean` and `--uninstall`, leaves unrelated shell startup files alone, checks for Rosetta and free disk space first, and is distributed from a pinned Git revision. First shipped in laptop suite 2026.12.2.
+- On Linux and macOS, the laptop suite installer uses the standard XDG layout (`~/.local/bin` and `~/.local/share/chatty-suite`) and migrates installs from `~/Library/Application Support/ChattySuite`. It prunes older runtimes, adds `--status`, `--clean` and `--uninstall`, leaves unrelated shell startup files alone, checks for Rosetta and free disk space first, and is distributed from a pinned Git revision. On Windows, `-Status`, `-Clean` and `-Uninstall` do the same, and older runtimes are pruned too. First released in laptop suite 2026.12.1 (prerelease).
 
 ## [0.4.8] - 2026-11-30
 
