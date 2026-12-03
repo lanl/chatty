@@ -21,6 +21,7 @@ def test_both_endpoints_partial_references_and_evidence_handles(
     refs = [
         {"id": "R1", "doi": "10.10/Gauge", "title": "Gauge calibration"},
         {"id": "R2", "title": "Field gauge manual"},
+        {"id": "R3", "pmcid": "PMC19", "doi": "10.10/gauge"},
     ]
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
@@ -59,6 +60,7 @@ def test_both_endpoints_partial_references_and_evidence_handles(
         "in_corpus",
         "unresolved",
         "missing",
+        "ambiguous",
     }
     assert any(
         ref["origin"] == "unresolved_xref" and ref["id"] == "RX" for ref in outgoing["references"]
