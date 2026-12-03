@@ -156,6 +156,13 @@ def query_worker(
     if env.get("CHATTY_RETRIEVAL_SERVICE", "1").lower() in {"0", "off", "false", "no"}:
         return None
     workspace, db = workspace.resolve(), db.resolve()
+    if "PYTHONPATH" in env:
+        env = {
+            **env,
+            "PYTHONPATH": os.pathsep.join(
+                str(Path(part or ".").resolve()) for part in env["PYTHONPATH"].split(os.pathsep)
+            ),
+        }
     try:
         if not (workspace / "indices/papers.faiss").stat().st_size:
             return None
@@ -176,6 +183,9 @@ def query_worker(
                     str(db),
                 ],
                 env=env,
+                # A Windows venv launcher may remain alive alongside the real
+                # interpreter. Give both a stable working directory at creation.
+                cwd=Path(sys.executable).anchor,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -206,9 +216,6 @@ def query_worker(
 def _serve(endpoint: Path, workspace: Path, db: Path) -> None:
     from filelock import FileLock, Timeout
 
-    # A long-lived child must release the caller's current directory. Windows
-    # prevents deleting a directory while any process uses it as its cwd.
-    os.chdir(Path(sys.executable).anchor)
     lock = FileLock(str(endpoint.with_suffix(".lock")), timeout=0)
     try:
         lock.acquire()

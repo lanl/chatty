@@ -37,3 +37,25 @@ def test_worker_connection_timeout_falls_back_but_response_timeout_is_final(
         local_service._endpoint(workspace, db, {**env, "PYTORCH_ENABLE_MPS_FALLBACK": "1"})
         != endpoint
     )
+
+
+def test_spawn_releases_callers_directory_before_starting_the_venv_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    (tmp_path / "indices").mkdir()
+    (tmp_path / "indices/papers.faiss").write_bytes(b"index")
+    env = {**os.environ, "PYTHONPATH": "plugins"}
+    with (
+        patch.object(
+            local_service, "_exchange", side_effect=[FileNotFoundError(), {"paper_ids": []}]
+        ),
+        patch.object(subprocess, "Popen") as spawn,
+    ):
+        assert local_service.query_worker(tmp_path, tmp_path / "db", 1, 1, {}, 20, env) is not None
+    assert spawn.call_args.kwargs["cwd"] == Path(sys.executable).anchor
+    assert spawn.call_args.kwargs["env"]["PYTHONPATH"] == str(tmp_path / "plugins")
