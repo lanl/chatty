@@ -81,7 +81,7 @@ def _identifiers(ref: dict[str, Any]) -> Iterator[str]:
 def _targets(db: sqlite3.Connection, refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     columns = _table_columns(db, "papers")
     select = _paper_select_sql(columns)
-    by_key: dict[str, dict[int, tuple[str, int | None]]] = {}
+    by_key: dict[str, dict[int, dict[str, Any]]] = {}
     grouped: dict[str, set[str]] = {}
     for ref in refs:
         for identifier in _identifiers(ref):
@@ -105,30 +105,30 @@ def _targets(db: sqlite3.Connection, refs: list[dict[str, Any]]) -> list[dict[st
                 paper = _paper(db, row)
                 by_key.setdefault(f"{key}:{_canonical(key, str(paper[key])).casefold()}", {})[
                     paper["paper_id"]
-                ] = (
-                    paper["handle"],
-                    paper["year"],
-                )
+                ] = paper
     out = []
     for ref in refs:
         ids = list(_identifiers(ref))
         keys = ids or ([f"title:{ref['title']}"] if ref.get("title") else [])
         owners = {
-            pid: handle
+            pid: paper
             for key in keys
-            for pid, (handle, year) in by_key.get(key.casefold(), {}).items()
-            if ids or not ref.get("year") or year is None or str(year) == str(ref["year"])
-        }
-        state = (
-            "in_corpus"
-            if len(owners) == 1
-            else "ambiguous"
-            if owners
-            else "missing"
+            for pid, paper in by_key.get(key.casefold(), {}).items()
             if ids
-            else "unresolved"
+            or not ref.get("year")
+            or paper["year"] is None
+            or str(paper["year"]) == str(ref["year"])
+        }
+        owner = next(iter(owners.values())) if len(owners) == 1 else None
+        if owner and any(
+            owner.get(key) and _canonical(key, str(owner[key])).casefold() != value.casefold()
+            for key, value in (identifier.split(":", 1) for identifier in ids)
+        ):
+            owner = None
+        state = (
+            "in_corpus" if owner else "ambiguous" if owners else "missing" if ids else "unresolved"
         )
-        handle = next(iter(owners.values())) if len(owners) == 1 else None
+        handle = owner["handle"] if owner else None
         out.append(
             {
                 **ref,
