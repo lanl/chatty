@@ -141,7 +141,7 @@ def _json_usage_errors(ctx: click.Context) -> Iterator[None]:
             if not opts.get("as_json"):
                 raise
         param = exc.param if isinstance(exc, parser_errors.BadParameter) else None
-        if isinstance(exc, (parser_errors.NoSuchOption, parser_errors.BadOptionUsage)):
+        if isinstance(exc, parser_errors.NoSuchOption | parser_errors.BadOptionUsage):
             details["option"] = exc.option_name
             param = next((p for p in params if exc.option_name in p.opts), None)
             if isinstance(exc, parser_errors.NoSuchOption):
@@ -151,7 +151,7 @@ def _json_usage_errors(ctx: click.Context) -> Iterator[None]:
             details["option"] = option
             details["value"] = (
                 None
-                if isinstance(exc, (parser_errors.MissingParameter, parser_errors.BadOptionUsage))
+                if isinstance(exc, parser_errors.MissingParameter | parser_errors.BadOptionUsage)
                 or param.name is None
                 else opts.get(param.name)
             )
