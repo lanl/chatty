@@ -12,6 +12,7 @@ on:
       - 'release/sources.json'
       - 'ci/check_quickstart.py'
       - 'ci/check_index_tables.py'
+      - 'ci/check_example_corpus.py'
       - '.github/workflows/quickstart.yml'
 
 permissions:
@@ -68,6 +69,8 @@ jobs:
         run: python ci/check_quickstart.py
       - name: Retrieve a table cell and its physical page from a local build
         run: python ci/check_index_tables.py
+      - name: Open the bundled corpus offline and search its installed vector indices
+        run: python ci/check_example_corpus.py
       - uses: actions/upload-artifact@v7
         if: matrix.platform == 'macos-arm64'
         with:

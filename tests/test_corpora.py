@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
@@ -24,6 +26,86 @@ from chatty.corpora import CORPUS_MANIFEST_FILE, CORPUS_SUBDIRS, CorpusRegistry
 from chatty.rag.models import EmbeddingModel, HubModel, default_hf_cache, model_cache
 
 runner = CliRunner()
+
+
+def test_offline_example_has_attributed_sources_and_known_answers() -> None:
+    res = runner.invoke(app, ["corpus", "create", "demo", "--example", "--json"])
+    assert res.exit_code == 0, res.output
+    row = json.loads(res.stdout)
+    workspace = Path(row["path"])
+    manifest = json.loads((workspace / CORPUS_MANIFEST_FILE).read_text(encoding="utf-8"))
+    documents = manifest["provenance"]["documents"]
+    assert len(documents) == 4 and documents == row["provenance"]["documents"]
+    for document in documents:
+        assert (
+            document["attribution"]
+            and document["license"]
+            and document["source"].startswith("https://")
+        )
+        assert (workspace / "sources" / document["file"]).is_file()
+    for query, prefix, phrase in (
+        ('"numerical value and the unit symbol"', "file:nist-sp811.pdf#p:28", "a space is left"),
+        ('"a README file"', "pmcid:PMC5480810#chunk:", "README"),
+    ):
+        found = runner.invoke(
+            app, ["retrieve", query, "--corpus", "demo", "--mode", "exact", "--json"]
+        )
+        assert found.exit_code == 0, found.output
+        hit = json.loads(found.stdout)["results"][0]
+        assert hit["handle"].startswith(prefix) and phrase in hit["text"]
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        paths = [p for (p,) in db.execute("SELECT path FROM files")]
+        assert len(paths) == 4 and all(p.startswith(f"tar://{workspace}") for p in paths)
+
+
+def test_failed_example_creation_does_not_reserve_the_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.corpora import example
+
+    registry = CorpusRegistry(tmp_path)
+    monkeypatch.setattr(example, "EXAMPLE", tmp_path / "missing-package-data")
+    with pytest.raises(FileNotFoundError):
+        registry.create("retry", example=True)
+    assert not (tmp_path / "retry").exists()
+    assert registry.create("retry").name == "retry"
+
+
+def test_create_and_attach_cannot_claim_the_same_name(tmp_path: Path) -> None:
+    from chatty.corpora.registry import _registry_lock
+
+    external = tmp_path / "external"
+    external.mkdir()
+    root = tmp_path / "corpora"
+    code = """
+import sys
+from pathlib import Path
+from chatty.corpora.registry import CorpusAlreadyExistsError, CorpusRegistry
+print("starting", flush=True)
+try:
+    CorpusRegistry(Path(sys.argv[1])).attach("demo", Path(sys.argv[2]), read_only=True)
+except CorpusAlreadyExistsError:
+    sys.exit(0)
+sys.exit(1)
+"""
+    with _registry_lock(root):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code, str(root), str(external)],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert proc.stdout is not None and proc.stdout.readline().strip() == "starting"
+            with pytest.raises(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.3)
+            # The first writer publishes its directory while still holding the lock.
+            (root / "demo").mkdir()
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+    with proc:
+        assert proc.wait(timeout=15) == 0
 
 
 def _create_populated_workspace(workspace: Path, *, extended_schema: bool = True) -> None:
