@@ -1,3 +1,3 @@
-"""chatty - A terminal UI chatbot for OpenAI-compatible endpoints."""
+"""Build and search a corpus of papers or your own documents with citations."""
 
 __version__ = "0.5.0"

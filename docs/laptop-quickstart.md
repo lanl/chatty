@@ -1,6 +1,6 @@
 # Index a folder and retrieve your first passage
 
-The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) supplies everything on this page, starting with laptop suite 2026.12.3. To work from a checkout instead, install the indexing tools with Python 3.12 and uv (`uv sync --locked --python 3.12 --extra index`), then activate the environment (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`). Earlier suites lack `chatty index`. For those, follow [Advanced / Custom Pipelines](#advanced--custom-pipelines).
+The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) supplies the indexing and retrieval commands below, starting with laptop suite 2026.12.3. To work from a checkout instead, install the indexing tools with Python 3.12 and uv (`uv sync --locked --python 3.12 --extra index`), then activate the environment (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`). Earlier suites lack `chatty index`. For those, follow [Advanced / Custom Pipelines](#advanced--custom-pipelines).
 
 ## Index and search
 
@@ -12,6 +12,8 @@ chatty retrieve "How do I level the base?"
 ```
 
 Look for **Rain gauge setup**, **manuals/gauge.pdf, p. 2**, and the passage “Level the base.” Open the second physical page of the PDF to check the citation. Retrieval works without an API key.
+
+For the corresponding JSON commands and citation workflow, run `chatty skill` in a source build after laptop suite 2026.12.3. To save the installed guide, run `chatty skill --out PATH` with your agent's destination filename. For suite 2026.12.3, use its [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
 The first build downloads SPECTER2 and all-MPNet-base-v2 (about 880 MB together). Chatty stores them in a shared Hugging Face cache under `~/.cache/chatty-suite/hf_cache` by default (override with `HF_HOME`), so models are downloaded once across all workspaces and named corpora. A workspace indexed by an earlier release keeps using its own `hf_cache` folder until the shared cache exists. To choose another default workspace, set the top-level `rag_workspace` in `~/.config/chatty/config.toml`. An explicit `CHATTY_RAG_WORKSPACE` takes precedence over `LITKIT_WORKSPACE` and the configured path. `chatty workspace` prints the selection. To manage multiple isolated topic corpora, use `chatty corpus create <name>` and pass `--corpus <name>` to `chatty index`, `chatty retrieve`, `chatty search papers`, `chatty context`, `chatty paper`, `chatty doctor`, and `chatty chat`.
 

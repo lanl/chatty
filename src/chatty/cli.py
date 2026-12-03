@@ -6,8 +6,11 @@ import sqlite3
 import tarfile
 import tomllib
 from enum import Enum
+from importlib.metadata import distribution
+from importlib.resources.abc import Traversable
 from pathlib import Path
-from typing import Annotated, Any, NoReturn
+from tempfile import TemporaryDirectory
+from typing import Annotated, Any, NoReturn, cast
 
 import typer
 from pydantic import ValidationError
@@ -50,7 +53,10 @@ def version_callback(value: bool) -> None:
 
 app = typer.Typer(
     name="chatty",
-    help="A terminal UI chatbot for OpenAI-compatible endpoints.",
+    help=(
+        "Build and search a corpus of papers or your own documents with citations, "
+        "from a terminal chat UI or a JSON CLI."
+    ),
     no_args_is_help=True,
 )
 corpus_app = typer.Typer(
@@ -148,8 +154,30 @@ def main(
         ),
     ] = False,
 ) -> None:
-    """chatty - A terminal UI chatbot for OpenAI-compatible endpoints."""
-    pass
+    """Handle global CLI options."""
+
+
+@app.command()
+def skill(
+    out: Annotated[Path | None, typer.Option(help="Write the guide to this file.")] = None,
+) -> None:
+    """Print the installed agent guide or write it with --out PATH."""
+    try:
+        # Hatch also installs this resource in site-packages for editable source installs.
+        resource = distribution("chatty").locate_file("chatty/agent_skill/SKILL.md")
+        guide = cast(Traversable, resource).read_bytes()
+        if out is None:
+            typer.echo(guide, nl=False)
+        else:
+            target = out.expanduser()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=target.parent) as staging:
+                copy = Path(staging) / "SKILL.md"
+                copy.write_bytes(guide)
+                copy.replace(target)
+    except OSError as exc:
+        typer.echo(f"Could not read or write the agent guide: {exc}", err=True)
+        raise typer.Exit(1) from exc
 
 
 # ---------------------------------------------------------------------------

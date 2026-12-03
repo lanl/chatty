@@ -47,7 +47,23 @@ class TestChattyHelp:
         assert "chatty" in plain(result).lower()
         assert "chat" in plain(result)
         assert "doctor" in plain(result)
+        assert "skill" in plain(result)
         assert "print-config" in plain(result)
+
+    def test_skill_reports_unwritable_destination(self, tmp_path: Path) -> None:
+        parent = tmp_path / "file"
+        parent.write_text("existing content", encoding="utf-8")
+        result = runner.invoke(app, ["skill", "--out", str(parent / "SKILL.md")])
+        assert result.exit_code == 1
+        assert "Could not read or write the agent guide" in result.stderr
+        assert parent.read_text(encoding="utf-8") == "existing content"
+
+    def test_skill_directory_destination_leaves_no_partial_file(self, tmp_path: Path) -> None:
+        destination = tmp_path / "skills"
+        destination.mkdir()
+        result = runner.invoke(app, ["skill", "--out", str(destination)])
+        assert result.exit_code == 1
+        assert list(tmp_path.iterdir()) == [destination]
 
     def test_chat_help(self) -> None:
         """chatty chat --help returns successfully."""

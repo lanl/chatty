@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/chatty/**'
       - 'docs/laptop-quickstart.md'
+      - 'docs/agent-skill/SKILL.md'
       - 'pyproject.toml'
       - 'uv.lock'
       - 'release/sources.json'
@@ -49,6 +50,20 @@ jobs:
           uv pip install --python "$python" --no-deps dist/*.whl
           uv pip check --python "$python"
           "$python" -c 'from pathlib import Path; import os,sys; print(Path(sys.executable).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
+      - name: Read and export the agent guide from the installed wheel
+        shell: python
+        run: |
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          expected = Path("docs/agent-skill/SKILL.md").read_bytes()
+          with tempfile.TemporaryDirectory() as outside_checkout:
+              printed = subprocess.check_output(["chatty", "skill"], cwd=outside_checkout)
+              assert printed == expected, "Installed guide differs from the source guide"
+              target = Path(outside_checkout) / "my skills" / "chatty-corpus" / "SKILL.md"
+              subprocess.run(["chatty", "skill", "--out", target], cwd=outside_checkout, check=True)
+              assert target.read_bytes() == expected, "Exported guide differs from the source guide"
       - name: Download both models, build the example and retrieve its passage
         run: python ci/check_quickstart.py
       - name: Retrieve a table cell and its physical page from a local build
