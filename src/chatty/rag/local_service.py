@@ -206,6 +206,9 @@ def query_worker(
 def _serve(endpoint: Path, workspace: Path, db: Path) -> None:
     from filelock import FileLock, Timeout
 
+    # A long-lived child must release the caller's current directory. Windows
+    # prevents deleting a directory while any process uses it as its cwd.
+    os.chdir(Path(sys.executable).anchor)
     lock = FileLock(str(endpoint.with_suffix(".lock")), timeout=0)
     try:
         lock.acquire()
