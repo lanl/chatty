@@ -26,11 +26,13 @@ chatty index ./documents --corpus field-manuals --pdf-backend fast --json
 
 Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
-## 2. Preview online paper fetches
+## 2. Collect publications into a named corpus
 
-With text-fetch 0.4.0 or later, preview a search with `text-fetch fetch` and `--dry-run --json`. Inspect the matched and selected counts and sample titles. Set a positive `--max-papers` per source and `--max-expansion` for citation expansion. To download, run the capped search without `--dry-run` and pass `--yes --json`. To fetch the exact Europe PMC citation expansion you previewed, pass its saved plan to `--from-plan`. On older releases, check `text-fetch fetch --help` for supported preview options.
+Preview the source counts, paper budget, titles, and number selected through citations with `chatty corpus create software --seed PMC5480810 --expand references --depth 1 --max-papers 3 --dry-run --json`. Repeat the command with `--yes --json` to download and index. For a topic use `--topic "scientific computing"`. Use `chatty corpus add software` with the same selection options to add publications to an existing corpus.
 
-Set `HF_HUB_OFFLINE=1` for offline work. Network fetches then report `offline_mode` (text-fetch exit 4). Local indexing can use previously downloaded models in the shared cache (`HF_HOME`, default `~/.cache/chatty-suite/hf_cache`).
+Europe PMC is the default and supplies native full-text JATS. For topic searches, `--sources europepmc,arxiv` takes candidates from each source in turn. The other text-fetch sources are `pmc`, `osti`, `biorxiv`, `medrxiv`, and `chemrxiv`. Their usual credentials and PDF converter settings apply. `--max-papers` covers the whole operation. Topic searches with citation expansion initially reserve half the slots for references or citations. Source match counts can overlap. Explicit seeds use PMC IDs.
+
+A confirmed run saves its selected papers and citation edges in the corpus’s `sources/` directory before downloading JATS. Rerun an interrupted command to finish the saved plan. Check `modes.exact.state` in the result to begin searching while embeddings build. In offline mode (`HF_HUB_OFFLINE=1`), collection returns `offline_mode` with exit 6 before contacting any source.
 
 ## 3. Follow a paper claim to its evidence
 

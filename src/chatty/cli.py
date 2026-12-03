@@ -246,6 +246,119 @@ def corpus_list(
         )
 
 
+Topic = Annotated[str | None, typer.Option("--topic", help="Find publications on this topic.")]
+Seeds = Annotated[
+    list[str] | None, typer.Option("--seed", help="Starting PMC ID. Repeat for several papers.")
+]
+Sources = Annotated[
+    str, typer.Option("--sources", help="Comma-separated text-fetch sources, in selection order.")
+]
+Expand = Annotated[
+    str, typer.Option("--expand", help="Follow references, citations or both (comma-separated).")
+]
+Depth = Annotated[
+    int, typer.Option("--depth", min=1, help="Maximum citation distance from a seed.")
+]
+MaxPapers = Annotated[
+    int,
+    typer.Option(
+        "--max-papers", min=1, help="Total new paper budget across all sources and expansion."
+    ),
+]
+Preview = Annotated[
+    bool, typer.Option("--dry-run", help="Read metadata and preview the bounded collection.")
+]
+Confirmed = Annotated[
+    bool, typer.Option("--yes", "-y", help="Download the selected papers and index them.")
+]
+
+
+def _collect(
+    name: str,
+    topic: str | None,
+    seed: list[str] | None,
+    sources: str,
+    expand: str,
+    depth: int,
+    max_papers: int,
+    dry_run: bool,
+    yes: bool,
+    as_json: bool,
+    *,
+    create: bool,
+    description: str = "",
+) -> None:
+    from chatty.corpora.collection import Request, collect
+
+    registry = CorpusRegistry(_load_config_safe(as_json=as_json).config.get_corpora_dir())
+    request = Request(
+        (topic or "").strip(),
+        tuple(dict.fromkeys(seed or ())),
+        tuple(dict.fromkeys(s.strip().lower() for s in sources.split(",") if s.strip())),
+        tuple(dict.fromkeys(s.strip().lower() for s in expand.split(",") if s.strip())),
+        depth,
+        max_papers,
+    )
+    try:
+        if not dry_run and not yes and not as_json and is_interactive_stdin():
+            yes = typer.confirm(
+                f"Collect and index up to {max_papers} papers in {name!r}?", default=False
+            )
+        result = collect(
+            registry,
+            name,
+            request,
+            create=create,
+            description=description,
+            dry_run=dry_run,
+            yes=yes,
+            report=lambda message: typer.echo(message, err=True),
+        )
+    except StructuredCLIError as exc:
+        _handle_structured_error(exc, as_json=as_json)
+    except ImportError as exc:
+        emit_error(
+            "dependency_missing",
+            f"Install chatty[index] for literature collection: {exc}",
+            as_json=as_json,
+        )
+    except ValueError as exc:
+        emit_error("invalid_argument", str(exc), as_json=as_json, exit_code=EXIT_USAGE)
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
+        emit_error("collection_failed", str(exc), as_json=as_json)
+    if as_json:
+        emit_json(result)
+    elif dry_run:
+        typer.echo(
+            f"{result['would_download']} papers selected, {result['from_expansion']} from citation expansion."
+        )
+        for sample in result["samples"]:
+            typer.echo(f"  {sample['id']}  {sample.get('title') or ''}")
+    else:
+        typer.echo(
+            f"{result['papers']} papers in {result['corpus']}. Exact search is {result['modes']['exact']['state']}."
+        )
+
+
+@corpus_app.command(name="add")
+def corpus_add(
+    name: str,
+    topic: Topic = None,
+    seed: Seeds = None,
+    sources: Sources = "europepmc",
+    expand: Expand = "",
+    depth: Depth = 1,
+    max_papers: MaxPapers = 25,
+    dry_run: Preview = False,
+    yes: Confirmed = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit structured JSON output.")] = False,
+) -> None:
+    """Collect new publications and index them in an existing writable corpus."""
+    _collect(
+        name, topic, seed, sources, expand, depth, max_papers, dry_run, yes, as_json, create=False
+    )
+
+
 @corpus_app.command(name="create")
 def corpus_create(
     name: Annotated[str, typer.Argument(help="Unique name for the new corpus.")],
@@ -253,12 +366,45 @@ def corpus_create(
         str,
         typer.Option("--description", "-d", help="Human-readable corpus description."),
     ] = "",
+    topic: Topic = None,
+    seed: Seeds = None,
+    sources: Sources = "europepmc",
+    expand: Expand = "",
+    depth: Depth = 1,
+    max_papers: MaxPapers = 25,
+    dry_run: Preview = False,
+    yes: Confirmed = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
     ] = False,
 ) -> None:
     """Create a new isolated local corpus."""
+    if (
+        topic is not None
+        or seed
+        or dry_run
+        or yes
+        or expand
+        or sources != "europepmc"
+        or depth != 1
+        or max_papers != 25
+    ):
+        _collect(
+            name,
+            topic,
+            seed,
+            sources,
+            expand,
+            depth,
+            max_papers,
+            dry_run,
+            yes,
+            as_json,
+            create=True,
+            description=description,
+        )
+        return
     config = _load_config_safe(as_json=as_json).config
     registry = CorpusRegistry(config.get_corpora_dir())
     try:

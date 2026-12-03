@@ -90,7 +90,7 @@ def _published_example(workspace: Path, source: Path) -> dict[str, str]:
     return known
 
 
-def _documents(source: Path) -> Iterator[Path]:
+def _documents(source: Path, *, jats: bool = False) -> Iterator[Path]:
     if source.is_file():
         yield source
         return
@@ -102,19 +102,26 @@ def _documents(source: Path) -> Iterator[Path]:
         directories.sort()
         for name in sorted(names, key=lambda name: ((Path(parent) / name).is_symlink(), name)):
             path = Path(parent) / name
-            if path.suffix.lower() in {".md", ".markdown", ".pdf", ".txt"}:
+            if path.suffix.lower() in (
+                {".xml", ".nxml"} if jats else {".md", ".markdown", ".pdf", ".txt"}
+            ):
                 yield path
 
 
 def _stage_documents(
-    source: Path, staged: Path, known: dict[str, str], report: Callable[[str], None]
+    source: Path,
+    staged: Path,
+    known: dict[str, str],
+    report: Callable[[str], None],
+    *,
+    jats: bool = False,
 ) -> dict[str, tuple[str, str]]:
     """Preserve relative citations and snapshot only files that need conversion."""
     root = source if source.is_dir() else source.parent
     inputs: dict[str, tuple[str, str]] = {}
     scheduled: set[str] = set()
     seen = False
-    for path in _documents(source):
+    for path in _documents(source, jats=jats):
         relative = path.relative_to(root)
         target = staged / relative
         try:
@@ -133,13 +140,17 @@ def _stage_documents(
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-            inputs[relative.as_posix() + ".xml"] = (key, _file_digest(target))
+            inputs[relative.as_posix() if jats else relative.as_posix() + ".xml"] = (
+                key,
+                _file_digest(target),
+            )
             scheduled.add(key)
         except OSError as exc:
             target.unlink(missing_ok=True)
             report(f"Skipped {relative}: {exc}")
     if not inputs and not seen:
-        raise ValueError(f"No readable Markdown, TXT or PDF documents found in {source}.")
+        kind = "JATS" if jats else "Markdown, TXT or PDF"
+        raise ValueError(f"No readable {kind} documents found in {source}.")
     return inputs
 
 
@@ -198,6 +209,7 @@ def index_documents(
     update: bool,
     report: Callable[[str], None],
     job: BackgroundJob | None = None,
+    jats: bool = False,
 ) -> dict[str, int]:
     importer, litkit = _command("text-fetch"), _command("litkit")
     from filelock import FileLock, Timeout
@@ -239,7 +251,7 @@ def index_documents(
             known.update(records)
         staging_path = Path(staging)
         staged = staging_path / "documents"
-        inputs = _stage_documents(source, staged, known, report)
+        inputs = _stage_documents(source, staged, known, report, jats=jats)
         needs_pdf_model = rich and any(name.lower().endswith(".pdf.xml") for name in inputs)
         if job is None:
             for message in prepare_models(workspace, with_pdf=rich):
@@ -264,38 +276,43 @@ def index_documents(
             pending = staging_path / "batch"
             pending.mkdir()
             converted = pending / "documents.tar"
-            command = [
-                importer,
-                "corpus",
-                "import",
-                str(staged),
-                "--out",
-                str(converted),
-                "--pdf-backend",
-                backend,
-            ]
-            if ocr_engine:
-                command.extend(("--ocr-engine", ocr_engine))
-            if rich and (job is None or needs_pdf_model):
-                env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
-                command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
-            report(f"Importing documents from {source}...")
-            run = subprocess.run(
-                command,
-                env=env,
-                capture_output=True,
-                encoding="utf-8",
-            )
-            if run.stdout.strip():
-                report(run.stdout.strip().replace(f" into {converted}", ""))
-            if run.returncode:
-                err_tail = (run.stderr or "").strip()
-                detail = f": {err_tail[-2000:]}" if err_tail else ""
-                raise RuntimeError(f"Document import failed{detail}")
-            # text-fetch reports skipped and failed files and skipped OCR pages on stderr.
-            for line in (run.stderr or "").splitlines():
-                if line.strip():
-                    report(line.rstrip())
+            if jats:
+                with tarfile.open(converted, "w:") as archive:
+                    for name in sorted(inputs):
+                        archive.add(staged / name, arcname=name, recursive=False)
+            else:
+                command = [
+                    importer,
+                    "corpus",
+                    "import",
+                    str(staged),
+                    "--out",
+                    str(converted),
+                    "--pdf-backend",
+                    backend,
+                ]
+                if ocr_engine:
+                    command.extend(("--ocr-engine", ocr_engine))
+                if rich and (job is None or needs_pdf_model):
+                    env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
+                    command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
+                report(f"Importing documents from {source}...")
+                run = subprocess.run(
+                    command,
+                    env=env,
+                    capture_output=True,
+                    encoding="utf-8",
+                )
+                if run.stdout.strip():
+                    report(run.stdout.strip().replace(f" into {converted}", ""))
+                if run.returncode:
+                    err_tail = (run.stderr or "").strip()
+                    detail = f": {err_tail[-2000:]}" if err_tail else ""
+                    raise RuntimeError(f"Document import failed{detail}")
+                # text-fetch reports skipped and failed files and skipped OCR pages on stderr.
+                for line in (run.stderr or "").splitlines():
+                    if line.strip():
+                        report(line.rstrip())
             # Keep only successful imports. A failed PDF can be fixed and retried.
             with tarfile.open(converted, "r:") as archive:
                 try:
