@@ -100,6 +100,7 @@ def _handle_structured_error(exc: StructuredCLIError, *, as_json: bool) -> NoRet
         as_json=as_json,
         exit_code=exc.exit_code,
         details=exc.details,
+        remedies=exc.remedies,
     )
 
 

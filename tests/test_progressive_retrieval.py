@@ -124,6 +124,43 @@ def _seed_corpus(
 class TestCitationHandles:
     """Verify stable citation handle formatting rules."""
 
+    def test_saved_passage_detects_changed_moved_and_missing_text(self) -> None:
+        workspace = _seed_corpus("revision")
+        flags = ["--corpus", "revision", "--json"]
+        hit = runner.invoke(app, ["retrieve", "SH2", "--mode", "exact", "--max-chars", "7", *flags])
+        [row] = json.loads(hit.stdout)["results"]
+        saved = row["evidence_handle"]
+        assert saved.startswith("evidence:v1:" + row["handle"] + "~") and row["text_truncated"]
+        result = runner.invoke(app, ["context", saved, "0", "--window", "0", *flags])
+        [center] = json.loads(result.stdout)["chunks"]
+        assert center["evidence_handle"] == saved and "45 nM" in center["text"]
+        mismatch = runner.invoke(app, ["context", saved, "1", *flags])
+        assert (
+            mismatch.exit_code == 2
+            and json.loads(mismatch.stderr)["error"]["code"] == "invalid_argument"
+        )
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute("UPDATE chunks SET ord=8 WHERE id=200")
+            db.execute(
+                "INSERT INTO chunks(id,paper_id,ord,text) VALUES (201,2,0,'new measurement')"
+            )
+            db.commit()
+        stale = runner.invoke(app, ["paper", saved, *flags])
+        error = json.loads(stale.stderr)["error"]
+        assert stale.exit_code == 5 and error["code"] == "stale_handle"
+        [remedy] = error["remedies"]
+        assert remedy == {"kind": "use_handle", "handle": saved.replace("#chunk:0~", "#chunk:8~")}
+        result = runner.invoke(app, ["context", remedy["handle"], "8", "--window", "0", *flags])
+        assert json.loads(result.stdout)["chunks"][0]["text"] == center["text"]
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute("DELETE FROM chunks WHERE id=200")
+            db.commit()
+        missing = runner.invoke(app, ["context", saved, "0", *flags])
+        error = json.loads(missing.stderr)["error"]
+        assert (
+            missing.exit_code == 5 and error["code"] == "stale_handle" and "remedies" not in error
+        )
+
     def test_citation_handle_precedence_and_fragments(self) -> None:
         assert paper_handle(1, pmcid="PMC123", pmid="456") == "pmcid:PMC123"
         assert paper_handle(1, pmid="456", doi="10.1/x") == "pmid:456"
@@ -191,6 +228,13 @@ class TestCitationHandles:
             "paper:1",
             "paper:2",
         }
+
+        saved = hit["evidence_handle"]
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute("UPDATE papers SET doc_id='replacement' WHERE id=2")
+            db.commit()
+        changed = runner.invoke(app, ["paper", saved, *flags])
+        assert changed.exit_code == 5 and json.loads(changed.stderr)["error"]["code"] == "stale_handle"
 
     def test_table_detection(self) -> None:
         assert is_table_chunk("Table 2", "Some values") is True

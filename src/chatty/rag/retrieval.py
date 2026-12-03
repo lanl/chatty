@@ -23,6 +23,13 @@ from chatty.cli_json import (
     EXIT_USAGE,
     StructuredCLIError,
 )
+from chatty.corpora.evidence import (
+    StaleHandleError,
+    check_passage,
+    evidence_handle,
+    parse_evidence_handle,
+    source_digest,
+)
 from chatty.corpora.registry import open_readonly_db
 from chatty.rag.litkit_provider import (
     DatabaseNotFoundError,
@@ -1072,6 +1079,20 @@ def _apply_chunk_char_budget(
     return results, truncated
 
 
+def _add_passage_handles(
+    conn: sqlite3.Connection, results: list[dict[str, Any]], hits: list[PassageHit]
+) -> None:
+    _disambiguate_file_handles(conn, results)
+    for result, hit in zip(results, hits, strict=False):
+        if hit.chunk_ord is not None:
+            result["evidence_handle"] = evidence_handle(
+                result["handle"],
+                hit.chunk_ord,
+                hit.text,
+                source_digest(hit.doc_id, hit.doi, hit.source_path, hit.paper_title),
+            )
+
+
 def retrieve_passages(
     workspace: Path,
     query: str,
@@ -1109,7 +1130,7 @@ def retrieve_passages(
             )
             warnings.extend(exact_warnings)
             results, truncated = _apply_chunk_char_budget(exact_hits, max_chars)
-            _disambiguate_file_handles(conn, results)
+            _add_passage_handles(conn, results, exact_hits)
         payload: dict[str, Any] = {
             "corpus": corpus,
             "workspace": str(workspace),
@@ -1238,7 +1259,7 @@ def retrieve_passages(
                 )
 
         results, truncated = _apply_chunk_char_budget(final_hits, max_chars)
-        _disambiguate_file_handles(conn, results)
+        _add_passage_handles(conn, results, final_hits)
     payload = {
         "corpus": corpus,
         "workspace": str(workspace),
@@ -1347,6 +1368,44 @@ def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row
     )
 
 
+def _checked_paper_row(
+    conn: sqlite3.Connection,
+    identifier: str,
+    requested_ord: int | None = None,
+) -> sqlite3.Row:
+    try:
+        parsed = parse_evidence_handle(identifier)
+        if parsed is None:
+            return _resolve_paper_row(conn, identifier)
+        base, ordinal, _ = parsed
+        if requested_ord is not None and requested_ord != ordinal:
+            raise RetrievalError(
+                "invalid_argument",
+                f"The evidence handle names ordinal {ordinal}.",
+                exit_code=EXIT_USAGE,
+                details={"handle": identifier, "ordinal": ordinal},
+            )
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        try:
+            row = _resolve_paper_row(conn, base)
+        except RetrievalError as exc:
+            if exc.code in {"not_found", "ambiguous_identifier"}:
+                raise StaleHandleError(identifier) from exc
+            raise
+        check_passage(conn, int(row["paper_id"]), identifier, parsed)
+        return row
+    except StaleHandleError as exc:
+        remedies = [{"kind": "use_handle", "handle": exc.replacement}] if exc.replacement else []
+        raise RetrievalError(
+            "stale_handle",
+            str(exc),
+            exit_code=EXIT_CONFLICT,
+            details={"handle": identifier},
+            remedies=remedies,
+        ) from exc
+
+
 def get_chunk_context(
     workspace: Path,
     paper_identifier: str,
@@ -1368,7 +1427,7 @@ def get_chunk_context(
 
     db_path = _require_db(workspace)
     with closing(open_readonly_db(db_path)) as conn:
-        paper_row = _resolve_paper_row(conn, paper_identifier)
+        paper_row = _checked_paper_row(conn, paper_identifier, chunk_ord)
         paper_id = int(paper_row["paper_id"])
         chunk_cols = _table_columns(conn, "chunks")
         select_chunk = _chunk_select_sql(chunk_cols, "c")
@@ -1427,6 +1486,14 @@ def get_chunk_context(
                     "text_truncated": False,
                 }
             )
+
+    source = source_digest(
+        paper_dict["doc_id"], paper_dict["doi"], paper_dict["source_path"], paper_dict["title"]
+    )
+    for item in chunk_items:
+        item["evidence_handle"] = evidence_handle(
+            item["handle"], item["chunk_ord"], item["text"], source
+        )
 
     truncated = False
     if max_chars is not None and chunk_items:
@@ -1551,7 +1618,7 @@ def get_paper(
     db_path = _require_db(workspace)
     warnings: list[str] = []
     with closing(open_readonly_db(db_path)) as conn:
-        paper_row = _resolve_paper_row(conn, identifier)
+        paper_row = _checked_paper_row(conn, identifier)
         paper_id = int(paper_row["paper_id"])
         chunk_cols = _table_columns(conn, "chunks")
         has_section_col = "section" in chunk_cols
@@ -1567,6 +1634,9 @@ def get_paper(
         file_handle_path = (
             paper_dict["source_path"] if paper_dict["handle"].startswith("file:") else None
         )
+        source = source_digest(
+            paper_dict["doc_id"], paper_dict["doi"], paper_dict["source_path"], paper_dict["title"]
+        )
         available_sections: list[str] = []
         seen_sections: set[str] = set()
         all_chunks: list[dict[str, Any]] = []
@@ -1581,7 +1651,7 @@ def get_paper(
                 seen_sections.add(sec_val)
                 available_sections.append(sec_val)
 
-            item = {
+            item: dict[str, Any] = {
                 "chunk_id": int(row["chunk_id"]),
                 "chunk_ord": ord_val,
                 "handle": chunk_handle(
@@ -1601,6 +1671,8 @@ def get_paper(
                 "text": text,
                 "text_truncated": False,
             }
+            if ord_val is not None:
+                item["evidence_handle"] = evidence_handle(item["handle"], ord_val, text, source)
             all_chunks.append(item)
             if item["is_table"]:
                 table_chunks.append(item)

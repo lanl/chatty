@@ -108,6 +108,26 @@ def check(workspace: Path) -> None:
     )
     assert reopened["paper_id"] == hit["paper_id"] and reopened["chunks"][0]["text"] == hit["text"]
 
+    saved = hit["evidence_handle"]
+    actual = read("chatty", "context", saved, str(hit["chunk_ord"]), "--window", "0")
+    assert actual["chunks"][0]["text"] == hit["text"]
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute(
+            "UPDATE chunks SET text='Changed after the citation was saved.' WHERE id=?",
+            (hit["chunk_id"],),
+        )
+        db.commit()
+    for args in (
+        ["chatty", "paper", saved],
+        ["litkit", "get-paper", saved, "--workspace", str(workspace)],
+    ):
+        checked = subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=60)
+        assert checked.returncode != 0 and not checked.stdout, (args, checked)
+        error = json.loads(checked.stderr)["error"]["code"]
+        assert error in (
+            {"stale_handle"} if args[0] == "chatty" else {"stale_handle", "not_found"}
+        ), error
+
 
 if __name__ == "__main__":
     with TemporaryDirectory() as temp:
