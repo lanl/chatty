@@ -253,6 +253,13 @@ def corpus_create(
         str,
         typer.Option("--description", "-d", help="Human-readable corpus description."),
     ] = "",
+    example: Annotated[
+        bool,
+        typer.Option(
+            "--example",
+            help="Install four openly available documents with a ready-to-search index.",
+        ),
+    ] = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -262,7 +269,7 @@ def corpus_create(
     config = _load_config_safe(as_json=as_json).config
     registry = CorpusRegistry(config.get_corpora_dir())
     try:
-        record = registry.create(name, description=description)
+        record = registry.create(name, description=description, example=example)
     except (StructuredCLIError, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)
 

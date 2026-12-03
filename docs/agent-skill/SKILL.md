@@ -9,6 +9,8 @@ Use the non-interactive commands below with `--json`. They work without a chat e
 
 ## 1. Choose a corpus
 
+For an offline first session, run `chatty corpus create demo --example --json`. The four bundled documents have source and license records in `corpus.json`. Use `chatty retrieve '"numerical value and the unit symbol"' --mode exact --corpus demo --json` to find the NIST spacing rule at `file:nist-sp811.pdf#p:28`. Search for `"a README file"` to find Wilson and colleagues' advice in PMC5480810.
+
 ```bash
 chatty corpus list --json
 chatty corpus status kras-signaling --json
