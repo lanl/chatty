@@ -183,7 +183,7 @@ def index_documents(
     ocr_engine: str | None,
     update: bool,
     report: Callable[[str], None],
-) -> None:
+) -> dict[str, int]:
     importer, litkit = _command("text-fetch"), _command("litkit")
     from filelock import FileLock, Timeout
 
@@ -260,11 +260,18 @@ def index_documents(
                 env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
                 command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
             report(f"Importing documents from {source}...")
-            run = subprocess.run(command, env=env, stdout=subprocess.PIPE, encoding="utf-8")
+            run = subprocess.run(
+                command,
+                env=env,
+                capture_output=True,
+                encoding="utf-8",
+            )
             if run.stdout.strip():
                 report(run.stdout.strip().replace(f" into {converted}", ""))
             if run.returncode:
-                raise RuntimeError("Document import failed. See the text-fetch message above.")
+                err_tail = (run.stderr or "").strip()
+                detail = f": {err_tail[-2000:]}" if err_tail else ""
+                raise RuntimeError(f"Document import failed{detail}")
             # Keep only successful imports. A failed PDF can be fixed and retried.
             with tarfile.open(converted, "r:") as archive:
                 try:
@@ -318,3 +325,4 @@ def index_documents(
             f"({added} new source document{'s' if added != 1 else ''})."
         )
         report('Next: run chatty retrieve "your question" or chatty chat.')
+        return {"papers": papers, "chunks": chunks, "added": added}

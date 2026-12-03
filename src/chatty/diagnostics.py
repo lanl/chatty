@@ -8,7 +8,7 @@ import subprocess
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -533,13 +533,22 @@ def run_doctor(
     verbose: bool = False,  # noqa: ARG001 - reserved for future use
     skip_connectivity: bool = False,
     retrieval_only: bool = False,
+    workspace: Path | None = None,
 ) -> DoctorResult:
     """Run all diagnostic checks and return aggregated result."""
     config = config_with_sources.config
-    retrieval_required = retrieval_only or config.rag_provider.lower() == "litkit"
-    workspace = config.get_rag_workspace().resolve()
-    retrieval_checks = check_retrieval(workspace)
-    ingestion = ingestion_capabilities(workspace, skip_network=skip_connectivity or retrieval_only)
+    retrieval_required = (
+        retrieval_only or workspace is not None or config.rag_provider.lower() == "litkit"
+    )
+    target_workspace = (
+        workspace.expanduser().resolve()
+        if workspace is not None
+        else config.get_rag_workspace().resolve()
+    )
+    retrieval_checks = check_retrieval(target_workspace)
+    ingestion = ingestion_capabilities(
+        target_workspace, skip_network=skip_connectivity or retrieval_only
+    )
     retrieval_ok = all(check.passed for check in retrieval_checks)
     if retrieval_only:
         return DoctorResult(
@@ -638,3 +647,35 @@ def format_doctor_result(result: DoctorResult, *, verbose: bool = False) -> str:
         lines.append(f"Some checks failed (exit code {result.exit_code}).")
 
     return "\n".join(lines)
+
+
+def doctor_result_to_dict(
+    result: DoctorResult,
+    *,
+    workspace: Path,
+    corpus: str | None = None,
+) -> dict[str, Any]:
+    """Serialize a DoctorResult into a stable JSON-friendly dictionary."""
+
+    def serialize_checks(checks: list[DiagnosticResult]) -> list[dict[str, Any]]:
+        return [
+            {
+                "passed": check.passed,
+                "message": check.message,
+                "detail": check.detail,
+            }
+            for check in checks
+        ]
+
+    return {
+        "ok": result.exit_code == EXIT_OK,
+        "exit_code": result.exit_code,
+        "corpus": corpus,
+        "workspace": str(workspace),
+        "hf_cache": str(model_cache(workspace)),
+        "retrieval_optional": result.retrieval_optional,
+        "ingestion": result.ingestion,
+        "retrieval_checks": serialize_checks(result.retrieval_checks),
+        "config_checks": serialize_checks(result.config_checks),
+        "connectivity_checks": serialize_checks(result.connectivity_checks),
+    }

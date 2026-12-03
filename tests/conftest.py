@@ -29,7 +29,12 @@ def isolate_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         # Pydantic matches these environment names case-insensitively.
         for var in list(os.environ):
             name = var.upper()
-            if name.startswith(("CHATTY_", "OPENAI_")) or name == "LITKIT_WORKSPACE":
+            if name.startswith(("CHATTY_", "OPENAI_")) or name in {
+                "LITKIT_WORKSPACE",
+                "HF_HOME",
+                "HF_HUB_OFFLINE",
+                "TRANSFORMERS_OFFLINE",
+            }:
                 monkeypatch.delenv(var)
         yield
 

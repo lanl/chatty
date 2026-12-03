@@ -1,0 +1,1582 @@
+"""Progressive-disclosure retrieval operations over LitKit SQLite & FAISS indices (ADR 0006)."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import textwrap
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from chatty.cli_json import (
+    EXIT_ERROR,
+    EXIT_INDEX_NOT_BUILT,
+    EXIT_NOT_FOUND,
+    EXIT_USAGE,
+    StructuredCLIError,
+)
+from chatty.corpora.registry import open_readonly_db
+from chatty.rag.litkit_provider import (
+    DatabaseNotFoundError,
+    FAISSIndexNotFoundError,
+    LitkitError,
+    LitkitNotInstalledError,
+    LitkitProvider,
+    RetrievedChunk,
+    WorkspaceNotFoundError,
+    database_path,
+    missing_indices,
+)
+from chatty.rag.models import model_cache
+
+_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "can",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "how",
+        "i",
+        "in",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "that",
+        "the",
+        "this",
+        "to",
+        "was",
+        "were",
+        "what",
+        "with",
+    }
+)
+
+_PHRASE_RE = re.compile(r'"([^"]+)"')
+# Unicode-aware scientific token matcher preserving Greek letters, subscripts,
+# hyphens, underscores, slashes, and dots (e.g., TNF-α, IL-1β, μM, ΔG, k_off, G12C).
+_TOKEN_RE = re.compile(r"[^\s.,;:!?()\[\]{}\"']+", re.UNICODE)
+_HANDLE_FRAGMENT_RE = re.compile(r"#(?:chunk|chunk_id|p):\d+$")
+_TABLE_LABEL_RE = re.compile(r"^\s*table\s+[A-Za-z0-9]+(?:\b|[:.\s])", re.IGNORECASE)
+_PIPE_ROW_RE = re.compile(r"^\s*\|.+\|\s*$")
+_PIPE_SEP_RE = re.compile(r"^\s*\|\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|\s*$")
+_SQL_IN_BATCH = 500
+
+_STAGE1_PAPERS_SCRIPT = textwrap.dedent("""
+import json
+import os
+import sys
+
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["LITKIT_WORKSPACE"] = sys.argv[1]
+
+try:
+    from litkit.cli import deps, get_runtime, shortlist_papers
+
+    get_runtime()
+    resources = deps()
+    query = sys.argv[2]
+    top_k = int(sys.argv[3])
+    paper_model, _ = resources.make_paper_embedder()
+    paper_ids = shortlist_papers(query, top_k, embedder=paper_model)
+    print(json.dumps({"paper_ids": [int(p) for p in paper_ids]}))
+except Exception as exc:
+    print(json.dumps({"error": str(exc)}), file=sys.stderr)
+    sys.exit(1)
+""")
+
+
+class RetrievalError(StructuredCLIError):
+    """Structured error raised by progressive retrieval operations."""
+
+
+class IndexNotBuiltError(RetrievalError):
+    """Raised when required SQLite DB or FAISS indices have not been built."""
+
+    def __init__(self, message: str, *, workspace: Path, missing: list[str] | None = None) -> None:
+        details: dict[str, Any] = {"workspace": str(workspace)}
+        if missing:
+            details["missing"] = missing
+        super().__init__(
+            "index_not_built",
+            message,
+            exit_code=EXIT_INDEX_NOT_BUILT,
+            details=details,
+        )
+
+
+class DependencyMissingError(RetrievalError):
+    """Raised when an optional retrieval dependency (e.g. litkit) is not installed."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("dependency_missing", message, exit_code=EXIT_ERROR)
+
+
+class ResourceNotFoundError(RetrievalError):
+    """Raised when a requested paper or chunk does not exist in the corpus."""
+
+    def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
+        super().__init__("not_found", message, exit_code=EXIT_NOT_FOUND, details=details)
+
+
+def paper_handle(
+    paper_id: int | None,
+    *,
+    pmcid: str | None = None,
+    pmid: str | None = None,
+    doi: str | None = None,
+    source_path: str | None = None,
+    doc_id: str | None = None,
+) -> str:
+    """Build a stable, verifiable paper-level citation handle."""
+    if pmcid:
+        return f"pmcid:{pmcid}"
+    if pmid:
+        return f"pmid:{pmid}"
+    if doi:
+        return f"doi:{doi}"
+    if source_path:
+        return f"file:{source_path}"
+    if doc_id:
+        return f"doc:{doc_id}"
+    return f"paper:{paper_id if paper_id is not None else 0}"
+
+
+def chunk_handle(
+    paper_id: int | None,
+    chunk_ord: int | None,
+    *,
+    chunk_id: int | None = None,
+    pmcid: str | None = None,
+    pmid: str | None = None,
+    doi: str | None = None,
+    source_path: str | None = None,
+    doc_id: str | None = None,
+    page: int | None = None,
+) -> str:
+    """Build a stable, verifiable passage citation handle.
+
+    Examples:
+        - pmcid:PMC1234567#chunk:14
+        - file:paper.pdf#p:6
+        - file:notes.md#chunk:2
+    """
+    base = paper_handle(
+        paper_id,
+        pmcid=pmcid,
+        pmid=pmid,
+        doi=doi,
+        source_path=source_path,
+        doc_id=doc_id,
+    )
+    if base.startswith("file:") and page is not None:
+        return f"{base}#p:{page}"
+    if chunk_ord is not None:
+        return f"{base}#chunk:{chunk_ord}"
+    if chunk_id is not None:
+        return f"{base}#chunk_id:{chunk_id}"
+    return base
+
+
+def _clean_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _clean_int(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _batched_in_rows(
+    conn: sqlite3.Connection,
+    sql_before: str,
+    ids: list[int],
+    sql_after: str = "",
+    extra_params: list[Any] | None = None,
+) -> list[sqlite3.Row]:
+    """Execute an `IN (...)` query safely in chunks under SQLite's parameter limit."""
+    if not ids:
+        return []
+    rows: list[sqlite3.Row] = []
+    tail_params = list(extra_params or [])
+    for offset in range(0, len(ids), _SQL_IN_BATCH):
+        batch = ids[offset : offset + _SQL_IN_BATCH]
+        marks = ",".join("?" for _ in batch)
+        sql = f"{sql_before} ({marks}) {sql_after}"
+        rows.extend(conn.execute(sql, [*batch, *tail_params]).fetchall())
+    return rows
+
+
+def _paper_select_sql(paper_cols: set[str], alias: str = "p") -> str:
+    def opt(col: str) -> str:
+        return f"{alias}.{col}" if col in paper_cols else f"NULL AS {col}"
+
+    return ", ".join(
+        [
+            f"{alias}.id AS paper_id",
+            opt("doc_id"),
+            opt("pmid"),
+            opt("pmcid"),
+            opt("title"),
+            opt("abstract"),
+            opt("source_path"),
+            opt("doi"),
+            opt("year"),
+            opt("authors"),
+            opt("journal"),
+        ]
+    )
+
+
+def _chunk_select_sql(chunk_cols: set[str], alias: str = "c") -> str:
+    def opt(col: str) -> str:
+        return f"{alias}.{col}" if col in chunk_cols else f"NULL AS {col}"
+
+    return ", ".join(
+        [
+            f"{alias}.id AS chunk_id",
+            f"{alias}.paper_id AS paper_id",
+            opt("ord"),
+            f"{alias}.text AS text",
+            opt("page"),
+            opt("section"),
+        ]
+    )
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _parse_query(query: str) -> tuple[list[str], list[str]]:
+    """Extract quoted phrases and search tokens while preserving Unicode scientific tokens."""
+    phrases = [m.strip() for m in _PHRASE_RE.findall(query) if m.strip()]
+    remainder = _PHRASE_RE.sub(" ", query)
+    raw_tokens = [tok.strip(".,;:!?()[]{}\"'") for tok in _TOKEN_RE.findall(remainder)]
+    raw_tokens = [tok for tok in raw_tokens if tok]
+
+    # Preserve scientific tokens (uppercase, digits, symbols, or non-ASCII Greek/units).
+    filtered: list[str] = []
+    for tok in raw_tokens:
+        is_scientific = (not tok.isascii()) or any(
+            ch.isupper() or ch.isdigit() or ch in "_-/+" for ch in tok
+        )
+        if is_scientific or tok.lower() not in _STOPWORDS:
+            filtered.append(tok)
+
+    tokens = filtered or raw_tokens
+    deduped = list(dict.fromkeys(tokens))
+    return phrases, deduped
+
+
+def _word_boundary_count(text: str, token: str, *, case_sensitive: bool) -> int:
+    flags = 0 if case_sensitive else re.IGNORECASE
+    pattern = re.compile(rf"(?<!\w){re.escape(token)}(?!\w)", flags)
+    return len(pattern.findall(text))
+
+
+def _score_text_match(text: str, phrases: list[str], tokens: list[str]) -> float:
+    """Compute a deterministic lexical match score prioritizing exact scientific tokens."""
+    if not text:
+        return 0.0
+    lowered = text.lower()
+    score = 0.0
+
+    for phrase in phrases:
+        p_low = phrase.lower()
+        if p_low in lowered:
+            score += 4.0
+            if phrase in text:
+                score += 1.5
+
+    matched_tokens = 0
+    for token in tokens:
+        t_low = token.lower()
+        if t_low not in lowered:
+            continue
+        matched_tokens += 1
+        wb_ci = _word_boundary_count(text, token, case_sensitive=False)
+        wb_cs = _word_boundary_count(text, token, case_sensitive=True)
+        if wb_cs > 0:
+            score += 2.5 + 0.5 * math.log1p(wb_cs)
+        elif wb_ci > 0:
+            score += 1.8 + 0.4 * math.log1p(wb_ci)
+        else:
+            count = lowered.count(t_low)
+            score += 0.9 + 0.25 * math.log1p(count)
+
+    if tokens and matched_tokens:
+        score += 2.0 * (matched_tokens / len(tokens))
+
+    return round(score, 6)
+
+
+def _section_matches(
+    section_filter: str,
+    section_value: str | None,
+    text: str,
+    *,
+    has_section_col: bool,
+) -> bool:
+    needle = section_filter.strip().lower()
+    if not needle:
+        return True
+    if section_value:
+        return needle in section_value.lower()
+    if has_section_col:
+        return False
+    # Legacy DB without chunks.section: check the leading heading line conservatively.
+    first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    heading = re.sub(r"^[#\s\d.:\-)]+", "", first_line).strip().lower()
+    return bool(heading) and (
+        heading == needle
+        or heading.startswith(f"{needle} ")
+        or heading.startswith(f"{needle}:")
+        or needle in heading[:60]
+    )
+
+
+def is_table_chunk(section_value: str | None, text: str) -> bool:
+    """Detect whether a chunk represents an extracted table (ADR 0003 / ADR 0006)."""
+    if section_value and "table" in section_value.lower():
+        return True
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return False
+    if _TABLE_LABEL_RE.match(lines[0]):
+        return True
+    if any(_PIPE_SEP_RE.match(line) for line in lines):
+        return True
+    pipe_rows = sum(1 for line in lines if _PIPE_ROW_RE.match(line))
+    return pipe_rows >= 2
+
+
+def _require_db(workspace: Path) -> Path:
+    db_path = database_path(workspace)
+    if not workspace.is_dir() or not db_path.is_file():
+        raise IndexNotBuiltError(
+            f"SQLite index not found at {db_path}. Build the corpus with `chatty index` first.",
+            workspace=workspace,
+            missing=[str(db_path.name)],
+        )
+    return db_path
+
+
+def _stage1_semantic_paper_ids(workspace: Path, query: str, top_k: int) -> list[int] | None:
+    """Run LitKit Stage-1 paper shortlist if litkit and papers.faiss are available."""
+    if not (workspace / "indices" / "papers.faiss").is_file():
+        return None
+    try:
+        import litkit  # noqa: F401
+    except ImportError:
+        return None
+
+    cmd = [
+        sys.executable,
+        "-c",
+        _STAGE1_PAPERS_SCRIPT,
+        str(workspace),
+        query,
+        str(top_k),
+    ]
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            encoding="utf-8",
+            env={
+                **os.environ,
+                "HF_HOME": str(model_cache(workspace)),
+                "PYTHONIOENCODING": "utf-8",
+            },
+            close_fds=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RetrievalError(
+            "internal_error",
+            "Stage-1 paper search timed out after 120 seconds.",
+            exit_code=EXIT_ERROR,
+        ) from exc
+    except OSError as exc:
+        raise RetrievalError(
+            "internal_error",
+            f"Stage-1 paper search could not start: {exc}",
+            exit_code=EXIT_ERROR,
+        ) from exc
+
+    if result.returncode != 0:
+        detail = result.stderr.strip()
+        try:
+            err_json = json.loads(detail)
+            detail = str(err_json.get("error", detail))
+        except ValueError:
+            pass
+        raise RetrievalError(
+            "internal_error",
+            f"Stage-1 paper search failed: {detail or 'unknown error'}",
+            exit_code=EXIT_ERROR,
+        )
+    try:
+        data = json.loads(result.stdout or "{}")
+        return [int(pid) for pid in data.get("paper_ids", [])]
+    except (ValueError, TypeError) as exc:
+        raise RetrievalError(
+            "internal_error",
+            f"Failed to parse Stage-1 paper search output: {exc}",
+            exit_code=EXIT_ERROR,
+        ) from exc
+
+
+def _row_to_paper_dict(row: sqlite3.Row, *, chunk_count: int = 0) -> dict[str, Any]:
+    paper_id = int(row["paper_id"])
+    pmcid = _clean_str(row["pmcid"])
+    pmid = _clean_str(row["pmid"])
+    doi = _clean_str(row["doi"])
+    source_path = _clean_str(row["source_path"])
+    doc_id = _clean_str(row["doc_id"])
+    return {
+        "paper_id": paper_id,
+        "handle": paper_handle(
+            paper_id,
+            pmcid=pmcid,
+            pmid=pmid,
+            doi=doi,
+            source_path=source_path,
+            doc_id=doc_id,
+        ),
+        "doc_id": doc_id,
+        "pmcid": pmcid,
+        "pmid": pmid,
+        "doi": doi,
+        "title": _clean_str(row["title"]) or "",
+        "abstract": _clean_str(row["abstract"]) or "",
+        "year": _clean_int(row["year"]),
+        "authors": _clean_str(row["authors"]),
+        "journal": _clean_str(row["journal"]),
+        "source_path": source_path,
+        "chunk_count": chunk_count,
+    }
+
+
+def _apply_paper_char_budget(
+    papers: list[dict[str, Any]], max_chars: int | None
+) -> tuple[list[dict[str, Any]], bool]:
+    if max_chars is None:
+        return papers, False
+    bounded: list[dict[str, Any]] = []
+    used = 0
+    truncated = False
+    for paper in papers:
+        item = dict(paper)
+        cost = len(item["title"]) + len(item["abstract"])
+        if bounded and used + cost > max_chars:
+            truncated = True
+            break
+        if not bounded and cost > max_chars:
+            remaining = max(0, max_chars - len(item["title"]))
+            if item["abstract"]:
+                new_abstract = (
+                    item["abstract"][: max(0, remaining - 3)].rstrip() + "..."
+                    if remaining >= 4
+                    else ""
+                )
+                if new_abstract != item["abstract"]:
+                    item["abstract"] = new_abstract
+                    truncated = True
+            bounded.append(item)
+            if len(papers) > 1:
+                truncated = True
+            break
+        bounded.append(item)
+        used += cost
+    return bounded, truncated
+
+
+def search_papers(
+    workspace: Path,
+    query: str,
+    *,
+    corpus: str | None = None,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    limit: int = 20,
+    mode: str = "hybrid",
+    max_chars: int | None = None,
+) -> dict[str, Any]:
+    """Stage-1 and metadata paper search returning ranked titles, abstracts, IDs, and chunk counts."""
+    if limit <= 0:
+        raise RetrievalError(
+            "invalid_argument", "--limit must be a positive integer.", exit_code=EXIT_USAGE
+        )
+    if max_chars is not None and max_chars <= 0:
+        raise RetrievalError(
+            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
+        )
+    if mode not in {"hybrid", "semantic", "exact"}:
+        raise RetrievalError(
+            "invalid_argument",
+            f"Unsupported search mode {mode!r}; expected hybrid, semantic, or exact.",
+            exit_code=EXIT_USAGE,
+        )
+
+    db_path = _require_db(workspace)
+    warnings: list[str] = []
+
+    semantic_ids: list[int] | None = None
+    effective_mode = mode
+    if mode in {"hybrid", "semantic"}:
+        if not (workspace / "indices" / "papers.faiss").is_file():
+            if mode == "semantic":
+                raise IndexNotBuiltError(
+                    f"FAISS paper index not found in {workspace / 'indices'}. "
+                    "Build the index with `chatty index` or use `--mode exact`.",
+                    workspace=workspace,
+                    missing=["papers.faiss"],
+                )
+            warnings.append("papers.faiss not found; falling back to exact metadata search.")
+            effective_mode = "exact"
+        else:
+            stage1_k = min(5000, max(limit * 5, 100))
+            semantic_ids = _stage1_semantic_paper_ids(workspace, query, stage1_k)
+            if semantic_ids is None:
+                if mode == "semantic":
+                    raise DependencyMissingError(
+                        "litkit package not installed. Install `chatty[rag,litkit]` or use `--mode exact`."
+                    )
+                warnings.append("litkit not installed; falling back to exact metadata search.")
+                effective_mode = "exact"
+
+    phrases, tokens = _parse_query(query)
+    with closing(open_readonly_db(db_path)) as conn:
+        paper_cols = _table_columns(conn, "papers")
+        select_sql = _paper_select_sql(paper_cols, "p")
+        has_year = "year" in paper_cols
+
+        where_clauses: list[str] = []
+        params: list[Any] = []
+        if "in_index" in paper_cols:
+            where_clauses.append("COALESCE(p.in_index, 1) = 1")
+        if year_from is not None:
+            if has_year:
+                where_clauses.append("p.year >= ?")
+                params.append(year_from)
+            else:
+                warnings.append(
+                    "Corpus database does not include a 'year' column; --year-from matched 0 papers."
+                )
+                return {
+                    "corpus": corpus,
+                    "workspace": str(workspace),
+                    "query": query,
+                    "mode": mode,
+                    "effective_mode": effective_mode,
+                    "year_from": year_from,
+                    "year_to": year_to,
+                    "limit": limit,
+                    "total_returned": 0,
+                    "truncated": False,
+                    "warnings": warnings,
+                    "papers": [],
+                }
+        if year_to is not None:
+            if has_year:
+                where_clauses.append("p.year <= ?")
+                params.append(year_to)
+            else:
+                warnings.append(
+                    "Corpus database does not include a 'year' column; --year-to matched 0 papers."
+                )
+                return {
+                    "corpus": corpus,
+                    "workspace": str(workspace),
+                    "query": query,
+                    "mode": mode,
+                    "effective_mode": effective_mode,
+                    "year_from": year_from,
+                    "year_to": year_to,
+                    "limit": limit,
+                    "total_returned": 0,
+                    "truncated": False,
+                    "warnings": warnings,
+                    "papers": [],
+                }
+
+        # Lexical candidate selection ordered by SQL term coverage before LIMIT
+        # so multi-term exact matches are never truncated on large corpora.
+        lexical_scores: dict[int, float] = {}
+        rows_by_id: dict[int, sqlite3.Row] = {}
+        if effective_mode in {"exact", "hybrid"}:
+            search_terms = [*phrases, *tokens][:12]
+            searchable_cols = [
+                col
+                for col in ("title", "abstract", "pmcid", "pmid", "doi", "authors", "source_path")
+                if col in paper_cols
+            ]
+            lex_where = list(where_clauses)
+            lex_params: list[Any] = []
+            term_score_exprs: list[str] = []
+            term_score_params: list[Any] = []
+            or_parts: list[str] = []
+            or_params: list[Any] = []
+
+            if search_terms and searchable_cols:
+                combined_col = (
+                    "py_lower("
+                    + " || ' ' || ".join(f"COALESCE(p.{col}, '')" for col in searchable_cols)
+                    + ")"
+                )
+                for term in search_terms:
+                    like_pat = f"%{_escape_like(term.lower())}%"
+                    cond = f"{combined_col} LIKE ? ESCAPE '\\'"
+                    or_parts.append(cond)
+                    or_params.append(like_pat)
+                    term_score_exprs.append(f"(CASE WHEN {cond} THEN 1 ELSE 0 END)")
+                    term_score_params.append(like_pat)
+                lex_where.append("(" + " OR ".join(or_parts) + ")")
+
+            score_sql = " + ".join(term_score_exprs) if term_score_exprs else "0"
+            sql = f"SELECT {select_sql}, ({score_sql}) AS _match_terms FROM papers p"
+            lex_params.extend(term_score_params)
+            if lex_where:
+                sql += " WHERE " + " AND ".join(lex_where)
+                lex_params.extend(params)
+                lex_params.extend(or_params)
+            sql += " ORDER BY _match_terms DESC, p.id ASC LIMIT ?"
+            lex_params.append(max(limit * 20, 500))
+
+            for row in conn.execute(sql, lex_params).fetchall():
+                pid = int(row["paper_id"])
+                rows_by_id[pid] = row
+                title_text = _clean_str(row["title"]) or ""
+                abstract_text = _clean_str(row["abstract"]) or ""
+                meta_text = " ".join(
+                    filter(
+                        None,
+                        [
+                            _clean_str(row["pmcid"]),
+                            _clean_str(row["pmid"]),
+                            _clean_str(row["doi"]),
+                            _clean_str(row["authors"]),
+                            _clean_str(row["source_path"]),
+                        ],
+                    )
+                )
+                score = (
+                    2.0 * _score_text_match(title_text, phrases, tokens)
+                    + _score_text_match(abstract_text, phrases, tokens)
+                    + 1.5 * _score_text_match(meta_text, phrases, tokens)
+                )
+                if score > 0 or not search_terms:
+                    lexical_scores[pid] = score
+
+        # Fetch rows for semantic shortlist IDs not already loaded (batched).
+        if semantic_ids:
+            missing_ids = [pid for pid in semantic_ids if pid not in rows_by_id]
+            if missing_ids:
+                extra_where = (" AND " + " AND ".join(where_clauses)) if where_clauses else ""
+                for row in _batched_in_rows(
+                    conn,
+                    f"SELECT {select_sql} FROM papers p WHERE p.id IN",
+                    missing_ids,
+                    extra_where,
+                    params,
+                ):
+                    rows_by_id[int(row["paper_id"])] = row
+
+        # Combine rankings via RRF (hybrid), semantic order, or lexical score.
+        rrf_k = 60.0
+        combined_scores: dict[int, float] = {}
+        in_semantic: set[int] = set()
+        in_exact: set[int] = set()
+        if effective_mode == "semantic" and semantic_ids is not None:
+            for rank, pid in enumerate(semantic_ids, start=1):
+                if pid in rows_by_id:
+                    combined_scores[pid] = round(1.0 / (rrf_k + rank), 6)
+                    in_semantic.add(pid)
+        elif effective_mode == "exact":
+            for pid, score in lexical_scores.items():
+                combined_scores[pid] = round(score, 6)
+                in_exact.add(pid)
+        else:
+            if semantic_ids:
+                for rank, pid in enumerate(semantic_ids, start=1):
+                    if pid in rows_by_id:
+                        combined_scores[pid] = combined_scores.get(pid, 0.0) + 1.0 / (rrf_k + rank)
+                        in_semantic.add(pid)
+            lex_ranked = sorted(lexical_scores.items(), key=lambda kv: (-kv[1], kv[0]))
+            for rank, (pid, _s) in enumerate(lex_ranked, start=1):
+                combined_scores[pid] = combined_scores.get(pid, 0.0) + 1.0 / (rrf_k + rank)
+                in_exact.add(pid)
+
+        def _paper_tie_key(pid: int) -> tuple[float, int, float, int]:
+            if pid in in_semantic and pid in in_exact:
+                priority = 0
+            elif pid in in_semantic:
+                priority = 1
+            else:
+                priority = 2
+            return (-combined_scores[pid], priority, -lexical_scores.get(pid, 0.0), pid)
+
+        ordered_ids = sorted(combined_scores.keys(), key=_paper_tie_key)[:limit]
+
+        # Count chunks per paper in batched queries.
+        chunk_counts: dict[int, int] = {}
+        for c_row in _batched_in_rows(
+            conn,
+            "SELECT paper_id, count(*) FROM chunks WHERE paper_id IN",
+            ordered_ids,
+            "GROUP BY paper_id",
+        ):
+            chunk_counts[int(c_row[0])] = int(c_row[1])
+
+        papers = [
+            {
+                **_row_to_paper_dict(rows_by_id[pid], chunk_count=chunk_counts.get(pid, 0)),
+                "score": round(combined_scores[pid], 6),
+            }
+            for pid in ordered_ids
+        ]
+
+    bounded, truncated = _apply_paper_char_budget(papers, max_chars)
+    payload: dict[str, Any] = {
+        "corpus": corpus,
+        "workspace": str(workspace),
+        "query": query,
+        "mode": mode,
+        "effective_mode": effective_mode,
+        "year_from": year_from,
+        "year_to": year_to,
+        "limit": limit,
+        "total_returned": len(bounded),
+        "truncated": truncated,
+        "papers": bounded,
+    }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
+
+
+@dataclass
+class PassageHit:
+    """Internal representation of a retrieved passage before final JSON serialization."""
+
+    chunk_id: int
+    paper_id: int | None
+    chunk_ord: int | None
+    text: str
+    paper_title: str
+    pmcid: str | None
+    pmid: str | None
+    doi: str | None
+    year: int | None
+    source_path: str | None
+    page: int | None
+    section: str | None
+    doc_id: str | None
+    score: float
+    match_type: str
+
+    def to_dict(
+        self, *, rank: int, text: str | None = None, text_truncated: bool = False
+    ) -> dict[str, Any]:
+        return {
+            "rank": rank,
+            "handle": chunk_handle(
+                self.paper_id,
+                self.chunk_ord,
+                chunk_id=self.chunk_id,
+                pmcid=self.pmcid,
+                pmid=self.pmid,
+                doi=self.doi,
+                source_path=self.source_path,
+                doc_id=self.doc_id,
+                page=self.page,
+            ),
+            "paper_id": self.paper_id,
+            "chunk_id": self.chunk_id,
+            "chunk_ord": self.chunk_ord,
+            "score": round(self.score, 6),
+            "match_type": self.match_type,
+            "paper_title": self.paper_title,
+            "pmcid": self.pmcid,
+            "pmid": self.pmid,
+            "doi": self.doi,
+            "year": self.year,
+            "source_path": self.source_path,
+            "page": self.page,
+            "section": self.section,
+            "text": self.text if text is None else text,
+            "text_truncated": text_truncated,
+        }
+
+
+def _enrich_semantic_chunks(
+    conn: sqlite3.Connection, chunks: list[RetrievedChunk]
+) -> list[PassageHit]:
+    """Attach paper_id, chunk_ord, section, and optional paper metadata from SQLite."""
+    if not chunks:
+        return []
+    paper_cols = _table_columns(conn, "papers")
+    chunk_cols = _table_columns(conn, "chunks")
+    ids = [c.chunk_id for c in chunks if c.chunk_id]
+    meta_by_id: dict[int, sqlite3.Row] = {}
+    if ids:
+        sql_before = (
+            f"SELECT {_chunk_select_sql(chunk_cols, 'c')}, {_paper_select_sql(paper_cols, 'p')} "
+            "FROM chunks c JOIN papers p ON p.id = c.paper_id WHERE c.id IN"
+        )
+        for db_row in _batched_in_rows(conn, sql_before, ids):
+            meta_by_id[int(db_row["chunk_id"])] = db_row
+
+    hits: list[PassageHit] = []
+    for rank, chunk in enumerate(chunks, start=1):
+        row = meta_by_id.get(chunk.chunk_id)
+        hits.append(
+            PassageHit(
+                chunk_id=chunk.chunk_id,
+                paper_id=chunk.paper_id
+                if chunk.paper_id is not None
+                else (_clean_int(row["paper_id"]) if row else None),
+                chunk_ord=chunk.chunk_ord
+                if chunk.chunk_ord is not None
+                else (_clean_int(row["ord"]) if row else None),
+                text=chunk.text,
+                paper_title=_clean_str(chunk.paper_title)
+                or (_clean_str(row["title"]) if row else None)
+                or "",
+                pmcid=_clean_str(chunk.pmcid) or (_clean_str(row["pmcid"]) if row else None),
+                pmid=_clean_str(chunk.pmid) or (_clean_str(row["pmid"]) if row else None),
+                doi=_clean_str(chunk.doi) or (_clean_str(row["doi"]) if row else None),
+                year=chunk.year
+                if chunk.year is not None
+                else (_clean_int(row["year"]) if row else None),
+                source_path=_clean_str(chunk.source_path)
+                or (_clean_str(row["source_path"]) if row else None),
+                page=chunk.page
+                if chunk.page is not None
+                else (_clean_int(row["page"]) if row else None),
+                section=_clean_str(chunk.section) or (_clean_str(row["section"]) if row else None),
+                doc_id=_clean_str(chunk.doc_id) or (_clean_str(row["doc_id"]) if row else None),
+                score=chunk.score if chunk.score is not None else (1.0 / (60.0 + rank)),
+                match_type="semantic",
+            )
+        )
+    return hits
+
+
+def _exact_search_chunks(
+    conn: sqlite3.Connection,
+    query: str,
+    *,
+    section: str | None,
+    limit: int,
+) -> tuple[list[PassageHit], list[str]]:
+    """Run exact lexical token/phrase search directly against LitKit SQLite chunks.
+
+    Orders candidates in SQL by matched term count before applying LIMIT so
+    multi-term exact matches are never crowded out on large corpora.
+    """
+    warnings: list[str] = []
+    paper_cols = _table_columns(conn, "papers")
+    chunk_cols = _table_columns(conn, "chunks")
+    has_section_col = "section" in chunk_cols
+    if section and not has_section_col:
+        warnings.append(
+            "Corpus database has no 'chunks.section' column; using leading-heading heuristic for --section."
+        )
+
+    phrases, tokens = _parse_query(query)
+    search_terms = [*phrases, *tokens][:12]
+    if not search_terms:
+        return [], warnings
+
+    where_parts: list[str] = []
+    where_params: list[Any] = []
+    if "in_index" in chunk_cols:
+        where_parts.append("COALESCE(c.in_index, 1) = 1")
+    if section and has_section_col:
+        where_parts.append("py_lower(COALESCE(c.section, '')) LIKE ? ESCAPE '\\'")
+        where_params.append(f"%{_escape_like(section.strip().lower())}%")
+
+    or_clauses: list[str] = []
+    or_params: list[Any] = []
+    score_exprs: list[str] = []
+    score_params: list[Any] = []
+    for term in search_terms:
+        like_pat = f"%{_escape_like(term.lower())}%"
+        cond = "py_lower(c.text) LIKE ? ESCAPE '\\'"
+        or_clauses.append(cond)
+        or_params.append(like_pat)
+        score_exprs.append(f"(CASE WHEN {cond} THEN 1 ELSE 0 END)")
+        score_params.append(like_pat)
+    where_parts.append("(" + " OR ".join(or_clauses) + ")")
+
+    # Use a wider pool when filtering legacy DB sections in Python.
+    candidate_limit = (
+        max(limit * 40, 2000) if (section and not has_section_col) else max(limit * 30, 500)
+    )
+    sql = (
+        f"SELECT {_chunk_select_sql(chunk_cols, 'c')}, {_paper_select_sql(paper_cols, 'p')}, "
+        f"({' + '.join(score_exprs)}) AS _match_terms "
+        f"FROM chunks c JOIN papers p ON p.id = c.paper_id "
+        f"WHERE {' AND '.join(where_parts)} "
+        "ORDER BY _match_terms DESC, c.id ASC LIMIT ?"
+    )
+    params = [*score_params, *where_params, *or_params, candidate_limit]
+
+    scored: list[PassageHit] = []
+    for row in conn.execute(sql, params).fetchall():
+        sec_val = _clean_str(row["section"])
+        text = str(row["text"] or "")
+        if section and not _section_matches(
+            section, sec_val, text, has_section_col=has_section_col
+        ):
+            continue
+        score = _score_text_match(text, phrases, tokens)
+        if score <= 0:
+            continue
+        scored.append(
+            PassageHit(
+                chunk_id=int(row["chunk_id"]),
+                paper_id=_clean_int(row["paper_id"]),
+                chunk_ord=_clean_int(row["ord"]),
+                text=text,
+                paper_title=_clean_str(row["title"]) or "",
+                pmcid=_clean_str(row["pmcid"]),
+                pmid=_clean_str(row["pmid"]),
+                doi=_clean_str(row["doi"]),
+                year=_clean_int(row["year"]),
+                source_path=_clean_str(row["source_path"]),
+                page=_clean_int(row["page"]),
+                section=sec_val,
+                doc_id=_clean_str(row["doc_id"]),
+                score=score,
+                match_type="exact",
+            )
+        )
+
+    scored.sort(key=lambda h: (-h.score, h.chunk_id))
+    return scored[:limit], warnings
+
+
+def _apply_chunk_char_budget(
+    hits: list[PassageHit], max_chars: int | None
+) -> tuple[list[dict[str, Any]], bool]:
+    results: list[dict[str, Any]] = []
+    if max_chars is None:
+        return [h.to_dict(rank=i) for i, h in enumerate(hits, start=1)], False
+
+    used = 0
+    truncated = False
+    for hit in hits:
+        text_len = len(hit.text)
+        if results and used + text_len > max_chars:
+            truncated = True
+            break
+        if not results and text_len > max_chars:
+            clipped = (
+                hit.text[: max(0, max_chars - 3)].rstrip() + "..."
+                if max_chars >= 4
+                else hit.text[:max_chars]
+            )
+            results.append(hit.to_dict(rank=1, text=clipped, text_truncated=True))
+            truncated = True
+            break
+        results.append(hit.to_dict(rank=len(results) + 1))
+        used += text_len
+    return results, truncated
+
+
+def retrieve_passages(
+    workspace: Path,
+    query: str,
+    *,
+    corpus: str | None = None,
+    mode: str = "hybrid",
+    section: str | None = None,
+    limit: int = 30,
+    top_papers: int = 500,
+    max_chars: int | None = None,
+) -> dict[str, Any]:
+    """Retrieve scored passages with verifiable citation handles in hybrid, semantic, or exact mode."""
+    if limit <= 0:
+        raise RetrievalError(
+            "invalid_argument", "--limit must be a positive integer.", exit_code=EXIT_USAGE
+        )
+    if max_chars is not None and max_chars <= 0:
+        raise RetrievalError(
+            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
+        )
+    if mode not in {"hybrid", "semantic", "exact"}:
+        raise RetrievalError(
+            "invalid_argument",
+            f"Unsupported retrieval mode {mode!r}; expected hybrid, semantic, or exact.",
+            exit_code=EXIT_USAGE,
+        )
+
+    db_path = _require_db(workspace)
+    warnings: list[str] = []
+
+    if mode == "exact":
+        with closing(open_readonly_db(db_path)) as conn:
+            exact_hits, exact_warnings = _exact_search_chunks(
+                conn, query, section=section, limit=limit
+            )
+            warnings.extend(exact_warnings)
+        results, truncated = _apply_chunk_char_budget(exact_hits, max_chars)
+        payload: dict[str, Any] = {
+            "corpus": corpus,
+            "workspace": str(workspace),
+            "query": query,
+            "mode": mode,
+            "section": section,
+            "limit": limit,
+            "max_chars": max_chars,
+            "total_returned": len(results),
+            "truncated": truncated,
+            "results": results,
+        }
+        if warnings:
+            payload["warnings"] = warnings
+        return payload
+
+    # Semantic and hybrid modes require FAISS indices + LitKitProvider.
+    missing = missing_indices(workspace)
+    if missing:
+        raise IndexNotBuiltError(
+            f"FAISS indices missing in {workspace / 'indices'}: {', '.join(missing)}. "
+            "Build the corpus with `chatty index` or run `chatty retrieve --mode exact`.",
+            workspace=workspace,
+            missing=missing,
+        )
+
+    fetch_limit = min(max(limit * 4, 30), max(limit, 100)) if section else limit
+    try:
+        provider = LitkitProvider(workspace, top_papers=top_papers, top_chunks=fetch_limit)
+        raw_semantic = provider.retrieve(query)
+    except LitkitNotInstalledError as exc:
+        raise DependencyMissingError(
+            f"{exc} Use `--mode exact` for SQLite-only lexical search."
+        ) from exc
+    except (WorkspaceNotFoundError, FAISSIndexNotFoundError, DatabaseNotFoundError) as exc:
+        raise IndexNotBuiltError(str(exc), workspace=workspace) from exc
+    except LitkitError as exc:
+        raise RetrievalError("internal_error", str(exc), exit_code=EXIT_ERROR) from exc
+
+    with closing(open_readonly_db(db_path)) as conn:
+        has_section_col = "section" in _table_columns(conn, "chunks")
+        semantic_hits = _enrich_semantic_chunks(conn, raw_semantic)
+        if section:
+            if not has_section_col:
+                warnings.append(
+                    "Corpus database has no 'chunks.section' column; using leading-heading heuristic for --section."
+                )
+            semantic_hits = [
+                h
+                for h in semantic_hits
+                if _section_matches(section, h.section, h.text, has_section_col=has_section_col)
+            ]
+
+        if mode == "semantic":
+            final_hits = semantic_hits[:limit]
+        else:
+            exact_hits, exact_warnings = _exact_search_chunks(
+                conn, query, section=section, limit=max(limit * 2, 30)
+            )
+            for w in exact_warnings:
+                if w not in warnings:
+                    warnings.append(w)
+
+            # Reciprocal Rank Fusion combining semantic and exact rankings.
+            rrf_k = 60.0
+            by_id: dict[int, PassageHit] = {}
+            rrf_scores: dict[int, float] = {}
+            raw_exact_scores: dict[int, float] = {}
+            in_semantic: set[int] = set()
+            in_exact: set[int] = set()
+
+            for rank, hit in enumerate(semantic_hits, start=1):
+                by_id[hit.chunk_id] = hit
+                rrf_scores[hit.chunk_id] = rrf_scores.get(hit.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
+                in_semantic.add(hit.chunk_id)
+            for rank, hit in enumerate(exact_hits, start=1):
+                by_id.setdefault(hit.chunk_id, hit)
+                rrf_scores[hit.chunk_id] = rrf_scores.get(hit.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
+                raw_exact_scores[hit.chunk_id] = hit.score
+                in_exact.add(hit.chunk_id)
+
+            def _hit_tie_key(cid: int) -> tuple[float, int, float, int]:
+                if cid in in_semantic and cid in in_exact:
+                    priority = 0
+                elif cid in in_semantic:
+                    priority = 1
+                else:
+                    priority = 2
+                return (-rrf_scores[cid], priority, -raw_exact_scores.get(cid, 0.0), cid)
+
+            ordered_ids = sorted(rrf_scores.keys(), key=_hit_tie_key)[:limit]
+
+            final_hits = []
+            for cid in ordered_ids:
+                base = by_id[cid]
+                if cid in in_semantic and cid in in_exact:
+                    match_type = "hybrid"
+                elif cid in in_semantic:
+                    match_type = "semantic"
+                else:
+                    match_type = "exact"
+                final_hits.append(
+                    PassageHit(
+                        chunk_id=base.chunk_id,
+                        paper_id=base.paper_id,
+                        chunk_ord=base.chunk_ord,
+                        text=base.text,
+                        paper_title=base.paper_title,
+                        pmcid=base.pmcid,
+                        pmid=base.pmid,
+                        doi=base.doi,
+                        year=base.year,
+                        source_path=base.source_path,
+                        page=base.page,
+                        section=base.section,
+                        doc_id=base.doc_id,
+                        score=rrf_scores[cid],
+                        match_type=match_type,
+                    )
+                )
+
+    results, truncated = _apply_chunk_char_budget(final_hits, max_chars)
+    payload = {
+        "corpus": corpus,
+        "workspace": str(workspace),
+        "query": query,
+        "mode": mode,
+        "section": section,
+        "limit": limit,
+        "max_chars": max_chars,
+        "total_returned": len(results),
+        "truncated": truncated,
+        "results": results,
+    }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
+
+
+def _resolve_paper_row(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row:
+    """Resolve a paper by numeric ID, PMCID, PMID, DOI, source_path, doc_id, or citation handle."""
+    raw = identifier.strip()
+    if not raw:
+        raise RetrievalError(
+            "invalid_argument", "Paper identifier cannot be empty.", exit_code=EXIT_USAGE
+        )
+    # Strip only known citation handle suffixes so filenames containing '#' stay intact.
+    base = _HANDLE_FRAGMENT_RE.sub("", raw).strip()
+
+    paper_cols = _table_columns(conn, "papers")
+    select_sql = _paper_select_sql(paper_cols, "p")
+
+    def query_one(where: str, value: Any) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = conn.execute(
+            f"SELECT {select_sql} FROM papers p WHERE {where} LIMIT 1",
+            (value,),
+        ).fetchone()
+        return row
+
+    lower = base.lower()
+    prefix_map: list[tuple[str, str, bool]] = [
+        ("pmcid:", "pmcid", True),
+        ("pmid:", "pmid", False),
+        ("doi:", "doi", True),
+        ("file:", "source_path", False),
+        ("doc:", "doc_id", False),
+        ("paper:", "id", False),
+    ]
+    for prefix, column, case_insensitive in prefix_map:
+        if lower.startswith(prefix):
+            val = base[len(prefix) :].strip()
+            if column == "id":
+                if not val.isdigit():
+                    raise ResourceNotFoundError(
+                        f"Paper {identifier!r} not found.",
+                        details={"paper": identifier},
+                    )
+                row = query_one("p.id = ?", int(val))
+            elif column in paper_cols:
+                where = f"LOWER(p.{column}) = LOWER(?)" if case_insensitive else f"p.{column} = ?"
+                row = query_one(where, val)
+            else:
+                row = None
+            if row is None:
+                raise ResourceNotFoundError(
+                    f"Paper {identifier!r} not found.",
+                    details={"paper": identifier},
+                )
+            return row
+
+    # Unprefixed lookup: integer paper.id -> pmid -> pmcid -> doi -> doc_id -> source_path.
+    if base.isdigit():
+        row = query_one("p.id = ?", int(base))
+        if row is not None:
+            return row
+        if "pmid" in paper_cols:
+            row = query_one("p.pmid = ?", base)
+            if row is not None:
+                return row
+
+    for col, ci in (("pmcid", True), ("doi", True), ("doc_id", False), ("source_path", False)):
+        if col not in paper_cols:
+            continue
+        where = f"LOWER(p.{col}) = LOWER(?)" if ci else f"p.{col} = ?"
+        row = query_one(where, base)
+        if row is not None:
+            return row
+
+    # Basename match on source_path (e.g. "gauge.pdf" -> "manuals/gauge.pdf").
+    if "source_path" in paper_cols and "/" not in base and "\\" not in base:
+        row = query_one(
+            "p.source_path LIKE ? ESCAPE '\\'",
+            f"%/{_escape_like(base)}",
+        )
+        if row is not None:
+            return row
+
+    raise ResourceNotFoundError(
+        f"Paper {identifier!r} not found.",
+        details={"paper": identifier},
+    )
+
+
+def get_chunk_context(
+    workspace: Path,
+    paper_identifier: str,
+    chunk_ord: int,
+    *,
+    window: int = 2,
+    corpus: str | None = None,
+    max_chars: int | None = None,
+) -> dict[str, Any]:
+    """Expand neighboring chunks [ord - window .. ord + window] for a paper."""
+    if window < 0:
+        raise RetrievalError(
+            "invalid_argument", "--window must be non-negative.", exit_code=EXIT_USAGE
+        )
+    if max_chars is not None and max_chars <= 0:
+        raise RetrievalError(
+            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
+        )
+
+    db_path = _require_db(workspace)
+    with closing(open_readonly_db(db_path)) as conn:
+        paper_row = _resolve_paper_row(conn, paper_identifier)
+        paper_id = int(paper_row["paper_id"])
+        chunk_cols = _table_columns(conn, "chunks")
+        select_chunk = _chunk_select_sql(chunk_cols, "c")
+
+        center = conn.execute(
+            f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? AND c.ord = ? LIMIT 1",
+            (paper_id, chunk_ord),
+        ).fetchone()
+        if center is None:
+            raise ResourceNotFoundError(
+                f"Chunk ord {chunk_ord} not found for paper {paper_identifier!r} (paper_id={paper_id}).",
+                details={"paper_id": paper_id, "chunk_ord": chunk_ord},
+            )
+
+        total_chunks = int(
+            conn.execute("SELECT count(*) FROM chunks WHERE paper_id = ?", (paper_id,)).fetchone()[
+                0
+            ]
+        )
+        lo = max(0, chunk_ord - window)
+        hi = chunk_ord + window
+        rows = conn.execute(
+            f"SELECT {select_chunk} FROM chunks c "
+            "WHERE c.paper_id = ? AND c.ord BETWEEN ? AND ? ORDER BY c.ord ASC",
+            (paper_id, lo, hi),
+        ).fetchall()
+
+        paper_dict = _row_to_paper_dict(paper_row, chunk_count=total_chunks)
+        chunk_items: list[dict[str, Any]] = []
+        for row in rows:
+            ord_val = _clean_int(row["ord"])
+            page_val = _clean_int(row["page"])
+            chunk_items.append(
+                {
+                    "chunk_id": int(row["chunk_id"]),
+                    "chunk_ord": ord_val,
+                    "is_center": ord_val == chunk_ord,
+                    "handle": chunk_handle(
+                        paper_id,
+                        ord_val,
+                        chunk_id=int(row["chunk_id"]),
+                        pmcid=paper_dict["pmcid"],
+                        pmid=paper_dict["pmid"],
+                        doi=paper_dict["doi"],
+                        source_path=paper_dict["source_path"],
+                        doc_id=paper_dict["doc_id"],
+                        page=page_val,
+                    ),
+                    "section": _clean_str(row["section"]),
+                    "page": page_val,
+                    "text": str(row["text"] or ""),
+                    "text_truncated": False,
+                }
+            )
+
+    truncated = False
+    if max_chars is not None and chunk_items:
+        # Keep the center chunk and expand contiguously outward so ord_range has no gaps.
+        center_idx = next(i for i, item in enumerate(chunk_items) if item["is_center"])
+        center_item = chunk_items[center_idx]
+        if len(center_item["text"]) > max_chars:
+            clipped = (
+                center_item["text"][: max(0, max_chars - 3)].rstrip() + "..."
+                if max_chars >= 4
+                else center_item["text"][:max_chars]
+            )
+            chunk_items = [{**center_item, "text": clipped, "text_truncated": True}]
+            truncated = True
+        else:
+            left = center_idx
+            right = center_idx
+            used = len(center_item["text"])
+            left_open = left > 0
+            right_open = right < len(chunk_items) - 1
+            while left_open or right_open:
+                progressed = False
+                if left_open:
+                    cand = chunk_items[left - 1]
+                    if used + len(cand["text"]) <= max_chars:
+                        left -= 1
+                        used += len(cand["text"])
+                        left_open = left > 0
+                        progressed = True
+                    else:
+                        left_open = False
+                        truncated = True
+                if right_open:
+                    cand = chunk_items[right + 1]
+                    if used + len(cand["text"]) <= max_chars:
+                        right += 1
+                        used += len(cand["text"])
+                        right_open = right < len(chunk_items) - 1
+                        progressed = True
+                    else:
+                        right_open = False
+                        truncated = True
+                if not progressed:
+                    break
+            if left > 0 or right < len(chunk_items) - 1:
+                truncated = True
+            chunk_items = chunk_items[left : right + 1]
+
+    ord_range = (
+        [chunk_items[0]["chunk_ord"], chunk_items[-1]["chunk_ord"]]
+        if chunk_items
+        else [chunk_ord, chunk_ord]
+    )
+    return {
+        "corpus": corpus,
+        "workspace": str(workspace),
+        "paper": paper_dict,
+        "center_ord": chunk_ord,
+        "window": window,
+        "ord_range": ord_range,
+        "truncated": truncated,
+        "chunks": chunk_items,
+    }
+
+
+def _bound_chunk_dicts(
+    items: list[dict[str, Any]],
+    budget: int | None,
+    *,
+    allow_empty_first: bool = False,
+) -> tuple[list[dict[str, Any]], bool, int]:
+    """Bound a list of chunk dicts to a total text character budget.
+
+    Returns (bounded_items, was_truncated, chars_used).
+    """
+    if budget is None:
+        return items, False, sum(len(item["text"]) for item in items)
+    if budget <= 0:
+        return [], bool(items), 0
+
+    out: list[dict[str, Any]] = []
+    used = 0
+    was_truncated = False
+    for item in items:
+        text_len = len(item["text"])
+        if out and used + text_len > budget:
+            was_truncated = True
+            break
+        if not out and text_len > budget:
+            if allow_empty_first:
+                was_truncated = True
+                break
+            clipped = (
+                item["text"][: max(0, budget - 3)].rstrip() + "..."
+                if budget >= 4
+                else item["text"][:budget]
+            )
+            out.append({**item, "text": clipped, "text_truncated": True})
+            used += len(clipped)
+            was_truncated = True
+            break
+        out.append(item)
+        used += text_len
+    return out, was_truncated, used
+
+
+def get_paper(
+    workspace: Path,
+    identifier: str,
+    *,
+    corpus: str | None = None,
+    section: str | None = None,
+    tables_only: bool = False,
+    max_chars: int | None = None,
+) -> dict[str, Any]:
+    """Retrieve full paper metadata, abstract, requested sections, and extracted tables."""
+    if max_chars is not None and max_chars <= 0:
+        raise RetrievalError(
+            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
+        )
+
+    db_path = _require_db(workspace)
+    warnings: list[str] = []
+    with closing(open_readonly_db(db_path)) as conn:
+        paper_row = _resolve_paper_row(conn, identifier)
+        paper_id = int(paper_row["paper_id"])
+        chunk_cols = _table_columns(conn, "chunks")
+        has_section_col = "section" in chunk_cols
+        select_chunk = _chunk_select_sql(chunk_cols, "c")
+
+        rows = conn.execute(
+            f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? ORDER BY c.ord ASC",
+            (paper_id,),
+        ).fetchall()
+
+        paper_dict = _row_to_paper_dict(paper_row, chunk_count=len(rows))
+        available_sections: list[str] = []
+        seen_sections: set[str] = set()
+        all_chunks: list[dict[str, Any]] = []
+        table_chunks: list[dict[str, Any]] = []
+
+        for row in rows:
+            ord_val = _clean_int(row["ord"])
+            page_val = _clean_int(row["page"])
+            sec_val = _clean_str(row["section"])
+            text = str(row["text"] or "")
+            if sec_val and sec_val not in seen_sections:
+                seen_sections.add(sec_val)
+                available_sections.append(sec_val)
+
+            item = {
+                "chunk_id": int(row["chunk_id"]),
+                "chunk_ord": ord_val,
+                "handle": chunk_handle(
+                    paper_id,
+                    ord_val,
+                    chunk_id=int(row["chunk_id"]),
+                    pmcid=paper_dict["pmcid"],
+                    pmid=paper_dict["pmid"],
+                    doi=paper_dict["doi"],
+                    source_path=paper_dict["source_path"],
+                    doc_id=paper_dict["doc_id"],
+                    page=page_val,
+                ),
+                "section": sec_val,
+                "page": page_val,
+                "is_table": is_table_chunk(sec_val, text),
+                "text": text,
+                "text_truncated": False,
+            }
+            all_chunks.append(item)
+            if item["is_table"]:
+                table_chunks.append(item)
+
+    if section and not has_section_col:
+        warnings.append(
+            "Corpus database has no 'chunks.section' column; using leading-heading heuristic for --section."
+        )
+
+    if section:
+        filtered_chunks = [
+            c
+            for c in all_chunks
+            if _section_matches(section, c["section"], c["text"], has_section_col=has_section_col)
+        ]
+    elif tables_only:
+        filtered_chunks = list(table_chunks)
+    else:
+        filtered_chunks = all_chunks
+
+    bounded_chunks, truncated, used_chars = _bound_chunk_dicts(filtered_chunks, max_chars)
+    payload: dict[str, Any] = {
+        "corpus": corpus,
+        "workspace": str(workspace),
+        "paper": {
+            **paper_dict,
+            "available_sections": available_sections,
+        },
+        "section": section,
+        "tables_included": tables_only,
+        "total_chunks_returned": len(bounded_chunks),
+        "truncated": truncated,
+        "chunks": bounded_chunks,
+    }
+    if tables_only:
+        if section is None:
+            # Avoid duplicating the table budget or returning divergent lists.
+            payload["tables"] = bounded_chunks
+        else:
+            included_ids = {c["chunk_id"] for c in bounded_chunks}
+            extra_tables = [t for t in table_chunks if t["chunk_id"] not in included_ids]
+            remaining = None if max_chars is None else max(0, max_chars - used_chars)
+            bounded_extra, tables_truncated, _ = _bound_chunk_dicts(
+                extra_tables,
+                remaining,
+                allow_empty_first=bool(bounded_chunks),
+            )
+            already_tables = [c for c in bounded_chunks if c["is_table"]]
+            payload["tables"] = sorted(
+                [*already_tables, *bounded_extra],
+                key=lambda item: item["chunk_ord"] or 0,
+            )
+            payload["truncated"] = truncated or tables_truncated
+    if warnings:
+        payload["warnings"] = warnings
+    return payload

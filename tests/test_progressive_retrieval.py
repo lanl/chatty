@@ -1,0 +1,721 @@
+"""Tests for structured --json progressive retrieval CLI and agent SKILL.md (ADR 0006)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from chatty.cli import app
+from chatty.cli_json import EXIT_INDEX_NOT_BUILT, EXIT_NOT_FOUND, EXIT_USAGE
+from chatty.rag.litkit_provider import LitkitProvider, RetrievedChunk
+from chatty.rag.retrieval import chunk_handle, is_table_chunk, paper_handle
+
+runner = CliRunner()
+
+
+def _seed_corpus(
+    name: str,
+    *,
+    extended_schema: bool = True,
+    with_faiss: bool = True,
+) -> Path:
+    """Create a named corpus populated with scientific & local PDF test data."""
+    created = json.loads(runner.invoke(app, ["corpus", "create", name, "--json"]).stdout)
+    workspace = Path(created["path"])
+    if with_faiss:
+        (workspace / "indices" / "papers.faiss").write_bytes(b"FAISS")
+        (workspace / "indices" / "chunks.faiss").write_bytes(b"FAISS")
+
+    db_path = workspace / "sqlite" / "litkit.sqlite3"
+    with closing(sqlite3.connect(db_path)) as conn:
+        if extended_schema:
+            conn.executescript(
+                """
+                CREATE TABLE papers (
+                    id INTEGER PRIMARY KEY,
+                    doc_id TEXT,
+                    pmid TEXT,
+                    pmcid TEXT,
+                    title TEXT,
+                    abstract TEXT,
+                    source_path TEXT,
+                    in_index INTEGER DEFAULT 1,
+                    doi TEXT,
+                    year INTEGER,
+                    authors TEXT,
+                    journal TEXT
+                );
+                CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY,
+                    paper_id INTEGER NOT NULL,
+                    ord INTEGER NOT NULL,
+                    text TEXT NOT NULL,
+                    page INTEGER,
+                    section TEXT,
+                    in_index INTEGER DEFAULT 1
+                );
+                CREATE INDEX chunks_paper_ord ON chunks(paper_id, ord);
+                INSERT INTO papers VALUES
+                    (1, 'PMC1234567', '34567890', 'PMC1234567',
+                     'Kinetic analysis of KRAS G12C activation by SOS1',
+                     'We measured nucleotide exchange rates of KRAS G12C stimulated by SOS1.',
+                     NULL, 1, '10.1038/s41586-022-00001-0', 2022, 'Alice Lee, Bob Park', 'Nature'),
+                    (2, 'PMC9999999', '31111111', 'PMC9999999',
+                     'PD-1 recruitment of SHP-2 in T cells',
+                     'SHP-2 binds phosphorylated ITSM motifs on PD-1 to inhibit TCR signaling.',
+                     NULL, 1, '10.1126/science.abc1234', 2016, 'Carol Chen', 'Science'),
+                    (3, 'manuals/assay.pdf', '', '',
+                     'SPR Assay Protocol',
+                     'Surface plasmon resonance guidelines for Kd determination.',
+                     'manuals/assay.pdf', 1, NULL, 2024, 'Lab Staff', NULL);
+
+                INSERT INTO chunks VALUES
+                    (100, 1, 0, 'Introduction to KRAS G12C oncogenic signaling.', NULL, 'Introduction', 1),
+                    (101, 1, 1, 'Nucleotide exchange assays were performed at 25 C in 20 mM HEPES pH 7.4.', NULL, 'Methods', 1),
+                    (102, 1, 2, 'Measured KRAS G12C GDP dissociation rate k_off = 0.015 s^-1 with 1 uM SOS1.', NULL, 'Methods', 1),
+                    (103, 1, 3, 'Control buffer showed slow basal exchange (kXoff artifact avoided).', NULL, 'Results', 1),
+                    (104, 1, 4, 'Table 1: Kinetic parameters\n| Variant | k_off (s^-1) | Kd (nM) |\n| --- | --- | --- |\n| G12C | 0.015 | 12.4 |', NULL, 'Table 1', 1),
+                    (200, 2, 0, 'SHP-2 SH2 domains bind PD-1 with Kd = 45 nM.', NULL, 'Results', 1),
+                    (300, 3, 0, 'Calibrate flow cell before injecting analyte for Kd fitting.', 6, 'Methods', 1);
+                """
+            )
+        else:
+            conn.executescript(
+                """
+                CREATE TABLE papers (
+                    id INTEGER PRIMARY KEY,
+                    doc_id TEXT,
+                    pmid TEXT,
+                    pmcid TEXT,
+                    title TEXT,
+                    abstract TEXT,
+                    source_path TEXT,
+                    in_index INTEGER DEFAULT 1
+                );
+                CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY,
+                    paper_id INTEGER NOT NULL,
+                    ord INTEGER NOT NULL,
+                    text TEXT NOT NULL,
+                    page INTEGER,
+                    in_index INTEGER DEFAULT 1
+                );
+                CREATE INDEX chunks_paper_ord ON chunks(paper_id, ord);
+                INSERT INTO papers VALUES
+                    (1, 'manuals/gauge.pdf', '', '', 'Rain gauge setup', 'Install the copper gauge.', 'manuals/gauge.pdf', 1);
+                INSERT INTO chunks VALUES
+                    (10, 1, 0, 'Methods\nLevel the base carefully before rainfall measurement.', 2, 1),
+                    (11, 1, 1, '| Day | Rain (mm) |\n| --- | --- |\n| Mon | 17 |', 3, 1);
+                """
+            )
+        conn.commit()
+    return workspace
+
+
+class TestCitationHandles:
+    """Verify stable citation handle formatting rules."""
+
+    def test_citation_handle_precedence_and_fragments(self) -> None:
+        assert paper_handle(1, pmcid="PMC123", pmid="456") == "pmcid:PMC123"
+        assert paper_handle(1, pmid="456", doi="10.1/x") == "pmid:456"
+        assert paper_handle(1, doi="10.1/x", source_path="a.pdf") == "doi:10.1/x"
+        assert paper_handle(1, source_path="manuals/paper.pdf") == "file:manuals/paper.pdf"
+        assert paper_handle(7) == "paper:7"
+
+        assert chunk_handle(1, 14, pmcid="PMC123") == "pmcid:PMC123#chunk:14"
+        assert chunk_handle(3, 0, source_path="paper.pdf", page=6) == "file:paper.pdf#p:6"
+        assert chunk_handle(3, 2, source_path="notes.md", page=None) == "file:notes.md#chunk:2"
+
+    def test_table_detection(self) -> None:
+        assert is_table_chunk("Table 2", "Some values") is True
+        assert is_table_chunk(None, "| A | B |\n| --- | --- |\n| 1 | 2 |") is True
+        assert is_table_chunk("Results", "Table 1: Summary of rate constants") is True
+        assert is_table_chunk("Methods", "Plain methods paragraph without tables.") is False
+
+
+class TestSearchPapersCLI:
+    """Test `chatty search papers` with filters, modes, legacy DBs, and budgets."""
+
+    def test_search_papers_exact_and_year_filter(self) -> None:
+        _seed_corpus("kras-search", extended_schema=True, with_faiss=False)
+
+        res = runner.invoke(
+            app,
+            [
+                "search",
+                "papers",
+                "KRAS G12C SOS1",
+                "--corpus",
+                "kras-search",
+                "--year-from",
+                "2020",
+                "--limit",
+                "5",
+                "--json",
+            ],
+        )
+        assert res.exit_code == 0, (res.stdout, res.stderr)
+        data = json.loads(res.stdout)
+        assert data["corpus"] == "kras-search"
+        assert data["effective_mode"] == "exact"
+        assert data["total_returned"] == 1
+        paper = data["papers"][0]
+        assert paper["handle"] == "pmcid:PMC1234567"
+        assert paper["year"] == 2022
+        assert paper["doi"] == "10.1038/s41586-022-00001-0"
+        assert paper["chunk_count"] == 5
+
+    def test_search_papers_hybrid_merges_stage1_semantic(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _seed_corpus("kras-hybrid", extended_schema=True, with_faiss=True)
+        monkeypatch.setattr(
+            "chatty.rag.retrieval._stage1_semantic_paper_ids",
+            lambda _ws, _q, _k: [2, 1],
+        )
+        res = runner.invoke(
+            app,
+            ["search", "papers", "signaling", "--corpus", "kras-hybrid", "--limit", "10", "--json"],
+        )
+        assert res.exit_code == 0
+        data = json.loads(res.stdout)
+        assert data["effective_mode"] == "hybrid"
+        ids = [p["paper_id"] for p in data["papers"]]
+        assert set(ids) == {1, 2}
+
+    def test_search_papers_semantic_requires_faiss_index(self) -> None:
+        _seed_corpus("no-faiss", extended_schema=True, with_faiss=False)
+        res = runner.invoke(
+            app,
+            [
+                "search",
+                "papers",
+                "KRAS",
+                "--corpus",
+                "no-faiss",
+                "--mode",
+                "semantic",
+                "--json",
+            ],
+        )
+        assert res.exit_code == EXIT_INDEX_NOT_BUILT
+        assert json.loads(res.stderr)["error"]["code"] == "index_not_built"
+
+    def test_search_papers_legacy_db_year_filter_warns_honestly(self) -> None:
+        _seed_corpus("legacy-db", extended_schema=False, with_faiss=False)
+        res = runner.invoke(
+            app,
+            [
+                "search",
+                "papers",
+                "gauge",
+                "--corpus",
+                "legacy-db",
+                "--year-from",
+                "2020",
+                "--json",
+            ],
+        )
+        assert res.exit_code == 0
+        data = json.loads(res.stdout)
+        assert data["total_returned"] == 0
+        assert any("year" in w for w in data.get("warnings", []))
+
+
+class TestRetrieveCLI:
+    """Test `chatty retrieve` across exact, semantic, hybrid, section, and budget flags."""
+
+    def test_exact_search_preserves_underscores_and_scientific_tokens(self) -> None:
+        _seed_corpus("kras-ret", extended_schema=True, with_faiss=False)
+
+        # k_off must NOT match kXoff (SQLite '_' wildcard must be escaped!).
+        res = runner.invoke(
+            app,
+            ["retrieve", "k_off", "--corpus", "kras-ret", "--mode", "exact", "--json"],
+        )
+        assert res.exit_code == 0, (res.stdout, res.stderr)
+        data = json.loads(res.stdout)
+        chunk_ids = [r["chunk_id"] for r in data["results"]]
+        assert 102 in chunk_ids
+        assert 104 in chunk_ids
+        assert 103 not in chunk_ids
+        handles = {r["chunk_id"]: r["handle"] for r in data["results"]}
+        assert handles[102] == "pmcid:PMC1234567#chunk:2"
+
+    def test_retrieve_section_filter_and_file_page_handle(self) -> None:
+        _seed_corpus("kras-sec", extended_schema=True, with_faiss=False)
+        res = runner.invoke(
+            app,
+            [
+                "retrieve",
+                "Kd",
+                "--corpus",
+                "kras-sec",
+                "--mode",
+                "exact",
+                "--section",
+                "Methods",
+                "--json",
+            ],
+        )
+        assert res.exit_code == 0
+        data = json.loads(res.stdout)
+        assert data["total_returned"] == 1
+        hit = data["results"][0]
+        assert hit["handle"] == "file:manuals/assay.pdf#p:6"
+        assert hit["section"] == "Methods"
+
+    def test_retrieve_max_chars_truncation_and_empty_json_exit_zero(self) -> None:
+        _seed_corpus("kras-cap", extended_schema=True, with_faiss=False)
+
+        capped = runner.invoke(
+            app,
+            [
+                "retrieve",
+                "KRAS",
+                "--corpus",
+                "kras-cap",
+                "--mode",
+                "exact",
+                "--max-chars",
+                "30",
+                "--json",
+            ],
+        )
+        assert capped.exit_code == 0
+        data = json.loads(capped.stdout)
+        assert data["truncated"] is True
+        assert data["total_returned"] == 1
+        assert data["results"][0]["text_truncated"] is True
+        assert len(data["results"][0]["text"]) <= 30
+
+        empty = runner.invoke(
+            app,
+            [
+                "retrieve",
+                "NONEXISTENT_TOKEN_XYZ",
+                "--corpus",
+                "kras-cap",
+                "--mode",
+                "exact",
+                "--json",
+            ],
+        )
+        assert empty.exit_code == 0
+        assert json.loads(empty.stdout)["total_returned"] == 0
+
+    def test_retrieve_hybrid_rrf_and_plain_format_preserved(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _seed_corpus("kras-hyb", extended_schema=True, with_faiss=True)
+        monkeypatch.setattr(LitkitProvider, "_check_litkit_installed", lambda _self: None)
+        monkeypatch.setattr(
+            LitkitProvider,
+            "retrieve",
+            lambda _self, _q: [
+                RetrievedChunk(
+                    chunk_id=102,
+                    text="Measured KRAS G12C GDP dissociation rate k_off = 0.015 s^-1 with 1 uM SOS1.",
+                    paper_title="Kinetic analysis of KRAS G12C activation by SOS1",
+                    pmid="34567890",
+                    pmcid="PMC1234567",
+                ),
+                RetrievedChunk(
+                    chunk_id=100,
+                    text="Introduction to KRAS G12C oncogenic signaling.",
+                    paper_title="Kinetic analysis of KRAS G12C activation by SOS1",
+                    pmid="34567890",
+                    pmcid="PMC1234567",
+                ),
+            ],
+        )
+
+        hyb = runner.invoke(
+            app,
+            [
+                "retrieve",
+                "KRAS G12C k_off",
+                "--corpus",
+                "kras-hyb",
+                "--mode",
+                "hybrid",
+                "--limit",
+                "3",
+                "--json",
+            ],
+        )
+        assert hyb.exit_code == 0, (hyb.stdout, hyb.stderr)
+        data = json.loads(hyb.stdout)
+        assert data["results"][0]["chunk_id"] == 102
+        assert data["results"][0]["match_type"] == "hybrid"
+        assert data["results"][0]["handle"] == "pmcid:PMC1234567#chunk:2"
+
+        # Plain output matches existing contract expected by quickstart & release verify.
+        plain = runner.invoke(app, ["retrieve", "KRAS G12C k_off", "--corpus", "kras-hyb"])
+        assert plain.exit_code == 0
+        assert (
+            "Kinetic analysis of KRAS G12C activation by SOS1 · PMC1234567 · 34567890 [chunk 102]"
+            in plain.stdout
+        )
+
+    def test_retrieve_missing_index_emits_structured_error(self) -> None:
+        runner.invoke(app, ["corpus", "create", "empty-corpus", "--json"])
+        res = runner.invoke(app, ["retrieve", "KRAS", "--corpus", "empty-corpus", "--json"])
+        assert res.exit_code == EXIT_INDEX_NOT_BUILT
+        assert res.stdout.strip() == ""
+        err = json.loads(res.stderr)
+        assert err["error"]["code"] == "index_not_built"
+
+
+class TestContextAndPaperCLI:
+    """Test `chatty context` and `chatty paper` progressive drill-down commands."""
+
+    def test_context_expands_neighbor_window_and_respects_budget(self) -> None:
+        _seed_corpus("kras-ctx", extended_schema=True, with_faiss=False)
+
+        res = runner.invoke(
+            app,
+            ["context", "PMC1234567", "2", "--window", "1", "--corpus", "kras-ctx", "--json"],
+        )
+        assert res.exit_code == 0, (res.stdout, res.stderr)
+        data = json.loads(res.stdout)
+        assert data["paper"]["handle"] == "pmcid:PMC1234567"
+        assert data["paper"]["chunk_count"] == 5
+        assert data["ord_range"] == [1, 3]
+        assert [c["chunk_ord"] for c in data["chunks"]] == [1, 2, 3]
+        assert [c["is_center"] for c in data["chunks"]] == [False, True, False]
+
+        # Negative window -> invalid_argument.
+        neg = runner.invoke(
+            app,
+            ["context", "1", "2", "--window", "-1", "--corpus", "kras-ctx", "--json"],
+        )
+        assert neg.exit_code == EXIT_USAGE
+        assert json.loads(neg.stderr)["error"]["code"] == "invalid_argument"
+
+        # Missing chunk ord -> not_found.
+        miss = runner.invoke(
+            app,
+            ["context", "1", "99", "--corpus", "kras-ctx", "--json"],
+        )
+        assert miss.exit_code == EXIT_NOT_FOUND
+        assert json.loads(miss.stderr)["error"]["code"] == "not_found"
+
+    def test_paper_lookup_section_and_tables(self) -> None:
+        _seed_corpus("kras-paper", extended_schema=True, with_faiss=False)
+
+        # Accepts full chunk handle directly!
+        res = runner.invoke(
+            app,
+            [
+                "paper",
+                "pmcid:PMC1234567#chunk:2",
+                "--corpus",
+                "kras-paper",
+                "--section",
+                "Methods",
+                "--tables",
+                "--json",
+            ],
+        )
+        assert res.exit_code == 0, (res.stdout, res.stderr)
+        data = json.loads(res.stdout)
+        assert data["paper"]["pmcid"] == "PMC1234567"
+        assert data["paper"]["available_sections"] == [
+            "Introduction",
+            "Methods",
+            "Results",
+            "Table 1",
+        ]
+        assert [c["chunk_ord"] for c in data["chunks"]] == [1, 2]
+        assert len(data["tables"]) == 1
+        assert data["tables"][0]["handle"] == "pmcid:PMC1234567#chunk:4"
+
+        # --tables alone returns table chunks in both chunks and tables.
+        tbl_only = runner.invoke(
+            app,
+            ["paper", "10.1038/s41586-022-00001-0", "--corpus", "kras-paper", "--tables", "--json"],
+        )
+        assert tbl_only.exit_code == 0
+        tbl_data = json.loads(tbl_only.stdout)
+        assert [c["chunk_ord"] for c in tbl_data["chunks"]] == [4]
+
+        # Lookup local file by basename.
+        local = runner.invoke(app, ["paper", "assay.pdf", "--corpus", "kras-paper", "--json"])
+        assert local.exit_code == 0
+        assert json.loads(local.stdout)["paper"]["handle"] == "file:manuals/assay.pdf"
+
+        # Unknown paper -> not_found.
+        missing = runner.invoke(app, ["paper", "PMC0000000", "--corpus", "kras-paper", "--json"])
+        assert missing.exit_code == EXIT_NOT_FOUND
+        assert json.loads(missing.stderr)["error"]["code"] == "not_found"
+
+    def test_paper_legacy_db_heading_section_and_pipe_table(self) -> None:
+        _seed_corpus("legacy-paper", extended_schema=False, with_faiss=False)
+        res = runner.invoke(
+            app,
+            [
+                "paper",
+                "file:manuals/gauge.pdf",
+                "--corpus",
+                "legacy-paper",
+                "--section",
+                "Methods",
+                "--tables",
+                "--json",
+            ],
+        )
+        assert res.exit_code == 0
+        data = json.loads(res.stdout)
+        assert [c["chunk_ord"] for c in data["chunks"]] == [0]
+        assert [t["chunk_ord"] for t in data["tables"]] == [1]
+        assert data["tables"][0]["handle"] == "file:manuals/gauge.pdf#p:3"
+        assert any("chunks.section" in w for w in data.get("warnings", []))
+
+
+def test_agent_skill_md_exists_and_documents_core_workflows() -> None:
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    skill_path = root / "docs" / "agent-skill" / "SKILL.md"
+    assert skill_path.is_file()
+    content = skill_path.read_text(encoding="utf-8")
+    assert content.startswith("---\n")
+    for required in (
+        "chatty corpus list --json",
+        "--dry-run --json",
+        "chatty search papers",
+        "chatty retrieve",
+        "chatty context",
+        "chatty paper",
+        "--tables",
+        "--yes",
+        "offline_mode",
+        "index_not_built",
+        "pmcid:PMC",
+        "file:",
+        "chatty doctor",
+    ):
+        assert required in content, f"Missing {required!r} in SKILL.md"
+
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    force_include = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    assert force_include["docs/agent-skill/SKILL.md"] == "chatty/agent_skill/SKILL.md"
+
+
+class TestRetrievalReviewRegressions:
+    """Regression tests for large-corpus ranking, Unicode tokens, contiguity, and budgets."""
+
+    def test_large_corpus_exact_search_does_not_drop_late_multi_term_matches(self) -> None:
+        created = json.loads(
+            runner.invoke(app, ["corpus", "create", "large-exact", "--json"]).stdout
+        )
+        ws = Path(created["path"])
+        db_path = ws / "sqlite" / "litkit.sqlite3"
+        with closing(sqlite3.connect(db_path)) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE papers (
+                    id INTEGER PRIMARY KEY, doc_id TEXT, pmid TEXT, pmcid TEXT,
+                    title TEXT, abstract TEXT, source_path TEXT, in_index INTEGER DEFAULT 1
+                );
+                CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY, paper_id INTEGER NOT NULL, ord INTEGER NOT NULL,
+                    text TEXT NOT NULL, page INTEGER, section TEXT, in_index INTEGER DEFAULT 1
+                );
+                """
+            )
+            # Insert 650 papers/chunks all mentioning 'KRAS', with the true multi-term
+            # match at row 650 (beyond any naive LIMIT 500 window).
+            for i in range(1, 650):
+                conn.execute(
+                    "INSERT INTO papers VALUES (?, ?, '', ?, ?, ?, NULL, 1)",
+                    (i, f"PMC{i}", f"PMC{i}", f"KRAS review {i}", "General KRAS background."),
+                )
+                conn.execute(
+                    "INSERT INTO chunks VALUES (?, ?, 0, ?, NULL, 'Introduction', 1)",
+                    (i, i, f"KRAS signaling overview paragraph {i}."),
+                )
+            conn.execute(
+                "INSERT INTO papers VALUES (650, 'PMC650', '', 'PMC650', 'KRAS G12C k_off kinetics', 'Exact KRAS G12C k_off assay.', NULL, 1)"
+            )
+            conn.execute(
+                "INSERT INTO chunks VALUES (650, 650, 0, 'Measured KRAS G12C GDP dissociation rate k_off = 0.015 s^-1.', NULL, 'Methods', 1)"
+            )
+            conn.commit()
+
+        p_res = runner.invoke(
+            app,
+            [
+                "search",
+                "papers",
+                "KRAS G12C k_off",
+                "--corpus",
+                "large-exact",
+                "--mode",
+                "exact",
+                "--limit",
+                "5",
+                "--json",
+            ],
+        )
+        assert p_res.exit_code == 0
+        assert json.loads(p_res.stdout)["papers"][0]["pmcid"] == "PMC650"
+
+        c_res = runner.invoke(
+            app,
+            [
+                "retrieve",
+                "KRAS G12C k_off",
+                "--corpus",
+                "large-exact",
+                "--mode",
+                "exact",
+                "--limit",
+                "5",
+                "--json",
+            ],
+        )
+        assert c_res.exit_code == 0
+        assert json.loads(c_res.stdout)["results"][0]["chunk_id"] == 650
+
+    def test_unicode_greek_scientific_tokens_and_quoted_phrases(self) -> None:
+        created = json.loads(
+            runner.invoke(app, ["corpus", "create", "unicode-sci", "--json"]).stdout
+        )
+        ws = Path(created["path"])
+        with closing(sqlite3.connect(ws / "sqlite" / "litkit.sqlite3")) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE papers (
+                    id INTEGER PRIMARY KEY, doc_id TEXT, pmid TEXT, pmcid TEXT,
+                    title TEXT, abstract TEXT, source_path TEXT, in_index INTEGER DEFAULT 1
+                );
+                CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY, paper_id INTEGER NOT NULL, ord INTEGER NOT NULL,
+                    text TEXT NOT NULL, page INTEGER, section TEXT, in_index INTEGER DEFAULT 1
+                );
+                INSERT INTO papers VALUES (1, 'PMC888', '', 'PMC888', 'TNF-α and IL-1β kinetics', 'ΔG measured at 5 μM.', NULL, 1);
+                INSERT INTO chunks VALUES
+                    (1, 1, 0, 'Binding of TNF-α and IL-1β with ΔG = -9.4 kcal/mol at 5 μM.', NULL, 'Results', 1),
+                    (2, 1, 1, 'Unrelated paragraph mentioning m and g letters only.', NULL, 'Results', 1);
+                """
+            )
+            conn.commit()
+
+        for query in ("TNF-α", "μM", "ΔG", '"TNF-α and IL-1β"'):
+            res = runner.invoke(
+                app, ["retrieve", query, "--corpus", "unicode-sci", "--mode", "exact", "--json"]
+            )
+            assert res.exit_code == 0, (query, res.stderr)
+            hits = json.loads(res.stdout)["results"]
+            assert [h["chunk_id"] for h in hits] == [1], (query, hits)
+
+    def test_context_max_chars_stays_contiguous_and_paper_shares_budget(self) -> None:
+        created = json.loads(
+            runner.invoke(app, ["corpus", "create", "budget-ctx", "--json"]).stdout
+        )
+        ws = Path(created["path"])
+        with closing(sqlite3.connect(ws / "sqlite" / "litkit.sqlite3")) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE papers (
+                    id INTEGER PRIMARY KEY, doc_id TEXT, pmid TEXT, pmcid TEXT,
+                    title TEXT, abstract TEXT, source_path TEXT, in_index INTEGER DEFAULT 1
+                );
+                CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY, paper_id INTEGER NOT NULL, ord INTEGER NOT NULL,
+                    text TEXT NOT NULL, page INTEGER, section TEXT, in_index INTEGER DEFAULT 1
+                );
+                INSERT INTO papers VALUES (1, 'notes/issue#42.pdf', '', '', 'Hash Filename Paper', 'Abs', 'notes/issue#42.pdf', 1);
+                INSERT INTO chunks VALUES
+                    (10, 1, 0, 'short0', 1, 'Methods', 1),
+                    (11, 1, 1, 'very long neighbor chunk that exceeds the remaining character budget easily', 1, 'Methods', 1),
+                    (12, 1, 2, 'center', 2, 'Methods', 1),
+                    (13, 1, 3, 'right1', 2, 'Methods', 1),
+                    (14, 1, 4, 'Table 1: Params\n| A | B |\n| --- | --- |\n| 1 | 2 |', 3, 'Table 1', 1);
+                """
+            )
+            conn.commit()
+
+        # Context under tight max_chars must stay contiguous (must NOT include ord 0 while skipping ord 1).
+        ctx = runner.invoke(
+            app,
+            [
+                "context",
+                "file:notes/issue#42.pdf#p:2",
+                "2",
+                "--window",
+                "2",
+                "--max-chars",
+                "25",
+                "--corpus",
+                "budget-ctx",
+                "--json",
+            ],
+        )
+        assert ctx.exit_code == 0, (ctx.stdout, ctx.stderr)
+        ctx_data = json.loads(ctx.stdout)
+        ords = [c["chunk_ord"] for c in ctx_data["chunks"]]
+        assert ords == list(range(ords[0], ords[-1] + 1))
+        assert 2 in ords and 0 not in ords
+        assert ctx_data["ord_range"] == [ords[0], ords[-1]]
+        assert ctx_data["truncated"] is True
+
+        # Paper with --section Methods --tables --max-chars enforces shared budget across chunks + tables.
+        pap = runner.invoke(
+            app,
+            [
+                "paper",
+                "file:notes/issue#42.pdf",
+                "--section",
+                "Methods",
+                "--tables",
+                "--max-chars",
+                "100",
+                "--corpus",
+                "budget-ctx",
+                "--json",
+            ],
+        )
+        assert pap.exit_code == 0
+        pap_data = json.loads(pap.stdout)
+        total_chars = sum(len(c["text"]) for c in pap_data["chunks"]) + sum(
+            len(t["text"]) for t in pap_data["tables"]
+        )
+        assert total_chars <= 100
+
+    def test_corrupt_sqlite_emits_structured_json_error_and_plain_modes_work(self) -> None:
+        created = json.loads(runner.invoke(app, ["corpus", "create", "bad-sql", "--json"]).stdout)
+        ws = Path(created["path"])
+        (ws / "sqlite" / "litkit.sqlite3").write_bytes(b"not a sqlite file")
+
+        res = runner.invoke(
+            app, ["retrieve", "KRAS", "--corpus", "bad-sql", "--mode", "exact", "--json"]
+        )
+        assert res.exit_code == 1
+        assert res.stdout.strip() == ""
+        assert json.loads(res.stderr)["error"]["code"] == "corrupt_corpus"
+
+        # Plain-text output smoke tests for search papers, context, and paper.
+        _seed_corpus("plain-smoke", extended_schema=True, with_faiss=False)
+        sp = runner.invoke(app, ["search", "papers", "KRAS", "--corpus", "plain-smoke"])
+        assert sp.exit_code == 0 and "pmcid:PMC1234567" in sp.stdout
+
+        cx = runner.invoke(app, ["context", "PMC1234567", "2", "--corpus", "plain-smoke"])
+        assert cx.exit_code == 0 and "pmcid:PMC1234567#chunk:2" in cx.stdout
+
+        pp = runner.invoke(
+            app,
+            ["paper", "PMC1234567", "--section", "Methods", "--tables", "--corpus", "plain-smoke"],
+        )
+        assert (
+            pp.exit_code == 0
+            and "Abstract:" in pp.stdout
+            and "[Table pmcid:PMC1234567#chunk:4" in pp.stdout
+        )

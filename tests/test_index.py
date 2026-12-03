@@ -15,9 +15,10 @@ import pytest
 from typer.testing import CliRunner
 
 from chatty.cli import app
+from chatty.cli_json import EXIT_OFFLINE
 from chatty.rag import indexing
 from chatty.rag.litkit_provider import database_path
-from chatty.rag.models import PDF_MODEL, EmbeddingModel, HubModel
+from chatty.rag.models import PDF_MODEL, EmbeddingModel, HubModel, default_hf_cache
 
 runner = CliRunner()
 
@@ -123,7 +124,7 @@ def test_index_resumes_after_litkit_failure(
         assert command[:3] == ["text-fetch", "corpus", "import"]
         assert (Path(command[3]) / "x.txt").read_text() == "hello"
         assert command[command.index("--pdf-backend") + 1] == "docling"
-        assert command[command.index("--docling-model") + 1] == str(workspace / "hf_cache/verified")
+        assert command[command.index("--docling-model") + 1] == str(default_hf_cache() / "verified")
         assert command[command.index("--ocr-engine") + 1] == "off"
         assert env["HF_HUB_OFFLINE"] == "1"
         assert env["TEXT_FETCH_DOCLING_RUNTIME"] == "transformers"
@@ -210,7 +211,7 @@ def test_offline_missing_granite_never_calls_hub(
     monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
     assert runner.invoke(app, ["models", "--download"]).exit_code == 0
     result = runner.invoke(app, ["models", "--download", "--with-pdf"])
-    assert result.exit_code == 1 and "HF_HUB_OFFLINE" in result.output
+    assert result.exit_code == EXIT_OFFLINE and "HF_HUB_OFFLINE" in result.output
     assert PDF_MODEL.repo in result.output
     assert not hub.mock_calls
 

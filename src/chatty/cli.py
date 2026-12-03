@@ -1,20 +1,44 @@
 """Typer CLI entrypoint for chatty."""
 
+from __future__ import annotations
+
 import sqlite3
 import tarfile
+import tomllib
 from enum import Enum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, NoReturn
 
 import typer
+from pydantic import ValidationError
 
 from chatty import __version__
-from chatty.config import format_config_with_sources, load_config
-from chatty.diagnostics import check_models, format_doctor_result, run_doctor
+from chatty.cli_json import (
+    EXIT_ERROR,
+    EXIT_OFFLINE,
+    EXIT_USAGE,
+    StructuredCLIError,
+    emit_error,
+    emit_json,
+    is_interactive_stdin,
+)
+from chatty.config import ConfigWithSources, format_config_with_sources, load_config
+from chatty.corpora import CorpusRegistry, resolve_workspace
+from chatty.diagnostics import (
+    check_models,
+    doctor_result_to_dict,
+    format_doctor_result,
+    run_doctor,
+)
 from chatty.rag.indexing import index_documents, install_example
-from chatty.rag.litkit_provider import LitkitError, LitkitProvider
-from chatty.rag.models import prepare_models
+from chatty.rag.models import OfflineModeError, model_cache, prepare_models
 from chatty.rag.provider import source_location
+from chatty.rag.retrieval import (
+    get_chunk_context,
+    get_paper,
+    retrieve_passages,
+    search_papers,
+)
 
 
 def version_callback(value: bool) -> None:
@@ -29,6 +53,86 @@ app = typer.Typer(
     help="A terminal UI chatbot for OpenAI-compatible endpoints.",
     no_args_is_help=True,
 )
+corpus_app = typer.Typer(
+    name="corpus",
+    help="Manage isolated named corpora and external read-only corpora.",
+    no_args_is_help=True,
+)
+search_app = typer.Typer(
+    name="search",
+    help="Search papers and metadata in a local corpus.",
+    no_args_is_help=True,
+)
+app.add_typer(corpus_app, name="corpus")
+app.add_typer(search_app, name="search")
+
+
+class RetrievalMode(str, Enum):
+    hybrid = "hybrid"
+    semantic = "semantic"
+    exact = "exact"
+
+
+class PdfBackend(str, Enum):
+    auto = "auto"
+    fast = "fast"
+    docling = "docling"
+    grobid = "grobid"
+
+
+class OcrEngine(str, Enum):
+    auto = "auto"
+    vision = "vision"
+    tesseract = "tesseract"
+    off = "off"
+
+
+def _handle_structured_error(exc: StructuredCLIError, *, as_json: bool) -> NoReturn:
+    emit_error(
+        exc.code,
+        exc.message,
+        as_json=as_json,
+        exit_code=exc.exit_code,
+        details=exc.details,
+    )
+
+
+def _handle_runtime_error(exc: Exception, *, as_json: bool) -> NoReturn:
+    if isinstance(exc, StructuredCLIError):
+        _handle_structured_error(exc, as_json=as_json)
+    if isinstance(exc, sqlite3.Error):
+        emit_error(
+            "corrupt_corpus",
+            f"Could not read corpus SQLite database: {exc}",
+            as_json=as_json,
+            exit_code=EXIT_ERROR,
+        )
+    emit_error(
+        "internal_error",
+        str(exc),
+        as_json=as_json,
+        exit_code=EXIT_ERROR,
+    )
+
+
+def _load_config_safe(
+    *,
+    as_json: bool = False,
+    cli_overrides: dict[str, Any] | None = None,
+) -> ConfigWithSources:
+    try:
+        return load_config(cli_overrides=cli_overrides)
+    except (tomllib.TOMLDecodeError, ValidationError, ValueError, OSError) as exc:
+        emit_error(
+            "invalid_config",
+            f"Could not load configuration: {exc}",
+            as_json=as_json,
+            exit_code=EXIT_ERROR,
+        )
+
+
+def _is_offline_exc(exc: BaseException) -> bool:
+    return isinstance(exc, OfflineModeError) or isinstance(exc.__cause__, OfflineModeError)
 
 
 @app.callback()
@@ -48,6 +152,511 @@ def main(
     pass
 
 
+# ---------------------------------------------------------------------------
+# Named Corpora Commands (chatty corpus ...)
+# ---------------------------------------------------------------------------
+
+
+@corpus_app.command(name="list")
+def corpus_list(
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """List managed and attached named corpora."""
+    config = _load_config_safe(as_json=as_json).config
+    registry = CorpusRegistry(config.get_corpora_dir())
+    try:
+        records = registry.list_corpora()
+        cache = model_cache()
+        statuses = [
+            registry.status_for_record(record, hf_cache=cache, models_ready=False, count_tars=False)
+            for record in records
+        ]
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json(
+            {
+                "corpora_dir": str(registry.corpora_dir),
+                "hf_cache": str(cache),
+                "corpora": [
+                    {
+                        "name": st.corpus.name,
+                        "path": str(st.corpus.path),
+                        "description": st.corpus.description,
+                        "managed": st.corpus.managed,
+                        "read_only": st.corpus.read_only,
+                        "exists": st.exists,
+                        "index_ready": st.index_ready,
+                        "papers_indexed": st.papers_indexed,
+                        "chunks_indexed": st.chunks_indexed,
+                    }
+                    for st in statuses
+                ],
+            }
+        )
+        return
+
+    if not statuses:
+        typer.echo(f"No named corpora found in {registry.corpora_dir}.")
+        typer.echo("Create one with: chatty corpus create <name>")
+        return
+
+    for st in statuses:
+        flags = ["managed" if st.corpus.managed else "attached"]
+        if st.corpus.read_only:
+            flags.append("read-only")
+        flags.append("ready" if st.index_ready else "not indexed")
+        desc = f" — {st.corpus.description}" if st.corpus.description else ""
+        typer.echo(
+            f"{st.corpus.name} [{', '.join(flags)}] "
+            f"({st.papers_indexed} papers, {st.chunks_indexed} chunks) "
+            f"{st.corpus.path}{desc}"
+        )
+
+
+@corpus_app.command(name="create")
+def corpus_create(
+    name: Annotated[str, typer.Argument(help="Unique name for the new corpus.")],
+    description: Annotated[
+        str,
+        typer.Option("--description", "-d", help="Human-readable corpus description."),
+    ] = "",
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """Create a new isolated local corpus."""
+    config = _load_config_safe(as_json=as_json).config
+    registry = CorpusRegistry(config.get_corpora_dir())
+    try:
+        record = registry.create(name, description=description)
+    except (StructuredCLIError, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json({**record.to_dict(), "hf_cache": str(model_cache(record.path))})
+    else:
+        typer.echo(f"Created corpus '{record.name}' at {record.path}")
+
+
+@corpus_app.command(name="attach")
+def corpus_attach(
+    name: Annotated[str, typer.Argument(help="Registry name for the external corpus.")],
+    path: Annotated[
+        Path,
+        typer.Option("--path", "-p", help="Path to existing external corpus directory."),
+    ],
+    read_only: Annotated[
+        bool,
+        typer.Option("--read-only", help="Mark the attached corpus as read-only."),
+    ] = False,
+    description: Annotated[
+        str | None,
+        typer.Option("--description", "-d", help="Optional description override."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """Attach an existing HPC-built or shared corpus directory."""
+    config = _load_config_safe(as_json=as_json).config
+    registry = CorpusRegistry(config.get_corpora_dir())
+    try:
+        record = registry.attach(name, path, read_only=read_only, description=description)
+    except (StructuredCLIError, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json({**record.to_dict(), "hf_cache": str(model_cache(record.path))})
+    else:
+        mode_str = " (read-only)" if record.read_only else ""
+        typer.echo(f"Attached corpus '{record.name}'{mode_str} -> {record.path}")
+
+
+@corpus_app.command(name="status")
+def corpus_status(
+    name: Annotated[str, typer.Argument(help="Corpus name to inspect.")],
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """Show read-only index, database, and model status for a corpus."""
+    config = _load_config_safe(as_json=as_json).config
+    registry = CorpusRegistry(config.get_corpora_dir())
+    try:
+        st = registry.status(name)
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json(st.to_dict())
+        return
+
+    typer.echo(f"Corpus: {st.corpus.name}")
+    typer.echo(f"  Path:        {st.corpus.path}")
+    if st.corpus.description:
+        typer.echo(f"  Description: {st.corpus.description}")
+    typer.echo(
+        f"  Mode:        {'managed' if st.corpus.managed else 'attached'}"
+        f"{' (read-only)' if st.corpus.read_only else ''}"
+    )
+    typer.echo(f"  Index ready: {'yes' if st.index_ready else 'no'}")
+    typer.echo(
+        f"  Database:    {'present' if st.database_present else 'missing'} ({st.database_path})"
+    )
+    if st.missing_indices:
+        typer.echo(f"  FAISS:       missing {', '.join(st.missing_indices)}")
+    else:
+        typer.echo("  FAISS:       papers.faiss, chunks.faiss present")
+    typer.echo(f"  Papers:      {st.papers_indexed} indexed ({st.papers_total} total)")
+    typer.echo(f"  Chunks:      {st.chunks_indexed} indexed ({st.chunks_total} total)")
+    typer.echo(f"  Archives:    {st.tar_count}")
+    typer.echo(
+        f"  HF cache:    {st.hf_cache} ({'models ready' if st.models_ready else 'models missing'})"
+    )
+
+
+@corpus_app.command(name="delete")
+def corpus_delete(
+    name: Annotated[str, typer.Argument(help="Corpus name to delete or detach.")],
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Confirm deletion without interactive prompting."),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """Delete a managed corpus (or detach an attached external corpus)."""
+    config = _load_config_safe(as_json=as_json).config
+    registry = CorpusRegistry(config.get_corpora_dir())
+
+    if not yes:
+        try:
+            record = registry.get(name)
+        except (StructuredCLIError, OSError) as exc:
+            _handle_runtime_error(exc, as_json=as_json)
+        if as_json or not is_interactive_stdin():
+            emit_error(
+                "confirmation_required",
+                f"Deleting corpus {record.name!r} requires --yes in non-interactive or --json mode.",
+                as_json=as_json,
+                exit_code=EXIT_USAGE,
+                details={"corpus": record.name},
+            )
+        action = (
+            f"Delete corpus '{record.name}' and all files in {record.path}"
+            if record.managed
+            else f"Detach external corpus '{record.name}' (files at {record.path} will not be removed)"
+        )
+        if not typer.confirm(f"{action}?", default=False):
+            typer.echo("Aborted.")
+            raise typer.Exit(0)
+
+    try:
+        outcome = registry.delete(name)
+    except (StructuredCLIError, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json(outcome)
+    elif outcome["detached"]:
+        typer.echo(
+            f"Detached corpus '{outcome['name']}' (external files preserved at {outcome['path']})."
+        )
+    else:
+        typer.echo(f"Deleted corpus '{outcome['name']}' ({outcome['path']}).")
+
+
+# ---------------------------------------------------------------------------
+# Progressive Retrieval Commands (search papers, retrieve, context, paper)
+# ---------------------------------------------------------------------------
+
+
+@search_app.command(name="papers")
+def search_papers_cmd(
+    query: Annotated[str, typer.Argument(help="Search query for titles, abstracts, and metadata.")],
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Named corpus to search.", envvar="CHATTY_CORPUS"),
+    ] = None,
+    year_from: Annotated[
+        int | None,
+        typer.Option("--year-from", help="Include papers published in or after this year."),
+    ] = None,
+    year_to: Annotated[
+        int | None,
+        typer.Option("--year-to", help="Include papers published in or before this year."),
+    ] = None,
+    limit: Annotated[
+        int,
+        typer.Option("--limit", "-n", help="Maximum number of papers to return."),
+    ] = 20,
+    mode: Annotated[
+        RetrievalMode,
+        typer.Option("--mode", help="Search strategy: hybrid, semantic, or exact."),
+    ] = RetrievalMode.hybrid,
+    max_chars: Annotated[
+        int | None,
+        typer.Option(
+            "--max-chars", help="Maximum character budget across returned titles/abstracts."
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """Search papers by relevance and metadata (Stage-1 / progressive disclosure)."""
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        workspace, record = resolve_workspace(config, corpus)
+        result = search_papers(
+            workspace,
+            query,
+            corpus=record.name if record else corpus,
+            year_from=year_from,
+            year_to=year_to,
+            limit=limit,
+            mode=mode.value,
+            max_chars=max_chars,
+        )
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json(result)
+        return
+
+    papers: list[dict[str, Any]] = result["papers"]
+    if not papers:
+        typer.echo("No papers found.", err=True)
+        raise typer.Exit(1)
+
+    for paper in papers:
+        year_part = f" ({paper['year']})" if paper.get("year") else ""
+        typer.echo(
+            f"[{paper['handle']}] {paper['title'] or 'Untitled'}{year_part} "
+            f"({paper['chunk_count']} chunks)"
+        )
+        if paper.get("abstract"):
+            snippet = paper["abstract"]
+            if len(snippet) > 240:
+                snippet = snippet[:237].rstrip() + "..."
+            typer.echo(f"  {snippet}")
+
+
+@app.command()
+def retrieve(
+    query: Annotated[
+        str, typer.Argument(help="Question or exact tokens to look up in the local index.")
+    ],
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Named corpus to query.", envvar="CHATTY_CORPUS"),
+    ] = None,
+    mode: Annotated[
+        RetrievalMode,
+        typer.Option("--mode", help="Retrieval mode: hybrid, semantic, or exact."),
+    ] = RetrievalMode.hybrid,
+    section: Annotated[
+        str | None,
+        typer.Option("--section", help="Filter passages by section name (e.g., Methods, Results)."),
+    ] = None,
+    limit: Annotated[
+        int | None,
+        typer.Option("--limit", "-n", help="Maximum number of passages to return."),
+    ] = None,
+    max_chars: Annotated[
+        int | None,
+        typer.Option("--max-chars", help="Maximum character budget across returned passage text."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option(
+            "--json", help="Emit structured JSON output with verifiable citation handles."
+        ),
+    ] = False,
+) -> None:
+    """Retrieve matching passages and citation handles without an LLM endpoint."""
+    config = _load_config_safe(as_json=as_json).config
+    effective_limit = limit if limit is not None else config.rag_top_chunks
+    try:
+        workspace, record = resolve_workspace(config, corpus)
+        result = retrieve_passages(
+            workspace,
+            query,
+            corpus=record.name if record else corpus,
+            mode=mode.value,
+            section=section,
+            limit=effective_limit,
+            top_papers=config.rag_top_papers,
+            max_chars=max_chars,
+        )
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json(result)
+        return
+
+    hits: list[dict[str, Any]] = result["results"]
+    if not hits:
+        typer.echo("No passages found.", err=True)
+        raise typer.Exit(1)
+    for hit in hits:
+        source = " · ".join(
+            filter(
+                None,
+                [
+                    hit["paper_title"],
+                    hit["pmcid"],
+                    hit["pmid"],
+                    source_location(hit["source_path"], hit["page"]),
+                ],
+            )
+        )
+        typer.echo(f"{source or 'Untitled source'} [chunk {hit['chunk_id']}]\n{hit['text']}\n")
+
+
+@app.command()
+def context(
+    paper_id: Annotated[
+        str, typer.Argument(help="Paper ID, PMCID, PMID, DOI, or citation handle.")
+    ],
+    chunk_ord: Annotated[int, typer.Argument(help="Chunk ordinal (ord) to expand around.")],
+    window: Annotated[
+        int,
+        typer.Option(
+            "--window", "-w", help="Number of neighboring chunks before and after chunk_ord."
+        ),
+    ] = 2,
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Named corpus to query.", envvar="CHATTY_CORPUS"),
+    ] = None,
+    max_chars: Annotated[
+        int | None,
+        typer.Option("--max-chars", help="Maximum character budget across returned chunk text."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """Expand neighboring chunks [ord - window .. ord + window] for a paper."""
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        workspace, record = resolve_workspace(config, corpus)
+        result = get_chunk_context(
+            workspace,
+            paper_id,
+            chunk_ord,
+            window=window,
+            corpus=record.name if record else corpus,
+            max_chars=max_chars,
+        )
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json(result)
+        return
+
+    paper_info = result["paper"]
+    typer.echo(f"{paper_info['title'] or 'Untitled'} [{paper_info['handle']}]")
+    for ch in result["chunks"]:
+        marker = " *" if ch["is_center"] else ""
+        sec = f" ({ch['section']})" if ch.get("section") else ""
+        typer.echo(f"\n[{ch['handle']}{sec}]{marker}\n{ch['text']}")
+
+
+@app.command()
+def paper(
+    identifier: Annotated[
+        str,
+        typer.Argument(help="Paper ID, PMCID, PMID, DOI, source filename, or citation handle."),
+    ],
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Named corpus to query.", envvar="CHATTY_CORPUS"),
+    ] = None,
+    section: Annotated[
+        str | None,
+        typer.Option("--section", help="Return only chunks matching this section (e.g., Methods)."),
+    ] = None,
+    tables: Annotated[
+        bool,
+        typer.Option("--tables", help="Include extracted table chunks from the paper."),
+    ] = False,
+    max_chars: Annotated[
+        int | None,
+        typer.Option("--max-chars", help="Maximum character budget across returned chunk text."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
+) -> None:
+    """Inspect paper metadata, abstract, requested sections, and extracted tables."""
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        workspace, record = resolve_workspace(config, corpus)
+        result = get_paper(
+            workspace,
+            identifier,
+            corpus=record.name if record else corpus,
+            section=section,
+            tables_only=tables,
+            max_chars=max_chars,
+        )
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+
+    if as_json:
+        emit_json(result)
+        return
+
+    info = result["paper"]
+    typer.echo(f"{info['title'] or 'Untitled'} [{info['handle']}]")
+    meta_parts = [
+        f"Year: {info['year']}" if info.get("year") else "",
+        f"DOI: {info['doi']}" if info.get("doi") else "",
+        f"PMCID: {info['pmcid']}" if info.get("pmcid") else "",
+        f"PMID: {info['pmid']}" if info.get("pmid") else "",
+        f"Journal: {info['journal']}" if info.get("journal") else "",
+    ]
+    meta_line = " | ".join(filter(None, meta_parts))
+    if meta_line:
+        typer.echo(meta_line)
+    if info.get("abstract"):
+        typer.echo(f"\nAbstract:\n{info['abstract']}")
+    printed_ids: set[int] = set()
+    for ch in result["chunks"]:
+        printed_ids.add(int(ch["chunk_id"]))
+        sec = f" ({ch['section']})" if ch.get("section") else ""
+        typer.echo(f"\n[{ch['handle']}{sec}]\n{ch['text']}")
+    if tables and section:
+        for tbl in result.get("tables", []):
+            if int(tbl["chunk_id"]) in printed_ids:
+                continue
+            sec = f" ({tbl['section']})" if tbl.get("section") else ""
+            typer.echo(f"\n[Table {tbl['handle']}{sec}]\n{tbl['text']}")
+
+
+# ---------------------------------------------------------------------------
+# Chat, Workspace, Index, Models, Doctor, Print-Config
+# ---------------------------------------------------------------------------
+
+
 @app.command()
 def chat(
     query_file: Annotated[
@@ -57,6 +666,10 @@ def chat(
     session: Annotated[
         Path | None,
         typer.Option("--session", help="Load saved session from file"),
+    ] = None,
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Named corpus to use for RAG chat.", envvar="CHATTY_CORPUS"),
     ] = None,
     base_url: Annotated[
         str | None,
@@ -88,7 +701,6 @@ def chat(
     ] = None,
 ) -> None:
     """Launch the chat UI."""
-    # Build CLI overrides dict (only non-None values)
     cli_overrides: dict[str, object] = {}
     if base_url is not None:
         cli_overrides["base_url"] = base_url
@@ -105,14 +717,21 @@ def chat(
     if system_prompt is not None:
         cli_overrides["system_prompt"] = system_prompt
 
-    config_with_sources = load_config(cli_overrides=cli_overrides)
+    config_with_sources = _load_config_safe(cli_overrides=cli_overrides)
 
-    # Get query file path if provided
+    if corpus is not None:
+        try:
+            workspace_path, _record = resolve_workspace(config_with_sources.config, corpus)
+        except StructuredCLIError as exc:
+            _handle_structured_error(exc, as_json=False)
+        cli_overrides["rag_workspace"] = str(workspace_path)
+        cli_overrides["rag_provider"] = "litkit"
+        config_with_sources = _load_config_safe(cli_overrides=cli_overrides)
+
     query_file_path: str | None = None
     if query_file is not None:
         query_file_path = query_file.name
 
-    # Get session file path if provided
     session_path: Path | None = None
     if session is not None:
         session_path = session.expanduser()
@@ -120,7 +739,6 @@ def chat(
             typer.echo(f"Error: Session file not found: {session_path}", err=True)
             raise typer.Exit(1)
 
-    # Launch the UI
     from chatty.ui.app import main as run_chat_ui
 
     run_chat_ui(
@@ -139,9 +757,17 @@ def workspace(
             help="Copy the sample corpus into example/documents and the JATS article into example/articles.",
         ),
     ] = False,
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Resolve path for a named corpus.", envvar="CHATTY_CORPUS"),
+    ] = None,
 ) -> None:
     """Print the absolute workspace path shared with LitKit."""
-    path = load_config().config.get_rag_workspace().resolve()
+    config = _load_config_safe().config
+    try:
+        path, _record = resolve_workspace(config, corpus, require_writable=example)
+    except StructuredCLIError as exc:
+        _handle_structured_error(exc, as_json=False)
     if example:
         try:
             install_example(path)
@@ -151,24 +777,14 @@ def workspace(
     typer.echo(str(path))
 
 
-class PdfBackend(str, Enum):
-    auto = "auto"
-    fast = "fast"
-    docling = "docling"
-    grobid = "grobid"
-
-
-class OcrEngine(str, Enum):
-    auto = "auto"
-    vision = "vision"
-    tesseract = "tesseract"
-    off = "off"
-
-
 @app.command()
 def index(
     source: Annotated[Path | None, typer.Argument(help="Folder or document to index.")] = None,
     example: Annotated[bool, typer.Option(help="Index the bundled sample documents.")] = False,
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Named corpus to index into.", envvar="CHATTY_CORPUS"),
+    ] = None,
     rich: Annotated[
         bool, typer.Option(help="Use Granite-Docling for equations, tables and scans.")
     ] = False,
@@ -177,26 +793,88 @@ def index(
         OcrEngine | None, typer.Option(help="OCR engine for scanned pages.")
     ] = None,
     update: Annotated[bool, typer.Option(help="Append documents to the existing index.")] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
 ) -> None:
     """Import documents and build a local search index."""
     if (source is None) != example:
+        if as_json:
+            emit_error(
+                "invalid_argument",
+                "Supply a document source or --example, exactly once.",
+                as_json=True,
+                exit_code=EXIT_USAGE,
+            )
         raise typer.BadParameter("Supply a document source or --example, exactly once.")
     if rich and pdf_backend not in (None, PdfBackend.docling):
+        if as_json:
+            emit_error(
+                "invalid_argument",
+                "--rich requires --pdf-backend docling.",
+                as_json=True,
+                exit_code=EXIT_USAGE,
+            )
         raise typer.BadParameter("--rich requires --pdf-backend docling.")
-    workspace = load_config().config.get_rag_workspace().resolve()
+
+    config = _load_config_safe(as_json=as_json).config
     try:
-        path = install_example(workspace) if source is None else source.expanduser().resolve()
-        index_documents(
+        target_workspace, record = resolve_workspace(config, corpus, require_writable=True)
+    except StructuredCLIError as exc:
+        _handle_structured_error(exc, as_json=as_json)
+
+    messages: list[str] = []
+    reporter = messages.append if as_json else typer.echo
+    try:
+        path = (
+            install_example(target_workspace) if source is None else source.expanduser().resolve()
+        )
+        summary = index_documents(
             path,
-            workspace,
+            target_workspace,
             pdf_backend="docling" if rich else (pdf_backend.value if pdf_backend else None),
             ocr_engine=ocr_engine.value if ocr_engine else None,
             update=update,
-            report=typer.echo,
+            report=reporter,
         )
     except (RuntimeError, ValueError, ImportError, OSError, sqlite3.Error, tarfile.TarError) as exc:
+        if _is_offline_exc(exc):
+            emit_error(
+                "offline_mode",
+                f"Could not index documents: {exc}",
+                as_json=as_json,
+                exit_code=EXIT_OFFLINE,
+            )
+        if as_json:
+            if isinstance(exc, ImportError) or isinstance(exc.__cause__, ImportError):
+                code, code_exit = "dependency_missing", EXIT_ERROR
+            elif isinstance(exc, ValueError):
+                code, code_exit = "invalid_argument", EXIT_USAGE
+            else:
+                code, code_exit = "internal_error", EXIT_ERROR
+            emit_error(
+                code,
+                f"Could not index documents: {exc}",
+                as_json=True,
+                exit_code=code_exit,
+            )
         typer.echo(f"Could not index documents: {exc}", err=True)
         raise typer.Exit(1) from exc
+
+    if as_json:
+        emit_json(
+            {
+                "corpus": record.name if record else corpus,
+                "workspace": str(target_workspace),
+                "source": str(path),
+                "hf_cache": str(model_cache(target_workspace)),
+                "papers": summary["papers"],
+                "chunks": summary["chunks"],
+                "added": summary["added"],
+                "messages": messages,
+            }
+        )
 
 
 @app.command()
@@ -208,50 +886,58 @@ def models(
     with_pdf: Annotated[
         bool, typer.Option("--with-pdf", help="Include the Granite-Docling PDF model.")
     ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
 ) -> None:
     """Show local embedding model availability and download sizes."""
-    path = load_config().config.get_rag_workspace()
-    for check in check_models(path, with_pdf=with_pdf):
-        typer.echo(check.message)
+    path = _load_config_safe(as_json=as_json).config.get_rag_workspace()
+    cache = model_cache(path)
+    checks = check_models(path, with_pdf=with_pdf)
+    if not as_json:
+        for check in checks:
+            typer.echo(check.message)
+
+    downloaded_messages: list[str] = []
     if download:
         try:
             for message in prepare_models(path, with_pdf=with_pdf):
-                typer.echo(message)
+                if as_json:
+                    downloaded_messages.append(message)
+                else:
+                    typer.echo(message)
         except RuntimeError as exc:
+            if _is_offline_exc(exc):
+                emit_error(
+                    "offline_mode",
+                    str(exc),
+                    as_json=as_json,
+                    exit_code=EXIT_OFFLINE,
+                )
+            if as_json:
+                code = (
+                    "dependency_missing"
+                    if isinstance(exc.__cause__, ImportError)
+                    else "internal_error"
+                )
+                emit_error(code, str(exc), as_json=True, exit_code=EXIT_ERROR)
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
+        if as_json:
+            checks = check_models(path, with_pdf=with_pdf)
 
-
-@app.command()
-def retrieve(
-    query: Annotated[str, typer.Argument(help="Question to look up in the local index.")],
-) -> None:
-    """Print matching passages and their sources without an LLM endpoint."""
-    config = load_config().config
-    try:
-        provider = LitkitProvider(
-            config.get_rag_workspace(), config.rag_top_papers, config.rag_top_chunks
-        )
-        chunks = provider.retrieve(query)
-    except LitkitError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    if not chunks:
-        typer.echo("No passages found.", err=True)
-        raise typer.Exit(1)
-    for chunk in chunks:
-        source = " · ".join(
-            filter(
-                None,
-                [
-                    chunk.paper_title,
-                    chunk.pmcid,
-                    chunk.pmid,
-                    source_location(chunk.source_path, chunk.page),
+    if as_json:
+        emit_json(
+            {
+                "hf_cache": str(cache),
+                "all_ready": all(c.passed for c in checks),
+                "models": [
+                    {"ready": c.passed, "message": c.message, "detail": c.detail} for c in checks
                 ],
-            )
+                "messages": downloaded_messages,
+            }
         )
-        typer.echo(f"{source or 'Untitled source'} [chunk {chunk.chunk_id}]\n{chunk.text}\n")
 
 
 @app.command()
@@ -270,16 +956,39 @@ def doctor(
             "--retrieval", help="Check only the local models and index (no endpoint or key needed)."
         ),
     ] = False,
+    corpus: Annotated[
+        str | None,
+        typer.Option("--corpus", help="Named corpus to diagnose.", envvar="CHATTY_CORPUS"),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON output."),
+    ] = False,
 ) -> None:
     """Check local retrieval and LLM endpoint configuration."""
-    config_with_sources = load_config()
+    config_with_sources = _load_config_safe(as_json=as_json)
+    try:
+        target_workspace, record = resolve_workspace(config_with_sources.config, corpus)
+    except StructuredCLIError as exc:
+        _handle_structured_error(exc, as_json=as_json)
+
     result = run_doctor(
         config_with_sources,
         verbose=verbose,
         skip_connectivity=skip_connectivity,
         retrieval_only=retrieval,
+        workspace=target_workspace if corpus is not None else None,
     )
-    typer.echo(format_doctor_result(result, verbose=verbose))
+    if as_json:
+        emit_json(
+            doctor_result_to_dict(
+                result,
+                workspace=target_workspace,
+                corpus=record.name if record else corpus,
+            )
+        )
+    else:
+        typer.echo(format_doctor_result(result, verbose=verbose))
     raise SystemExit(result.exit_code)
 
 
@@ -291,7 +1000,7 @@ def print_config(
     ] = True,
 ) -> None:
     """Show resolved configuration (secrets redacted)."""
-    config_with_sources = load_config()
+    config_with_sources = _load_config_safe()
 
     if show_sources:
         typer.echo("Configuration:")

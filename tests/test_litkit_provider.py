@@ -1311,11 +1311,13 @@ class TestLitkitProviderMultiQuery:
                     print(event, file=stream)
 
             def get_runtime():
+                record("runtime")
                 cache = Path(os.environ["LITKIT_WORKSPACE"]) / "hf_cache"
                 os.environ.setdefault("HF_HOME", str(cache))
 
             def model(name):
-                assert Path(os.environ["HF_HOME"]) == Path(os.environ["LITKIT_WORKSPACE"]) / "hf_cache"
+                expected = (Path.home() / ".cache" / "chatty-suite" / "hf_cache").resolve()
+                assert Path(os.environ["HF_HOME"]).resolve() == expected
 
                 record(name)
                 return name, {}
@@ -1350,6 +1352,7 @@ class TestLitkitProviderMultiQuery:
         assert [c.chunk_id for c in chunks] == [8, 3, 5, 6, 7]
         assert set(papers) == ({300} if reuse else {100, 200})
         events = (package / "events").read_text().splitlines()
+        assert events[0] == "runtime"
         assert events.count("init") == 1
         assert events.count("paper") == (0 if reuse else 1)
         assert events.count("shortlist") == (0 if reuse else 2)

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from chatty.client.openai_client import Message
 from chatty.core.citations import cited_turns
 from chatty.core.conversation import Conversation
+from chatty.rag.models import model_cache
 from chatty.rag.provider import RAGMetadata, RAGSource, source_location
 from chatty.rag.rewriter import MODE_NEW_TOPIC, MODE_REFERENCE, QueryRewriter
 
@@ -60,6 +61,15 @@ from itertools import zip_longest
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 os.environ["LITKIT_WORKSPACE"] = sys.argv[1]
 
+def _to_int(value):
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def read_chunks(conn, chunk_ids):
     # get_chunks returns the available rows in the order requested.
     chunks_data = get_chunks(conn, chunk_ids)
@@ -67,29 +77,53 @@ def read_chunks(conn, chunk_ids):
     for i, chunk_data in enumerate(chunks_data):
         if isinstance(chunk_data, dict):
             chunk_id = chunk_data.get("id", chunk_ids[i] if i < len(chunk_ids) else 0)
+            paper_id = chunk_data.get("paper_id")
+            chunk_ord = chunk_data.get("ord")
             text = chunk_data.get("text", "")
             paper_title = chunk_data.get("paper_title", chunk_data.get("title", ""))
             pmid = chunk_data.get("pmid")
             pmcid = chunk_data.get("pmcid")
             source_path = chunk_data.get("source_path")
             page = chunk_data.get("page")
+            section = chunk_data.get("section")
+            doi = chunk_data.get("doi")
+            year = chunk_data.get("year")
+            authors = chunk_data.get("authors")
+            journal = chunk_data.get("journal")
+            doc_id = chunk_data.get("doc_id")
         else:
             chunk_id = getattr(chunk_data, "id", chunk_ids[i] if i < len(chunk_ids) else 0)
+            paper_id = getattr(chunk_data, "paper_id", None)
+            chunk_ord = getattr(chunk_data, "ord", None)
             text = getattr(chunk_data, "text", "")
             paper_title = getattr(chunk_data, "paper_title", getattr(chunk_data, "title", ""))
             pmid = getattr(chunk_data, "pmid", None)
             pmcid = getattr(chunk_data, "pmcid", None)
             source_path = getattr(chunk_data, "source_path", None)
             page = getattr(chunk_data, "page", None)
+            section = getattr(chunk_data, "section", None)
+            doi = getattr(chunk_data, "doi", None)
+            year = getattr(chunk_data, "year", None)
+            authors = getattr(chunk_data, "authors", None)
+            journal = getattr(chunk_data, "journal", None)
+            doc_id = getattr(chunk_data, "doc_id", None)
 
         chunks.append({
-            "chunk_id": int(chunk_id) if chunk_id else 0,
+            "chunk_id": _to_int(chunk_id) or 0,
+            "paper_id": _to_int(paper_id),
+            "chunk_ord": _to_int(chunk_ord),
             "text": str(text),
             "paper_title": str(paper_title),
             "pmid": str(pmid) if pmid else None,
             "pmcid": str(pmcid) if pmcid else None,
             "source_path": source_path,
-            "page": page,
+            "page": _to_int(page),
+            "section": str(section) if section else None,
+            "doi": str(doi) if doi else None,
+            "year": _to_int(year),
+            "authors": str(authors) if authors else None,
+            "journal": str(journal) if journal else None,
+            "doc_id": str(doc_id) if doc_id else None,
         })
 
     return chunks
@@ -215,6 +249,15 @@ class RetrievedChunk:
     pmcid: str | None = None
     source_path: str | None = None
     page: int | None = None
+    paper_id: int | None = None
+    chunk_ord: int | None = None
+    section: str | None = None
+    score: float | None = None
+    doi: str | None = None
+    year: int | None = None
+    authors: str | None = None
+    journal: str | None = None
+    doc_id: str | None = None
 
 
 class LitkitProvider:
@@ -382,7 +425,11 @@ class LitkitProvider:
                 input=json.dumps({"queries": queries, "paper_ids": reuse_paper_ids}),
                 capture_output=True,
                 encoding="utf-8",
-                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                env={
+                    **os.environ,
+                    "HF_HOME": str(model_cache(self._workspace)),
+                    "PYTHONIOENCODING": "utf-8",
+                },
                 close_fds=True,  # Close all fds - avoids inheritance issues
                 timeout=timeout,  # Preserve the two-minute allowance per query.
             )
@@ -419,6 +466,14 @@ class LitkitProvider:
                     pmcid=d["pmcid"],
                     source_path=d.get("source_path"),
                     page=d.get("page"),
+                    paper_id=d.get("paper_id"),
+                    chunk_ord=d.get("chunk_ord"),
+                    section=d.get("section"),
+                    doi=d.get("doi"),
+                    year=d.get("year"),
+                    authors=d.get("authors"),
+                    journal=d.get("journal"),
+                    doc_id=d.get("doc_id"),
                 )
                 for d in chunk_dicts
             ]
