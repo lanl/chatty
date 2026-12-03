@@ -9,6 +9,7 @@ import tarfile
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 
 def check(workspace: Path) -> None:
@@ -47,9 +48,11 @@ def check(workspace: Path) -> None:
             for row in rows
         ), (args, rows)
 
-    def read(*args: str) -> dict:
+    def read(*args: str) -> dict[str, Any]:
         output = subprocess.check_output([*args, "--json"], env=env, timeout=60)
-        return json.loads(output)
+        payload = json.loads(output)
+        assert isinstance(payload, dict), (args, payload)
+        return payload
 
     # Both installed commands must return evidence that the other can reopen.
     suite = read("chatty", "retrieve", '"17 mL"', "--mode", "exact")["results"]

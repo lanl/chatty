@@ -170,7 +170,9 @@ class TestCitationHandles:
         def read(*args: str) -> dict[str, Any]:
             result = runner.invoke(app, [*args, *flags])
             assert result.exit_code == 0, result.output
-            return json.loads(result.stdout)
+            payload = json.loads(result.stdout)
+            assert isinstance(payload, dict)
+            return payload
 
         [hit] = read("retrieve", "SH2", "--mode", "exact", "--limit", "1")["results"]
         assert (hit["handle"], hit["source_path"], hit["page"]) == (
