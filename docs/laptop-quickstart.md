@@ -13,7 +13,7 @@ chatty retrieve "How do I level the base?"
 
 Look for **Rain gauge setup**, **manuals/gauge.pdf, p. 2**, and the passage “Level the base.” Open the second physical page of the PDF to check the citation. Retrieval works without an API key.
 
-The first build downloads SPECTER2 and all-MPNet-base-v2 (about 880 MB together). Chatty stores them under `~/Chatty/workspace/hf_cache` by default. To choose another workspace, set the top-level `rag_workspace` in `~/.config/chatty/config.toml`. An explicit `CHATTY_RAG_WORKSPACE` takes precedence over `LITKIT_WORKSPACE` and the configured path. `chatty workspace` prints the selection. To share model files across workspaces, set `HF_HOME` to the parent of an existing `hub` cache.
+The first build downloads SPECTER2 and all-MPNet-base-v2 (about 880 MB together). Chatty stores them in a shared Hugging Face cache under `~/.cache/chatty-suite/hf_cache` by default (override with `HF_HOME`), so models are downloaded once across all workspaces and named corpora. A workspace indexed by an earlier release keeps using its own `hf_cache` folder until the shared cache exists. To choose another default workspace, set the top-level `rag_workspace` in `~/.config/chatty/config.toml`. An explicit `CHATTY_RAG_WORKSPACE` takes precedence over `LITKIT_WORKSPACE` and the configured path. `chatty workspace` prints the selection. To manage multiple isolated topic corpora, use `chatty corpus create <name>` and pass `--corpus <name>` to `chatty index`, `chatty retrieve`, `chatty search papers`, `chatty context`, `chatty paper`, `chatty doctor`, and `chatty chat`.
 
 - For scientific PDFs, use `chatty index YOUR_FOLDER --rich` to download IBM Granite-Docling and extract equations, tables and scans. The managed model uses PyTorch. With the pinned PyTorch 2.6 runtime on macOS, PDF conversion runs on CPU and LitKit can still use MPS for embeddings. To prefetch it and both embedding models, run `chatty models --download --with-pdf`. Set `HF_HUB_OFFLINE=1` to require cached models.
 - For fast conversion and per-page OCR, use `--pdf-backend fast`. Apple Vision is available on supported Macs. Tesseract requires a local executable and language data. Select an engine with `--ocr-engine vision`, `tesseract`, `auto` or `off`. The importer reports unreadable files and skipped scans.
@@ -42,6 +42,7 @@ The standalone commands below work with laptop suite 2026.11.4 or later (2026.12
 ```bash
 workspace="$(chatty workspace --example)"
 export LITKIT_WORKSPACE="$workspace"
+export HF_HOME="${HF_HOME:-$HOME/.cache/chatty-suite/hf_cache}"
 export LITKIT_FORCE_DEVICE=cpu
 ```
 
@@ -52,6 +53,7 @@ export LITKIT_FORCE_DEVICE=cpu
 $env:PYTHONIOENCODING = 'utf-8'
 $workspace = chatty workspace --example
 $env:LITKIT_WORKSPACE = $workspace
+if (-not $env:HF_HOME) { $env:HF_HOME = Join-Path $HOME '.cache\chatty-suite\hf_cache' }
 $env:LITKIT_FORCE_DEVICE = 'cpu'
 ```
 

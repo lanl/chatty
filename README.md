@@ -351,9 +351,36 @@ Once configured, chatty automatically retrieves relevant documents for each quer
 
 ```bash
 chatty chat
-# Type: "What are the mechanisms of HIV infection?"
-# chatty retrieves relevant papers → injects context → LLM responds with citations
+# Or target a specific named corpus directly:
+chatty chat --corpus kras-signaling
 ```
+
+### Named Corpora & Structured `--json` CLI (AI-Agent Ready)
+
+Manage multiple isolated topic corpora under `~/Chatty/corpora/<name>/` (configurable via `corpora_dir` / `CHATTY_CORPORA_DIR`) while sharing a single global Hugging Face model cache (`~/.cache/chatty-suite/hf_cache`, unless `HF_HOME` is explicitly set):
+
+```bash
+chatty corpus create kras-signaling --description "Mutant KRAS MAPK/PI3K signaling"
+chatty corpus attach pmc-oa --path /mnt/pmc-oa --read-only
+chatty corpus list --json
+chatty corpus status kras-signaling --json
+chatty index ./papers --corpus kras-signaling --json
+chatty corpus delete kras-signaling --yes --json
+```
+
+All progressive-disclosure retrieval commands support `--corpus <name>` and `--json` (with deterministic exit codes and structured JSON errors on stderr):
+
+```bash
+chatty search papers "KRAS G12C" --corpus kras-signaling --limit 20 --json
+chatty retrieve "KRAS G12C k_off" --corpus kras-signaling --mode hybrid --section Methods --limit 10 --max-chars 8000 --json
+chatty context 1 14 --window 2 --corpus kras-signaling --json
+chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --json
+chatty doctor --retrieval --corpus kras-signaling --json
+```
+
+`search papers` also takes `--year-from` and `--year-to`. They need publication years in the index, which LitKit records once lanl/litkit#46 lands; until then they match no papers and report a warning.
+
+See [docs/agent-skill/SKILL.md](docs/agent-skill/SKILL.md) for the companion agent skill guide documenting safe workflows and verifiable citation handles.
 
 ### Technical Note: Subprocess Isolation
 

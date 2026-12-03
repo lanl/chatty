@@ -117,12 +117,16 @@ export_path = "./exports"
 # Install the RAG dependencies with `uv sync --python 3.12 --extra rag --extra litkit`.
 # rag_provider = "none"
 
-# litkit workspace path
+# litkit workspace path (default workspace when --corpus is not specified)
 # CHATTY_RAG_WORKSPACE and LITKIT_WORKSPACE override this setting, in that order.
 # The default is ~/Chatty/workspace. Run chatty workspace to see the selected path.
 # The workspace must contain pre-built FAISS indices and SQLite database.
-# Build indices with: litkit --build-only --faiss-writer
-# rag_workspace = "~/litkit/workspace"
+# Build indices with: chatty index YOUR_FOLDER (or litkit --build-only --faiss-writer)
+# rag_workspace = "~/Chatty/workspace"
+
+# Root directory for isolated named corpora (chatty corpus create/list/attach)
+# CHATTY_CORPORA_DIR overrides this setting.
+# corpora_dir = "~/Chatty/corpora"
 
 # Retrieval parameters
 # rag_top_papers: Number of papers to shortlist in stage 1 (range: 1-5000)
@@ -157,8 +161,11 @@ export_path = "./exports"
 
 # Environment variables (alternative to config file):
 #   CHATTY_RAG_PROVIDER   - "none" or "litkit"
-#   CHATTY_RAG_WORKSPACE  - path to litkit workspace
-#   LITKIT_WORKSPACE      - also accepted for workspace path
+#   CHATTY_RAG_WORKSPACE  - path to default litkit workspace
+#   CHATTY_CORPORA_DIR    - root directory for named corpora (default ~/Chatty/corpora)
+#   CHATTY_CORPUS         - default named corpus for CLI commands
+#   HF_HOME               - shared Hugging Face cache (default ~/.cache/chatty-suite/hf_cache)
+#   LITKIT_WORKSPACE      - also accepted for default workspace path
 #   CHATTY_RAG_TOP_PAPERS - stage 1 paper count
 #   CHATTY_RAG_TOP_CHUNKS - stage 2 chunk count
 #   CHATTY_RAG_REWRITE_ENABLED - enable/disable query rewriting

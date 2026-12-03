@@ -455,10 +455,12 @@ def exercise_upgrade(
         assert command_path(name, work, env).resolve().parent.parent == original
         assert fresh_shell(f"{name} --version", work, env).split()[-1] == version
 
+    shared_cache = user_home / ".cache/chatty-suite/hf_cache"
+    hf_cache = shared_cache if shared_cache.is_dir() else quickstart / "hf_cache"
     offline = {
         **env,
         "LITKIT_FORCE_DEVICE": "cpu",
-        "HF_HOME": str(quickstart / "hf_cache"),
+        "HF_HOME": str(hf_cache),
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "PYTHONUTF8": "1",

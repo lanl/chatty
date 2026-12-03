@@ -18,6 +18,7 @@ CHECK_KEY_FILE_MODE = os.name != "nt"
 # Default system prompt for non-RAG mode
 DEFAULT_SYSTEM_PROMPT = "You are a helpful assistant."
 DEFAULT_RAG_WORKSPACE = "~/Chatty/workspace"
+DEFAULT_CORPORA_DIR = "~/Chatty/corpora"
 
 # Default system prompt when RAG is enabled (litkit-style)
 # Instructs the LLM to cite sources using turn-prefixed format [T.N]
@@ -208,6 +209,7 @@ class Config(BaseSettings):
         default=DEFAULT_RAG_WORKSPACE,
         validation_alias=AliasChoices("CHATTY_RAG_WORKSPACE", "LITKIT_WORKSPACE"),
     )
+    corpora_dir: str = DEFAULT_CORPORA_DIR
     rag_top_papers: int = 500  # Stage 1: papers to shortlist
     rag_top_chunks: int = 30  # Stage 2: chunks for LLM context
     # v0.4.2: LLM-based query rewriting for multi-turn RAG
@@ -298,6 +300,7 @@ class Config(BaseSettings):
             "transcript_path": self.transcript_path,
             "rag_provider": self.rag_provider,
             "rag_workspace": self.rag_workspace or "(not set)",
+            "corpora_dir": self.corpora_dir,
             "rag_top_papers": str(self.rag_top_papers),
             "rag_top_chunks": str(self.rag_top_chunks),
             "session_path": self.session_path,
@@ -324,6 +327,10 @@ class Config(BaseSettings):
     def get_rag_workspace(self) -> Path:
         """Return the configured LitKit workspace, expanding a home-relative path."""
         return Path(self.rag_workspace or DEFAULT_RAG_WORKSPACE).expanduser()
+
+    def get_corpora_dir(self) -> Path:
+        """Return the root directory for named corpora, expanding ~."""
+        return Path(self.corpora_dir or DEFAULT_CORPORA_DIR).expanduser()
 
     def get_effective_system_prompt(self) -> str:
         """Get the effective system prompt based on RAG configuration.
@@ -444,6 +451,7 @@ def format_config_with_sources(config_with_sources: ConfigWithSources) -> str:
         "transcript_path": config.transcript_path,
         "rag_provider": config.rag_provider,
         "rag_workspace": config.rag_workspace or "(not set)",
+        "corpora_dir": config.corpora_dir,
         "rag_top_papers": str(config.rag_top_papers),
         "rag_top_chunks": str(config.rag_top_chunks),
         "session_path": config.session_path,

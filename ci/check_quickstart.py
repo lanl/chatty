@@ -36,6 +36,9 @@ def check(workspace: Path, *, advanced: bool = False) -> None:
         encoding="utf-8",
     )
     env["CHATTY_CONFIG"] = str(config)
+    if advanced:
+        # Isolate the model cache for cold-cache assertions in --advanced mode.
+        env["HF_HOME"] = str(workspace / "hf_cache")
     if windows:
         # PowerShell 5.1 pipes use a legacy code page unless both ends select UTF-8.
         # In the advanced flow the guide itself must set this for its workspace pipe.
