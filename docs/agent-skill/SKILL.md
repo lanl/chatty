@@ -17,18 +17,18 @@ chatty doctor --retrieval --corpus kras-signaling --json
 
 Status reports the workspace path, row counts, index readiness and metadata columns. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
-For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. Indexing needs the suite's indexing tools and embedding models.
+For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. This example uses searchable PDFs, so the fast PDF backend is sufficient. Indexing needs the suite's indexing tools and embedding models.
 
 ```bash
 chatty corpus create field-manuals --json
-chatty index ./documents --corpus field-manuals --json
+chatty index ./documents --corpus field-manuals --pdf-backend fast --json
 ```
 
 Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
 ## 2. Preview online paper fetches
 
-With text-fetch 0.4.0 or later, preview a search with `text-fetch fetch` and `--dry-run --json`. Inspect the matched and selected counts and sample titles. Set a positive `--max-papers` per source and `--max-expansion` for citation expansion. To download the selected papers, repeat the capped fetch without `--dry-run` and pass `--yes --json`. On older releases, check `text-fetch fetch --help` for supported preview options.
+With text-fetch 0.4.0 or later, preview a search with `text-fetch fetch` and `--dry-run --json`. Inspect the matched and selected counts and sample titles. Set a positive `--max-papers` per source and `--max-expansion` for citation expansion. To download, run the capped search without `--dry-run` and pass `--yes --json`. To fetch the exact Europe PMC citation expansion you previewed, pass its saved plan to `--from-plan`. On older releases, check `text-fetch fetch --help` for supported preview options.
 
 Set `HF_HUB_OFFLINE=1` for offline work. Network fetches then report `offline_mode` (text-fetch exit 4). Local indexing can use previously downloaded models in the shared cache (`HF_HOME`, default `~/.cache/chatty-suite/hf_cache`).
 
@@ -56,14 +56,20 @@ Cite the exact handle from the evidence, such as `pmcid:PMC1234567#chunk:2`. Oth
 
 ## 4. Find an instruction in a manual or policy
 
-Retrieve a distinctive instruction, then inspect its section for prerequisites and exceptions. For example, a gauge installation procedure can span several physical pages.
+Retrieve a distinctive instruction and expand it using the returned handle and chunk ordinal. In the laptop quickstart's `manuals/gauge.pdf`, “Level the base.” is on physical page 2.
 
 ```bash
 chatty retrieve "level the base" --corpus field-manuals --mode exact --limit 3 --max-chars 2000 --json
-chatty paper file:manuals/gauge.pdf --corpus field-manuals --section Installation --max-chars 4000 --json
+chatty context file:manuals/gauge.pdf#p:2 1 --window 1 --corpus field-manuals --json
 ```
 
-Copy the passage's returned `handle`, for example `file:manuals/gauge.pdf#p:2`, so the reader can open the cited page. Use the returned `#chunk:` handle for a passage without a recorded page. Choose a section heading from the document's `available_sections`; when headings are unavailable, expand the retrieved chunk with its ordinal.
+Copy `file:manuals/gauge.pdf#p:2` from the matching passage so the reader can open the cited page. PDFs can have page numbers even when their headings were not indexed.
+
+For a Markdown policy, inspect the heading that sets the prerequisites or exceptions. For example, if the corpus also contains `field-policy.md` with an `## Installation` heading, read that section and cite its returned `#chunk:` handle. Omit the section filter to discover headings in `paper.available_sections`.
+
+```bash
+chatty paper file:field-policy.md --corpus field-manuals --section Installation --max-chars 4000 --json
+```
 
 ## 5. Handle JSON results and errors
 

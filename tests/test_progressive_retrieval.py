@@ -113,7 +113,7 @@ def _seed_corpus(
                 INSERT INTO papers VALUES
                     (1, 'manuals/gauge.pdf', '', '', 'Rain gauge setup', 'Install the copper gauge.', 'manuals/gauge.pdf', 1);
                 INSERT INTO chunks VALUES
-                    (10, 1, 0, 'Installation\nLevel the base carefully before rainfall measurement.', 2, 1),
+                    (10, 1, 0, 'Methods\nLevel the base carefully before rainfall measurement.', 2, 1),
                     (11, 1, 1, '| Day | Rain (mm) |\n| --- | --- |\n| Mon | 17 |', 3, 1);
                 """
             )
@@ -520,7 +520,7 @@ class TestContextAndPaperCLI:
                 "--corpus",
                 "legacy-paper",
                 "--section",
-                "Installation",
+                "Methods",
                 "--tables",
                 "--json",
             ],
@@ -580,7 +580,17 @@ def test_agent_skill_example(args: list[str]) -> None:
         conn.execute("UPDATE papers SET year = NULL")
         conn.commit()
     if args[:2] != ["corpus", "create"]:
-        _seed_corpus("field-manuals", extended_schema=False, with_faiss=False)
+        manuals = _seed_corpus("field-manuals", with_faiss=False)
+        with closing(sqlite3.connect(manuals / "sqlite/litkit.sqlite3")) as conn:
+            conn.executescript("""
+                INSERT INTO papers (id, title, source_path) VALUES
+                    (4, 'Rain gauge setup', 'manuals/gauge.pdf'),
+                    (5, 'Field policy', 'field-policy.md');
+                INSERT INTO chunks (id, paper_id, ord, text, page, section) VALUES
+                    (400, 4, 0, 'Rain gauge setup', 1, NULL),
+                    (401, 4, 1, 'Level the base.', 2, NULL),
+                    (500, 5, 0, 'Inspect the mounting bracket.', NULL, 'Installation');
+            """)
 
     res = runner.invoke(app, args)
     # The fixture supports exact retrieval and has no FAISS indices or model cache.
@@ -604,11 +614,12 @@ def test_agent_skill_example(args: list[str]) -> None:
             expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
             assert expected in [hit["handle"] for hit in data["results"] if hit["text"]]
         case ["context", *_]:
-            assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [f"{paper}#chunk:2"]
+            expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
+            assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [expected]
         case ["paper", *_] if data["corpus"] == "field-manuals":
-            assert any(
-                c["handle"] == page and "Level the base" in c["text"] for c in data["chunks"]
-            )
+            assert data["section"] == "Installation"
+            assert data["chunks"][0]["text"] == "Inspect the mounting bracket."
+            assert data["chunks"][0]["handle"] == "file:field-policy.md#chunk:0"
         case ["paper", *_]:
             assert any(c["section"] == "Methods" for c in data["chunks"])
             assert any("0.015" in t["text"] for t in data["tables"])
