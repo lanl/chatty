@@ -1,6 +1,6 @@
 # Index a folder and retrieve your first passage
 
-The single-command workflow is available from a checkout with Python 3.12 and uv. From the checkout, install the indexing tools with `uv sync --locked --python 3.12 --extra index`, then activate the environment (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`). The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) currently supplies Chatty 0.4.8 with the older importer. For that installation, follow [Advanced / Custom Pipelines](#advanced--custom-pipelines).
+The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) supplies everything on this page, starting with laptop suite 2026.12.3. To work from a checkout instead, install the indexing tools with Python 3.12 and uv (`uv sync --locked --python 3.12 --extra index`), then activate the environment (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`). Earlier suites lack `chatty index`. For those, follow [Advanced / Custom Pipelines](#advanced--custom-pipelines).
 
 ## Index and search
 
@@ -68,4 +68,4 @@ chatty doctor --retrieval
 chatty retrieve "How do I level the base?"
 ```
 
-Replace the sample input with your document folder. On the published 2026.12.2 suite, PDFs need a searchable text layer. For native JATS, use `text-fetch tarball create --xml-dir YOUR_XML_FOLDER --out YOUR_ARCHIVE.tar.gz` and pass its containing directory to LitKit.
+Replace the sample input with your document folder. Scanned PDF pages need an OCR engine: Apple Vision on macOS 14 or later, or a local Tesseract installation. Suites before 2026.12.3 import only PDFs with a searchable text layer. For native JATS, use `text-fetch tarball create --xml-dir YOUR_XML_FOLDER --out YOUR_ARCHIVE.tar.gz` and pass its containing directory to LitKit.

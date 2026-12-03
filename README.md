@@ -18,24 +18,23 @@ Minimal Linux installations also need curl, CA certificates, tar, gzip, Perl and
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.ps1)))
 ```
 
 Open a fresh terminal (or run the `export PATH` command printed by the Linux or macOS installer; on Windows, close all Windows Terminal windows first).
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
-The 2026.12.2 installer above supplies Chatty 0.4.8, text-fetch 0.3.4 and LitKit 0.3.36.
+The 2026.12.3 installer above supplies Chatty 0.5.0, text-fetch 0.4.0 and LitKit 0.4.0.
 
-Your first corpus search needs no API key. From a source checkout with the indexing dependencies,
-`chatty index --example` builds a searchable sample, and `chatty index YOUR_FOLDER` imports your
-own documents. The published 2026.12.2 suite uses the standalone importer and index builder.
-Follow the [laptop quickstart](docs/laptop-quickstart.md) for both workflows.
+Your first corpus search needs no API key. `chatty index --example` builds a searchable sample,
+and `chatty index YOUR_FOLDER` imports your own documents. Follow the
+[laptop quickstart](docs/laptop-quickstart.md).
 
 **Install layout, upgrades, and lifecycle.** On Linux and macOS, commands are linked into `~/.local/bin`
 (`chatty`, `text-fetch`, `litkit`, refusing to overwrite unrelated files), and the private Python
@@ -52,12 +51,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/73bdf01af6eff1a0a1627fbde0df0eecc05c7827/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
@@ -66,7 +65,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.12.2 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.2/manifest.json)
+The [laptop-2026.12.3 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.3/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 

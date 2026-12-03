@@ -319,7 +319,7 @@ def test_linux_bootstrap_and_verified_lock(tmp_path: Path, target: str, machine:
     active = (root / "current").resolve(strict=True)
     assert (
         subprocess.check_output([active / "chatty", "--version"], text=True).strip()
-        == "chatty 0.4.8"
+        == f"chatty {suite.versions['chatty']}"
     )
     suite.run(env=env).check_returncode()
     assert (root / "current").resolve(strict=True) == active
@@ -400,9 +400,9 @@ def test_fresh_install_xdg_layout_and_summary(harness: FakeInstallerHarness) -> 
     # 5 structured progress steps + actionable summary
     for step in ("[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"):
         assert step in res.stdout, res.stdout
-    assert "chatty 0.4.8" in res.stdout
-    assert "text-fetch 0.3.4" in res.stdout
-    assert "litkit 0.3.36" in res.stdout
+    assert f"chatty {harness.versions['chatty']}" in res.stdout
+    assert f"text-fetch {harness.versions['text-fetch']}" in res.stdout
+    assert f"litkit {harness.versions['litkit']}" in res.stdout
     assert 'export PATH="$HOME/.local/bin:$PATH"' in res.stdout
     # Verbose pip/shasum output goes to install.log, not stdout
     assert "fake pip install verbose line" not in res.stdout
@@ -659,7 +659,7 @@ def test_status_and_uninstall_lifecycle(harness: FakeInstallerHarness) -> None:
     assert status.returncode == 0, status.stderr
     assert "Status:    installed" in status.stdout
     assert f"Suite tag: {harness.tag}" in status.stdout
-    assert "chatty 0.4.8 (linked)" in status.stdout
+    assert f"chatty {harness.versions['chatty']} (linked)" in status.stdout
     assert "Disk use:" in status.stdout
 
     # Uninstall via `/bin/sh -c "$installer" sh --uninstall` (the README invocation)
