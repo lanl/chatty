@@ -1,8 +1,6 @@
 # chatty
 
-A terminal UI chatbot for OpenAI-compatible endpoints, built with [Textual](https://textual.textualize.io/).
-
-Designed for laptop and HPC environments where browser-based UIs aren't practical.
+Build a searchable corpus from papers, PDFs, Markdown or plain text. Retrieve passages with citations through the JSON CLI, or discuss them in a terminal chat UI connected to an OpenAI-compatible endpoint. Chatty runs on laptops and HPC systems.
 
 ## Installation
 
@@ -377,9 +375,9 @@ chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
-`search papers` also takes `--year-from` and `--year-to`. They need publication years in the index, which LitKit records once lanl/litkit#46 lands; until then they match no papers and report a warning.
+`search papers` also takes `--year-from` and `--year-to`. Use them when the index contains publication years. Check `metadata_columns.papers` in the corpus status report. Older indexes without a `year` column return an empty result and a warning for year filters.
 
-See [docs/agent-skill/SKILL.md](docs/agent-skill/SKILL.md) for the companion agent skill guide documenting safe workflows and verifiable citation handles.
+Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. This command is available in source builds after laptop suite 2026.12.3. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
 ### Technical Note: Subprocess Isolation
 

@@ -1,104 +1,87 @@
 ---
-name: chatty-literature
-description: Safe, auditable scientific literature search, named corpus management, and progressive evidence retrieval using the chatty-suite structured --json CLI.
+name: chatty-corpus
+description: Build and search local corpora of scientific papers, manuals, policies and procedures. Use Chatty's JSON CLI to find passages, inspect sections and tables, and cite a source page or chunk.
 ---
 
-# Chatty Suite Literature & Corpus Workflow
+# Search and cite a corpus with Chatty
 
-Use this skill whenever you need to inspect local scientific corpora, index new literature, or cite primary mechanistic/biochemical evidence (rate constants, binding affinities, mutations, assay conditions, equations, tables) with verifiable handles.
+Use the non-interactive commands below with `--json`. They work without a chat endpoint or API key. The corpus names, paper ID and chunk ordinal in the examples are illustrative. Substitute names from your registry and identifiers from your own search results.
 
-Always pass `--json` for machine-readable stdout. Never run interactive `chatty chat` inside an automated agent session.
-
-## 1. Reuse Existing Corpora First
-
-Before creating a corpus or fetching new papers, inspect what is already available:
+## 1. Choose a corpus
 
 ```bash
 chatty corpus list --json
-chatty corpus status <name> --json
-chatty doctor --retrieval --corpus <name> --json
+chatty corpus status kras-signaling --json
+chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
-- All corpora share one Hugging Face model cache (`${HF_HOME:-~/.cache/chatty-suite/hf_cache}`), so models are downloaded once.
-- Local corpora live under `~/Chatty/corpora/<name>/` (configurable via `corpora_dir` / `CHATTY_CORPORA_DIR`) with strict on-disk isolation (`corpus.json`, `sources/`, `tars/`, `sqlite/`, `indices/`).
-- Attached corpora (`chatty corpus attach <name> --path <dir> --read-only`) point to shared or HPC-built indices. Never attempt to write to or index into a `read_only` corpus.
-- Always pass `--yes` with `chatty corpus delete <name> --yes --json` (without `--yes`, non-interactive invocations fail fast with `confirmation_required`). Deleting an attached corpus only detaches it and preserves external files.
+Status reports the workspace path, row counts, index readiness and metadata columns. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
-## 2. Dry-Run & Cap Online Fetches Before Downloading
+For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. This example uses searchable PDFs, so the fast PDF backend is sufficient. Indexing needs the suite's indexing tools and embedding models.
 
-When acquiring online literature with `text-fetch` into a corpus's `sources/` or `tars/` directory:
+```bash
+chatty corpus create field-manuals --json
+chatty index ./documents --corpus field-manuals --pdf-backend fast --json
+```
 
-1. **Always preview first** with `--dry-run --json` and inspect matched paper counts and sample titles before downloading.
-2. **Enforce hard caps** (`--max-papers`, `--max-expansion`) so broad queries (e.g., `"HIV"`, `"immunology"`) never trigger runaway downloads.
-3. **Pass `--yes`** for non-interactive confirmation when downloading after a verified dry-run.
+Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
-`--json` and `--max-papers` arrive with lanl/text-fetch#70. Check `text-fetch fetch --help` first. Older releases cap downloads with `--max-results` and `--max-expansion`, and preview only Europe PMC citation expansion with `--dry-run`.
-4. **Respect air-gapped / offline environments:** if `HF_HUB_OFFLINE=1` or `TRANSFORMERS_OFFLINE=1` is set, network fetches and `chatty models --download` fail fast with an `offline_mode` error (exit code `6`). Local `chatty index` (with cached models), `chatty search`, `chatty retrieve`, `chatty context`, and `chatty paper` remain fully operational offline.
+## 2. Preview online paper fetches
 
-## 3. Progressive-Disclosure Evidence Retrieval
+With text-fetch 0.4.0 or later, preview a search with `text-fetch fetch` and `--dry-run --json`. Inspect the matched and selected counts and sample titles. Set a positive `--max-papers` per source and `--max-expansion` for citation expansion. To download, run the capped search without `--dry-run` and pass `--yes --json`. To fetch the exact Europe PMC citation expansion you previewed, pass its saved plan to `--from-plan`. On older releases, check `text-fetch fetch --help` for supported preview options.
 
-Do **not** cite kinetic parameters, equations, or experimental claims from a single short snippet. Follow this four-stage drill-down:
+Set `HF_HUB_OFFLINE=1` for offline work. Network fetches then report `offline_mode` (text-fetch exit 4). Local indexing can use previously downloaded models in the shared cache (`HF_HOME`, default `~/.cache/chatty-suite/hf_cache`).
 
-### Stage 1 — Survey Candidate Papers
+## 3. Follow a paper claim to its evidence
+
+Survey titles and abstracts, then retrieve passages. Use year filters only when `metadata_columns.papers` includes `year` and the records have publication years.
+
 ```bash
 chatty search papers "KRAS G12C SOS1 nucleotide exchange" \
   --corpus kras-signaling --limit 20 --json
-```
-
-`--year-from` and `--year-to` need publication years in the index, which LitKit records once lanl/litkit#46 lands. Check `metadata_columns` in `chatty corpus status <name> --json`: without a `year` column the filters match no papers and say so in `warnings`.
-
-### Stage 2 — Retrieve Scored Passages (Hybrid or Exact)
-Use `--mode exact` for biochemical/physics tokens (`G12C`, `SOS1`, `SHP-2`, `k_off`, `Kd`, `pTyr`) or when running without FAISS/LitKit; use `--mode hybrid` (the default) for combined semantic + lexical recall. Hybrid ranks exact matches only within the semantic paper shortlist; `--mode exact` scans every passage, which is slow on very large corpora. Bound payloads with `--limit` and `--max-chars`:
-
-```bash
 chatty retrieve "KRAS G12C k_off GDP" \
-  --corpus kras-signaling --mode hybrid --section Methods \
-  --limit 10 --max-chars 8000 --json
+  --corpus kras-signaling --mode exact --section Methods --limit 10 --max-chars 8000 --json
 ```
 
-### Stage 3 — Expand Neighboring Chunk Context
-Before quoting a number or claim, inspect surrounding chunks (`ord - window .. ord + window`) to check assay conditions, temperature, buffer, cell line, or caveats:
+Exact retrieval scans all passages and works well for literal terms such as `k_off`. Hybrid retrieval (the default) combines lexical and semantic matches within a semantic paper shortlist. Bound responses with `--limit` and `--max-chars`.
+
+Use the returned `handle` and `chunk_ord` to read neighboring passages. Before quoting a rate or binding affinity, check the conditions, units and table headers, and whether the paper reports the measurement or cites another source.
 
 ```bash
-chatty context <paper-id-or-handle> <chunk-ord> \
-  --window 2 --corpus kras-signaling --json
+chatty context pmcid:PMC1234567#chunk:2 2 --window 2 --corpus kras-signaling --json
+chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --max-chars 16000 --json
 ```
 
-### Stage 4 — Inspect Full `Methods` and Extracted Tables
-Before citing kinetic constants, parameter values, or equations in a model (e.g., BioNetGen, SBML, ODEs), inspect the paper's `Methods` section and tables directly:
+Cite the exact handle from the evidence, such as `pmcid:PMC1234567#chunk:2`. Other article handles can start with `pmid:` or `doi:`.
+
+## 4. Find an instruction in a manual or policy
+
+Retrieve a distinctive instruction and expand it using the returned handle and chunk ordinal. In the laptop quickstart's `manuals/gauge.pdf`, “Level the base.” is on physical page 2.
 
 ```bash
-chatty paper pmcid:PMC1234567 \
-  --corpus kras-signaling --section Methods --tables --max-chars 16000 --json
+chatty retrieve "level the base" --corpus field-manuals --mode exact --limit 3 --max-chars 2000 --json
+chatty context file:manuals/gauge.pdf#p:2 1 --window 1 --corpus field-manuals --json
 ```
 
-## 4. Verifiable Citation Handles
+Copy `file:manuals/gauge.pdf#p:2` from the matching passage so the reader can open the cited page. PDFs can have page numbers even when their headings were not indexed.
 
-Every chunk returned by `retrieve`, `context`, and `paper` carries a stable `handle`:
-- Published articles: `pmcid:PMC...#chunk:<ord>`, `pmid:<pmid>#chunk:<ord>`, or `doi:<doi>#chunk:<ord>`
-- Local documents/PDFs: `file:<relative/path.pdf>#p:<page>` (or `file:<path>#chunk:<ord>`)
+For a Markdown policy, inspect the heading that sets the prerequisites or exceptions. For example, if the corpus also contains `field-policy.md` with an `## Installation` heading, read that section and cite its returned `#chunk:` handle. Omit the section filter to discover headings in `paper.available_sections`.
 
-Citation rules:
-- Attach the exact returned `handle` to every quantitative parameter, biochemical rule, or factual claim in your output or model annotations.
-- Never invent or guess handles; copy them verbatim from JSON output.
-- Verify whether a cited parameter comes from primary experimental measurements in that paper or is quoted from an earlier reference (check the expanded context and `Methods` / tables).
-
-## 5. Error Handling & Deterministic Exit Codes
-
-In `--json` mode, errors are emitted on **stderr** as:
-
-```json
-{"error": {"code": "<error_code>", "message": "...", "details": {}}}
+```bash
+chatty paper file:field-policy.md --corpus field-manuals --section Installation --max-chars 4000 --json
 ```
 
-| Exit Code | Error Code(s) | Meaning / Action |
+## 5. Handle JSON results and errors
+
+Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
+
+| Chatty exit | Code | Action |
 |---|---|---|
-| `0` | — | Success (empty search results return `0` with `total_returned: 0`) |
-| `1` | `internal_error`, `dependency_missing`, `corrupt_corpus` | Runtime or missing optional package error (use `--mode exact` if `litkit` is absent) |
-| `2` | `invalid_argument`, `confirmation_required` | Fix flags or supply `--yes` |
-| `3` | `not_found` | Corpus, paper, or chunk ordinal does not exist |
-| `4` | `index_not_built` | Run `chatty index <folder> --corpus <name> --json` first |
-| `5` | `already_exists`, `read_only` | Reuse existing corpus or select a writable corpus |
-| `6` | `offline_mode` | Network operation blocked while offline; use local cached models/indices |
+| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus` | Inspect the message. Exact mode can query a valid database without LitKit. |
+| 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
+| 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
+| 4 | `index_not_built` | Index the source documents in the named corpus. |
+| 5 | `already_exists`, `read_only` | Reuse the existing corpus or select a writable one. |
+| 6 | `offline_mode` | Use cached models and local indices. |
 
-> **Note (`chatty doctor`):** `chatty doctor --json` emits its full diagnostic report on stdout (even when `"ok": false`) and uses diagnostic exit codes (`0` = ok, `1` = missing config/retrieval setup, `2` = auth failure, `3` = network failure, `4` = API incompatible). Corpus-resolution errors (e.g., unknown `--corpus`) still emit a structured JSON error on stderr with exit code `3` (`not_found`).
+The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.

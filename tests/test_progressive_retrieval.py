@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import shlex
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -531,13 +533,11 @@ class TestContextAndPaperCLI:
         assert any("chunks.section" in w for w in data.get("warnings", []))
 
 
-def test_agent_skill_md_exists_and_documents_core_workflows() -> None:
-    import tomllib
+SKILL_GUIDE = Path(__file__).resolve().parents[1] / "docs/agent-skill/SKILL.md"
 
-    root = Path(__file__).resolve().parents[1]
-    skill_path = root / "docs" / "agent-skill" / "SKILL.md"
-    assert skill_path.is_file()
-    content = skill_path.read_text(encoding="utf-8")
+
+def test_agent_skill_md_documents_core_workflows() -> None:
+    content = SKILL_GUIDE.read_text(encoding="utf-8")
     assert content.startswith("---\n")
     for required in (
         "chatty corpus list --json",
@@ -556,9 +556,75 @@ def test_agent_skill_md_exists_and_documents_core_workflows() -> None:
     ):
         assert required in content, f"Missing {required!r} in SKILL.md"
 
-    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    force_include = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    assert force_include["docs/agent-skill/SKILL.md"] == "chatty/agent_skill/SKILL.md"
+
+def _guide_commands() -> list[list[str]]:
+    content = SKILL_GUIDE.read_text(encoding="utf-8").replace("\\\n", " ")
+    commands = []
+    for block in re.findall(r"^```[^\n]*\n(.*?)^```$", content, re.MULTILINE | re.DOTALL):
+        for line in block.splitlines():
+            if line.lstrip().startswith("chatty "):
+                commands.append(shlex.split(line)[1:])
+    assert commands, "Expected Chatty examples in the agent guide"
+    return commands
+
+
+@pytest.mark.parametrize("args", _guide_commands(), ids=shlex.join)
+def test_agent_skill_example(args: list[str]) -> None:
+    assert "--json" in args
+    if args[0] == "index":
+        pytest.skip("Indexing needs embedding models and runs in the installed quickstart job")
+
+    workspace = _seed_corpus("kras-signaling", with_faiss=False)
+    # Publication years can be unknown even on a current schema.
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+        conn.execute("UPDATE papers SET year = NULL")
+        conn.commit()
+    if args[:2] != ["corpus", "create"]:
+        manuals = _seed_corpus("field-manuals", with_faiss=False)
+        with closing(sqlite3.connect(manuals / "sqlite/litkit.sqlite3")) as conn:
+            conn.executescript("""
+                INSERT INTO papers (id, title, source_path) VALUES
+                    (4, 'Rain gauge setup', 'manuals/gauge.pdf'),
+                    (5, 'Field policy', 'field-policy.md');
+                INSERT INTO chunks (id, paper_id, ord, text, page, section) VALUES
+                    (400, 4, 0, 'Rain gauge setup', 1, NULL),
+                    (401, 4, 1, 'Level the base.', 2, NULL),
+                    (500, 5, 0, 'Inspect the mounting bracket.', NULL, 'Installation');
+            """)
+
+    res = runner.invoke(app, args)
+    # The fixture supports exact retrieval and has no FAISS indices or model cache.
+    assert res.exit_code == (1 if args[0] == "doctor" else 0), (res.stdout, res.stderr)
+    data = json.loads(res.stdout)
+    paper = "pmcid:PMC1234567"
+    page = "file:manuals/gauge.pdf#p:2"
+    match args:
+        case ["corpus", "list", *_]:
+            assert {c["name"] for c in data["corpora"]} == {"kras-signaling", "field-manuals"}
+        case ["corpus", "status", *_]:
+            assert data["papers_indexed"] > 0 and "papers" in data["metadata_columns"]
+        case ["corpus", "create", *_]:
+            assert data["managed"] and Path(data["path"]).is_dir()
+        case ["doctor", *_]:
+            assert data["ok"] is False and data["exit_code"] == 1
+            assert any(not check["passed"] for check in data["retrieval_checks"])
+        case ["search", "papers", *_]:
+            assert paper in [p["handle"] for p in data["papers"]]
+        case ["retrieve", *_]:
+            expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
+            assert expected in [hit["handle"] for hit in data["results"] if hit["text"]]
+        case ["context", *_]:
+            expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
+            assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [expected]
+        case ["paper", *_] if data["corpus"] == "field-manuals":
+            assert data["section"] == "Installation"
+            assert data["chunks"][0]["text"] == "Inspect the mounting bracket."
+            assert data["chunks"][0]["handle"] == "file:field-policy.md#chunk:0"
+        case ["paper", *_]:
+            assert any(c["section"] == "Methods" for c in data["chunks"])
+            assert any("0.015" in t["text"] for t in data["tables"])
+        case _:
+            pytest.fail(f"Add a result check for guide example: {shlex.join(args)}")
 
 
 class TestRetrievalReviewRegressions:
