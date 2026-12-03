@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import tarfile
 import tomllib
@@ -71,6 +72,8 @@ search_app = typer.Typer(
 )
 app.add_typer(corpus_app, name="corpus")
 app.add_typer(search_app, name="search")
+job_app = typer.Typer(help="Inspect jobs submitted to SLURM.", no_args_is_help=True)
+app.add_typer(job_app, name="job")
 
 
 class RetrievalMode(str, Enum):
@@ -126,8 +129,13 @@ def _load_config_safe(
     as_json: bool = False,
     cli_overrides: dict[str, Any] | None = None,
 ) -> ConfigWithSources:
+    from chatty.hpc import profile
+
     try:
+        profile()
         return load_config(cli_overrides=cli_overrides)
+    except StructuredCLIError as exc:
+        _handle_structured_error(exc, as_json=as_json)
     except (tomllib.TOMLDecodeError, ValidationError, ValueError, OSError) as exc:
         emit_error(
             "invalid_config",
@@ -143,6 +151,7 @@ def _is_offline_exc(exc: BaseException) -> bool:
 
 @app.callback()
 def main(
+    ctx: typer.Context,
     version: Annotated[
         bool,
         typer.Option(
@@ -155,6 +164,10 @@ def main(
     ] = False,
 ) -> None:
     """Handle global CLI options."""
+    del version  # The eager callback handles --version.
+    if os.name == "posix":
+        previous = os.umask(0o077)
+        ctx.call_on_close(lambda: os.umask(previous))
 
 
 @app.command()
@@ -826,6 +839,9 @@ def index(
     ocr_engine: Annotated[
         OcrEngine | None, typer.Option(help="OCR engine for scanned pages.")
     ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Preview the executor and resource request.")
+    ] = False,
     update: Annotated[bool, typer.Option(help="Append documents to the existing index.")] = False,
     as_json: Annotated[
         bool,
@@ -861,6 +877,47 @@ def index(
     messages: list[str] = []
     reporter = messages.append if as_json else typer.echo
     try:
+        from chatty.hpc import profile, submit
+
+        site = profile()
+        if site.executor == "slurm":
+            options = []
+            if rich:
+                options.append("--rich")
+            if pdf_backend:
+                options.extend(("--pdf-backend", pdf_backend.value))
+            if ocr_engine:
+                options.extend(("--ocr-engine", ocr_engine.value))
+            if update:
+                options.append("--update")
+            result = submit(
+                site,
+                target_workspace,
+                source.expanduser().resolve() if source else None,
+                options,
+                dry_run=dry_run,
+            )
+            if as_json:
+                emit_json({**result, "corpus": record.name if record else corpus})
+            elif dry_run:
+                typer.echo(result["script"])
+            else:
+                typer.echo(
+                    f"Submitted job {result['job_id']}. Run chatty job status {result['job_id']!r}."
+                )
+            return
+        if dry_run:
+            plan = {
+                "executor": "local",
+                "dry_run": True,
+                "workspace": str(target_workspace),
+                "source": str(source) if source else "example",
+            }
+            if as_json:
+                emit_json(plan)
+            else:
+                typer.echo(f"Local index build in {target_workspace}")
+            return
         path = (
             install_example(target_workspace) if source is None else source.expanduser().resolve()
         )
@@ -872,6 +929,8 @@ def index(
             update=update,
             report=reporter,
         )
+    except StructuredCLIError as exc:
+        _handle_structured_error(exc, as_json=as_json)
     except (RuntimeError, ValueError, ImportError, OSError, sqlite3.Error, tarfile.TarError) as exc:
         if _is_offline_exc(exc):
             emit_error(
@@ -909,6 +968,26 @@ def index(
                 "messages": messages,
             }
         )
+
+
+@job_app.command(name="status")
+def inspect_job(
+    job_id: Annotated[str, typer.Argument(help="Job ID returned by chatty index.")],
+    as_json: Annotated[bool, typer.Option("--json", help="Emit structured JSON output.")] = False,
+) -> None:
+    """Read scheduler state and the workspace's LitKit checkpoint."""
+    from chatty.hpc import job_status
+
+    try:
+        result = job_status(job_id)
+    except ValueError as exc:
+        emit_error("invalid_argument", str(exc), as_json=as_json, exit_code=EXIT_USAGE)
+    except (StructuredCLIError, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+    if as_json:
+        emit_json(result)
+    else:
+        typer.echo(f"Job {job_id}: {result['state']}")
 
 
 @app.command()
