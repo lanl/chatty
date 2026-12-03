@@ -28,6 +28,23 @@ from chatty.rag.models import EmbeddingModel, HubModel, default_hf_cache, model_
 runner = CliRunner()
 
 
+def test_piped_corpus_json_round_trips_on_a_legacy_code_page() -> None:
+    description = "Température 25 °C"
+    cli = [sys.executable, "-m", "chatty.cli", "corpus"]
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    created = subprocess.run(
+        [*cli, "create", "demo", "--description", description, "--json"],
+        capture_output=True,
+        env=env,
+        check=True,
+    )
+    assert json.loads(created.stdout)["description"] == description
+    failed = subprocess.run(
+        [*cli, "status", "café", "--json"], capture_output=True, env=env, check=False
+    )
+    assert failed.returncode != 0 and "café" in json.loads(failed.stderr)["error"]["message"]
+
+
 def test_offline_example_has_attributed_sources_and_known_answers() -> None:
     res = runner.invoke(app, ["corpus", "create", "demo", "--example", "--json"])
     assert res.exit_code == 0, res.output
