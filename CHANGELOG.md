@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-03
+
+### Added
+
+- `chatty index FOLDER` (or `chatty index --example`) indexes a document folder with one command. It prepares the local models, imports the documents with text-fetch and builds the active workspace with LitKit. `--update` appends new documents offline. `chatty doctor` reports whether OCR, the embedding models and the scientific PDF model are ready.
+- Named corpora: `chatty corpus list|create|attach|status|delete`, and `--corpus` on `chat`, `index`, `retrieve`, `search papers`, `context`, `paper`, `doctor` and `workspace`. `attach --read-only` uses an index built elsewhere, such as on a cluster.
+- Structured retrieval for scripts and agents: `search papers`, `retrieve`, `context` and `paper` with `--json`, citation handles and fixed exit codes. The wheel bundles an agent `SKILL.md`.
+- The laptop suite supports glibc-based Linux x86_64 and arm64 workstations with a per-user installer, CPU-only PyTorch and the same lifecycle commands as macOS.
+
+### Changed
+
+- Models now live in one shared cache, `~/.cache/chatty-suite/hf_cache`, unless `HF_HOME` is set. A workspace indexed by an earlier release keeps using its own `hf_cache` folder until the shared cache exists, so upgrading doesn't download the models again.
+- The laptop suite installer uses the standard XDG layout (`~/.local/bin` and `~/.local/share/chatty-suite`) and migrates installs from `~/Library/Application Support/ChattySuite`. It prunes older runtimes, adds `--status`, `--clean` and `--uninstall`, leaves unrelated shell startup files alone, checks for Rosetta and free disk space first, and is distributed from a pinned Git revision.
+
 ## [0.4.8] - 2026-11-30
 
 - The laptop quickstart imports a folder of Markdown, TXT and searchable PDFs before building the two-stage index. It includes a mixed-format example and retrieves a short instruction from the second page of a manual.
