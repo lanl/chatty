@@ -69,6 +69,14 @@ chatty context file:manuals/gauge.pdf#p:2 1 --window 1 --corpus field-manuals --
 
 Copy `file:manuals/gauge.pdf#p:2` from the matching passage so the reader can open the cited page. PDFs can have page numbers even when their headings were not indexed.
 
+Before reporting a quotation, check it at the cited location. Prefer the saved `evidence_handle` for citations that must survive reindexing. This example checks the physical page directly.
+
+```bash
+chatty verify 'file:manuals/gauge.pdf#p:2' --quote 'Level the base.' --corpus field-manuals --json
+```
+
+For several claims, pass `--claims FILE` with one JSON object per line containing `handle`, `quote`, and optionally `value` and `unit`. Inspect the complete report on stdout even on exit 7. Confirm interpretation and attribution against the source.
+
 For a Markdown policy, inspect the heading that sets the prerequisites or exceptions. For example, if the corpus also contains `field-policy.md` with an `## Installation` heading, read that section and cite its returned `#chunk:` handle. Omit the section filter to discover headings in `paper.available_sections`.
 
 ```bash
@@ -87,5 +95,6 @@ Searches with zero matches succeed and report `total_returned: 0`. For a failed 
 | 4 | `index_not_built` | Index the source documents in the named corpus. |
 | 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
 | 6 | `offline_mode` | Use cached models and local indices. |
+| 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. |
 
 The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.

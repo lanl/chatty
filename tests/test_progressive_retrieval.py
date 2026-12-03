@@ -121,6 +121,149 @@ def _seed_corpus(
     return workspace
 
 
+def test_verify_quotes_and_measurements_against_a_saved_citation(tmp_path: Path) -> None:
+    workspace = _seed_corpus("gauges", with_faiss=False)
+    source = "Résumé. The setting was −12.5\n  +/- 0.3 µm. The cable is 15 mm long."
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (source,))
+        db.commit()
+    hit = json.loads(
+        runner.invoke(
+            app, ["retrieve", "setting", "--mode", "exact", "--corpus", "gauges", "--json"]
+        ).stdout
+    )["results"][0]
+    handle = hit["evidence_handle"]
+    records = [
+        {"handle": handle, "quote": "The setting was −12.5"},
+        {"handle": handle, "quote": "-12.5 ± 0.3 μm", "value": "0.3", "unit": "µm"},
+        {"handle": handle, "quote": "5 mm"},
+        {"handle": handle, "quote": "12.5", "value": "12.5"},
+        {"handle": handle, "quote": "The cable is 15 mm long.", "value": 15, "unit": "m"},
+        {"handle": handle, "quote": "99 mm"},
+        {"handle": "file:manuals/assay.pdf#p:7", "quote": "The cable is 15 mm long."},
+    ]
+    claims = tmp_path / "claims.jsonl"
+    claims.write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
+    result = runner.invoke(app, ["verify", "--claims", str(claims), "--corpus", "gauges", "--json"])
+    assert result.exit_code == 7 and not result.stderr, result.output
+    report = json.loads(result.stdout)
+    assert report["code"] == "claim_not_supported" and not report["ok"]
+    rows = report["claims"]
+    assert [r["supported"] for r in rows] == [True, True, False, False, False, False, False]
+    assert rows[0]["quote_match"] == "exact" and rows[1]["quote_match"] == "normalized"
+    i, j = rows[1]["span"]
+    assert source[i:j] == "−12.5\n  +/- 0.3 µm" and rows[1]["chunk_id"] == 300
+    assert rows[4]["measurement_in_quote"] is False
+    assert rows[5]["missing_numbers"] == ["99"] and rows[6]["handle_status"] == "not_found"
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET ord=42 WHERE id=300")
+        db.commit()
+    stale = runner.invoke(
+        app, ["verify", handle, "--quote", "The cable", "--corpus", "gauges", "--json"]
+    )
+    assert stale.exit_code == 7
+    item = json.loads(stale.stdout)["claims"][0]
+    assert (
+        item["handle_status"] == "stale_handle" and item["error"]["remedies"][0]["handle"] != handle
+    )
+
+
+def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> None:
+    workspace = _seed_corpus("units")
+    source = (
+        "Drift was − 12 V. Pressure was 3 × 10⁻⁴ Pa. Speed was 15 m·s⁻¹ or 15 m / s. "
+        "At 20 °C, the mass was 1 250 kg. The rod was 3/4 m by 1,5 mm. "
+        "Supply 12V. One  padded phrase  here."
+    )
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (source,))
+        db.commit()
+    claims = tmp_path / "claims.jsonl"
+    records = [{"quote": quote} for quote in ("12 V", "10⁻⁴ Pa", "250 kg", "4 m", "5 mm")] + [
+        {"quote": source, "value": "12", "unit": " V "},  # also appears legitimately in 12V
+        {"quote": "Drift was − 12 V.", "value": 12, "unit": "V"},
+        {"quote": source, "value": 15, "unit": "m"},
+        {"quote": source, "value": 20, "unit": "°"},
+        {"quote": "Supply 12V.", "value": 12},
+        {"quote": "Supply 12V.", "unit": "V"},
+        {"quote": "  padded phrase  "},
+    ]
+    claims.write_text("\n".join(json.dumps({"handle": "paper:3#chunk:0", **r}) for r in records))
+    response = runner.invoke(
+        app, ["verify", "--claims", str(claims), "--corpus", "units", "--json"]
+    )
+    assert response.exit_code == 7, response.output
+    rows = json.loads(response.stdout)["claims"]
+    assert [r["supported"] for r in rows] == [False] * 5 + [
+        True,
+        False,
+        False,
+        False,
+        True,
+        True,
+        True,
+    ]
+    i, j = rows[-1]["span"]
+    assert rows[-1]["quote_match"] == "exact" and source[i:j] == "  padded phrase  "
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "value", "unit", "supported"),
+    [
+        ("Supply 12V.", "12V", "1", "2V", False),
+        ("Set the gauge.", "Set the gauge.", "Set", "the", False),
+        ("Display: 1.2.3 V.", "1.2.3 V", "1.2.3", "V", False),
+        ("Speed was 15 m / s.", "15 m ", "15", "m", False),
+        ("Rate was 15 %/min.", "Rate was 15 %/min.", "15", "%", False),
+        ("Depth was 15 ± 2 µm.", "15 ± 2 µm", "15", "µm", True),
+    ],
+)
+def test_verify_measurements_require_complete_tokens(
+    text: str, quote: str, value: str, unit: str, supported: bool
+) -> None:
+    workspace = _seed_corpus("limits")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (text,))
+        db.commit()
+    response = runner.invoke(
+        app,
+        [
+            "verify",
+            "paper:3#chunk:0",
+            "--quote",
+            quote,
+            "--value",
+            value,
+            "--unit",
+            unit,
+            "--corpus",
+            "limits",
+            "--json",
+        ],
+    )
+    assert response.exit_code == (0 if supported else 7)
+    assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
+def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> None:
+    _seed_corpus("gauges", with_faiss=False)
+    path = tmp_path / "bad.jsonl"
+    path.write_text('\n{"quote":"no handle"}', encoding="utf-8")
+    bad = runner.invoke(app, ["verify", "--claims", str(path), "--corpus", "gauges", "--json"])
+    assert bad.exit_code == 2 and "line 2" in json.loads(bad.stderr)["error"]["message"]
+    for handle in (
+        "paper:3",
+        "paper:9999999999999999999999#chunk:0",
+        "paper:3#chunk:0~bad",
+        "file:manuals/assay.pdf#p:999#chunk:0",
+    ):
+        result = runner.invoke(
+            app,
+            ["verify", handle, "--quote", "Calibrate flow cell", "--corpus", "gauges", "--json"],
+        )
+        assert result.exit_code == 7 and not json.loads(result.stdout)["ok"]
+
+
 class TestCitationHandles:
     """Verify stable citation handle formatting rules."""
 
@@ -741,6 +884,8 @@ def test_agent_skill_example(args: list[str]) -> None:
         case ["retrieve", *_]:
             expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
             assert expected in [hit["handle"] for hit in data["results"] if hit["text"]]
+        case ["verify", *_]:
+            assert data["ok"] and data["claims"][0]["span"] == [0, 15]
         case ["context", *_]:
             expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
             assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [expected]

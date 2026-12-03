@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from chatty import __version__
 from chatty.cli_json import (
+    EXIT_CLAIM_NOT_SUPPORTED,
     EXIT_ERROR,
     EXIT_OFFLINE,
     EXIT_USAGE,
@@ -560,6 +561,69 @@ def retrieve(
             )
         )
         typer.echo(f"{source or 'Untitled source'} [chunk {hit['chunk_id']}]\n{hit['text']}\n")
+
+
+@app.command()
+def verify(
+    handle: Annotated[
+        str | None, typer.Argument(help="Evidence, chunk or physical page handle.")
+    ] = None,
+    quote: Annotated[str | None, typer.Option(help="Verbatim quotation to check.")] = None,
+    value: Annotated[str | None, typer.Option(help="Value claimed in the quote.")] = None,
+    unit: Annotated[str | None, typer.Option(help="Unit claimed in the quote.")] = None,
+    claims: Annotated[
+        Path | None, typer.Option(help="UTF-8 JSONL file with one claim per line.")
+    ] = None,
+    corpus: Annotated[
+        str | None, typer.Option(envvar="CHATTY_CORPUS", help="Named corpus to verify against.")
+    ] = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the complete verification report.")
+    ] = False,
+) -> None:
+    """Check quoted text and measurements at their cited locations."""
+    from chatty.rag.verification import Claim, read_claims, verify_claims
+
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        if claims is None:
+            if not handle or not quote:
+                raise StructuredCLIError(
+                    "invalid_argument",
+                    "Supply HANDLE and --quote, or --claims FILE.",
+                    exit_code=EXIT_USAGE,
+                )
+            records = iter([Claim(handle=handle, quote=quote, value=value, unit=unit)])
+        else:
+            if any(x is not None for x in (handle, quote, value, unit)):
+                raise StructuredCLIError(
+                    "invalid_argument",
+                    "Use --claims on its own or supply a single claim.",
+                    exit_code=EXIT_USAGE,
+                )
+            records = read_claims(claims)
+        workspace, record = resolve_workspace(config, corpus)
+        report = verify_claims(workspace, records)
+        report["corpus"] = record.name if record else None
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+    except UnicodeError as exc:
+        emit_error(
+            "invalid_argument",
+            f"Cannot decode claims as UTF-8: {exc}",
+            as_json=as_json,
+            exit_code=EXIT_USAGE,
+        )
+    if as_json:
+        emit_json(report)
+    else:
+        for row in report["claims"]:
+            verdict = "supported" if row["supported"] else "unsupported"
+            typer.echo(
+                f"{verdict}  {row['handle']}  ({row['handle_status']}, quote {row['quote_match']})"
+            )
+    if not report["ok"]:
+        raise typer.Exit(EXIT_CLAIM_NOT_SUPPORTED)
 
 
 @app.command()
