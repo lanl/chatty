@@ -179,7 +179,9 @@ def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> Non
         db.execute("UPDATE chunks SET text=? WHERE id=300", (source,))
         db.commit()
     claims = tmp_path / "claims.jsonl"
-    records = [{"quote": quote} for quote in ("12 V", "10⁻⁴ Pa", "250 kg", "4 m", "5 mm")] + [
+    records: list[dict[str, Any]] = [
+        {"quote": quote} for quote in ("12 V", "10⁻⁴ Pa", "250 kg", "4 m", "5 mm")
+    ] + [
         {"quote": source, "value": "12", "unit": " V "},  # also appears legitimately in 12V
         {"quote": "Drift was − 12 V.", "value": 12, "unit": "V"},
         {"quote": source, "value": 15, "unit": "m"},
