@@ -23,6 +23,7 @@ from chatty.cli_json import (
     StructuredCLIError,
 )
 from chatty.corpora.registry import open_readonly_db
+from chatty.rag.background import read_job
 from chatty.rag.litkit_provider import (
     DatabaseNotFoundError,
     FAISSIndexNotFoundError,
@@ -554,7 +555,19 @@ def search_papers(
 
     semantic_ids: list[int] | None = None
     effective_mode = mode
-    if mode in {"hybrid", "semantic"}:
+    job = read_job(workspace)
+    if (
+        job.get("exact_ready")
+        and job.get("state") in {"building", "failed", "interrupted"}
+        and mode != "exact"
+    ):
+        if mode == "semantic":
+            raise IndexNotBuiltError(
+                "Vector indexing has not finished. Use --mode exact.", workspace=workspace
+            )
+        warnings.append("Vector indexing has not finished; returning exact metadata matches.")
+        effective_mode = "exact"
+    if effective_mode in {"hybrid", "semantic"}:
         if not (workspace / "indices" / "papers.faiss").is_file():
             if mode == "semantic":
                 raise IndexNotBuiltError(
@@ -584,7 +597,7 @@ def search_papers(
 
         where_clauses: list[str] = []
         params: list[Any] = []
-        if "in_index" in paper_cols:
+        if effective_mode != "exact" and "in_index" in paper_cols:
             where_clauses.append("COALESCE(p.in_index, 1) = 1")
         if year_from is not None:
             if has_year:
@@ -925,7 +938,7 @@ def _exact_search_chunks(
 
     filter_parts: list[str] = []
     filter_params: list[Any] = []
-    if "in_index" in chunk_cols:
+    if paper_ids is not None and "in_index" in chunk_cols:
         filter_parts.append("COALESCE(c.in_index, 1) = 1")
     if section and has_section_col:
         filter_parts.append("py_lower(COALESCE(c.section, '')) LIKE ? ESCAPE '\\'")
@@ -1067,7 +1080,20 @@ def retrieve_passages(
     db_path = _require_db(workspace)
     warnings: list[str] = []
 
-    if mode == "exact":
+    job = read_job(workspace)
+    effective_mode = mode
+    if (
+        mode != "exact"
+        and job.get("exact_ready")
+        and job.get("state") in {"building", "failed", "interrupted"}
+    ):
+        if mode == "semantic":
+            raise IndexNotBuiltError(
+                "Vector indexing has not finished. Use --mode exact.", workspace=workspace
+            )
+        warnings.append("Vector indexing has not finished; returning exact passage matches.")
+        effective_mode = "exact"
+    if effective_mode == "exact":
         with closing(open_readonly_db(db_path)) as conn:
             exact_hits, exact_warnings = _exact_search_chunks(
                 conn, query, section=section, limit=limit
@@ -1088,6 +1114,8 @@ def retrieve_passages(
         }
         if warnings:
             payload["warnings"] = warnings
+        if effective_mode != mode:
+            payload["effective_mode"] = effective_mode
         return payload
 
     # Semantic and hybrid modes require FAISS indices + LitKitProvider.

@@ -121,6 +121,39 @@ def _seed_corpus(
     return workspace
 
 
+def test_committed_text_is_searchable_during_local_vector_build() -> None:
+    workspace = _seed_corpus("building", with_faiss=False)
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.executescript("UPDATE chunks SET in_index=0; UPDATE papers SET in_index=0;")
+    (workspace / "job_status.json").write_text(
+        json.dumps(
+            {
+                "executor": "local",
+                "job_id": "test",
+                "state": "building",
+                "exact_ready": True,
+            }
+        )
+    )
+    flags = ["--corpus", "building", "--json"]
+    status = json.loads(runner.invoke(app, ["corpus", "status", "building", "--json"]).stdout)
+    assert status["modes"]["exact"]["state"] == "ready"
+    assert status["modes"]["semantic"] == {"state": "building", "done": 0, "total": 7}
+    assert status["modes"]["hybrid"]["effective_mode"] == "exact"
+    result = runner.invoke(app, ["retrieve", "Calibrate flow cell", "--mode", "hybrid", *flags])
+    assert result.exit_code == 0, result.output
+    hits = json.loads(result.stdout)
+    assert (
+        hits["warnings"]
+        and hits["effective_mode"] == "exact"
+        and hits["results"][0]["chunk_id"] == 300
+    )
+    papers = runner.invoke(app, ["search", "papers", "guidelines", "--mode", "hybrid", *flags])
+    assert papers.exit_code == 0 and json.loads(papers.stdout)["papers"]
+    semantic = runner.invoke(app, ["retrieve", "flow cell", "--mode", "semantic", *flags])
+    assert semantic.exit_code == 4
+
+
 class TestCitationHandles:
     """Verify stable citation handle formatting rules."""
 

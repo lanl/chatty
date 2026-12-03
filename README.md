@@ -365,6 +365,8 @@ chatty index ./papers --corpus kras-signaling --json
 chatty corpus delete kras-signaling --yes --json
 ```
 
+For a local build, add `--background` to return when the imported text is searchable. The response gives the job ID and passage count. Check `chatty corpus status NAME --json` for exact, semantic and hybrid readiness and vector progress. Hybrid retrieval uses exact matches while the vectors build. The workspace's `job_status.json` records completion or an error. Repeat the indexing command after an interruption to resume the existing batches.
+
 All progressive-disclosure retrieval commands support `--corpus <name>` and `--json` (with deterministic exit codes and structured JSON errors on stderr):
 
 ```bash

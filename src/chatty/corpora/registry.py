@@ -251,6 +251,8 @@ class CorpusStatus:
     metadata_columns: dict[str, list[str]]
     hf_cache: Path
     models_ready: bool
+    modes: dict[str, dict[str, Any]]
+    job: dict[str, Any]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -268,6 +270,8 @@ class CorpusStatus:
             "metadata_columns": self.metadata_columns,
             "hf_cache": str(self.hf_cache),
             "models_ready": self.models_ready,
+            "modes": self.modes,
+            "job": self.job or None,
         }
 
 
@@ -636,6 +640,29 @@ class CorpusRegistry:
         )
         cache = hf_cache if hf_cache is not None else model_cache(record.path)
         ready = _models_ready(cache) if models_ready is None else models_ready
+        from chatty.rag.background import read_job
+
+        job = read_job(record.path)
+        exact = db_valid and bool(chunks_tot)
+        semantic = "ready" if exact and not missing and ready else "unavailable"
+        if (semantic != "ready" or job.get("exact_ready")) and job.get("state") in {
+            "importing",
+            "building",
+            "interrupted",
+            "failed",
+        }:
+            semantic = job["state"]
+        fallback = (
+            exact and job.get("exact_ready") and semantic in {"building", "failed", "interrupted"}
+        )
+        modes: dict[str, dict[str, Any]] = {
+            "exact": {"state": "ready" if exact else "unavailable"},
+            "semantic": {"state": semantic, "done": chunks_idx, "total": chunks_tot},
+            "hybrid": {
+                "state": "ready" if fallback else semantic,
+                "effective_mode": "exact" if fallback else "hybrid",
+            },
+        }
         return CorpusStatus(
             corpus=record,
             exists=exists,
@@ -651,6 +678,8 @@ class CorpusRegistry:
             metadata_columns=meta_cols,
             hf_cache=cache,
             models_ready=ready,
+            modes=modes,
+            job=job,
         )
 
     def status(self, name: str) -> CorpusStatus:
@@ -704,6 +733,14 @@ class CorpusRegistry:
                     f"Refusing to delete corpus outside corpora_dir: {target}",
                     exit_code=EXIT_ERROR,
                     details={"corpus": validated, "path": str(target)},
+                )
+            from chatty.rag.background import read_job
+
+            if read_job(target).get("state") in {"importing", "building"}:
+                raise CorpusError(
+                    "index_in_progress",
+                    "Wait for the active index job before deleting this corpus.",
+                    exit_code=EXIT_CONFLICT,
                 )
             shutil.rmtree(target)
             return {
