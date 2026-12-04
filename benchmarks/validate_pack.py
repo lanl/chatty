@@ -145,6 +145,10 @@ def load_pack(
     pack = root / "benchmarks/v1"
     sources = source_paths(root, read(pack / "sources.json"))
     tasks = read(pack / "tasks.json")
+    if any(r["split"] != "pilot" for r in sources) or any(
+        t["split"] not in {"pilot", "scale"} for t in tasks
+    ):
+        raise ValueError("Only pilot sources and public questions belong in the public pack")
     keys = {}
     if private is not None:
         commitments = read(private / "commitments.json")
@@ -153,8 +157,12 @@ def load_pack(
         for name, expected in commitments.items():
             if hashlib.sha256((private / name).read_bytes()).hexdigest() != expected:
                 raise ValueError(f"Sealed benchmark file changed: {name}")
-        sources.extend(source_paths(private, read(private / "sources.json")))
-        tasks.extend(read(private / "tasks.json"))
+        held_sources = source_paths(private, read(private / "sources.json"))
+        held_tasks = read(private / "tasks.json")
+        if any(r["split"] != "held_out" for r in [*held_sources, *held_tasks]):
+            raise ValueError("Private originals and requests require the held-out split")
+        sources.extend(held_sources)
+        tasks.extend(held_tasks)
         keys = read(private / "keys.json")
     check_sources(sources)
     by_id = {s["id"]: s for s in sources}
@@ -169,6 +177,12 @@ def load_pack(
     seen: set[str] = set()
     passages: dict[str, set[str]] = {"pilot": set(), "held_out": set(), "scale": set()}
     for task in tasks:
+        if task["category"] == "collection":
+            date.fromisoformat(task["cutoff"])
+            if not names(task["catalog"]) <= {
+                k for k, v in by_id.items() if v["split"] == task["split"]
+            }:
+                raise ValueError("Unknown catalog source for this split")
         question = normalized(string(task["request"])).casefold()
         if task["split"] == "scale":
             pair = by_task.get(task.get("paired_with"), {})
