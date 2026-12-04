@@ -1,0 +1,1 @@
+{"elapsed_seconds":25.115132708102465,"job_id":"trial-duration-suite-1","setup_seconds":0.9762255419045687,"termination":"tool_budget","usage":{"input_tokens":9081,"output_tokens":782,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

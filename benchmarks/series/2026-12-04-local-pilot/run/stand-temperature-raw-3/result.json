@@ -1,0 +1,1 @@
+{"elapsed_seconds":23.579738250002265,"job_id":"stand-temperature-raw-3","setup_seconds":0.4841182080563158,"termination":"tool_budget","usage":{"input_tokens":8093,"output_tokens":744,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

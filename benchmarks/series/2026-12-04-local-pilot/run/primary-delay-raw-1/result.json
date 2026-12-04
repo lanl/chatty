@@ -1,0 +1,1 @@
+{"elapsed_seconds":19.932708957931027,"job_id":"primary-delay-raw-1","setup_seconds":0.4698992921039462,"termination":"tool_budget","usage":{"input_tokens":9242,"output_tokens":668,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}
