@@ -415,7 +415,7 @@ def test_strict_embedding_cache_accepts_only_safetensors(
 ) -> None:
     from zipfile import ZipFile
 
-    from chatty.rag.models import MODELS
+    from chatty.rag.models import MODELS, OfflineModeError
 
     model = MODELS[0]
     (tmp_path / "config.json").write_text('{"model_type":"bert"}')
@@ -427,6 +427,10 @@ def test_strict_embedding_cache_accepts_only_safetensors(
     monkeypatch.setenv("TRANSFORMERS_USE_SAFE_TENSORS", "true")
     assert not model.valid_snapshot(tmp_path)
     assert "model.safetensors" in model.files and "pytorch_model.bin" not in model.files
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    with pytest.raises(OfflineModeError, match="Stage a vetted safetensors snapshot") as error:
+        model.download(tmp_path)
+    assert model.repo in str(error.value) and str(tmp_path) in str(error.value)
 
     (tmp_path / "model.safetensors.index.json").write_text(
         '{"metadata":{},"weight_map":{"tensor":"shard.safetensors"}}'

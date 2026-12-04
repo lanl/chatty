@@ -65,16 +65,20 @@ class HubModel(ABC):
             return False
 
     def download(self, cache: Path) -> None:
+        strict = isinstance(self, EmbeddingModel) and _safe_weights_only()
         if is_offline_mode():
+            remedy = (
+                f"Stage a vetted safetensors snapshot of {self.repo} in {cache}."
+                if strict
+                else "Prefetch the missing model while online."
+            )
             raise OfflineModeError(
-                "Offline mode is enabled (HF_HUB_OFFLINE/TRANSFORMERS_OFFLINE). "
-                "Prefetch the missing model while online."
+                f"Offline mode is enabled (HF_HUB_OFFLINE/TRANSFORMERS_OFFLINE). {remedy}"
             )
         from huggingface_hub import hf_hub_download, snapshot_download
 
         # The Hub maintains refs/main and resumes incomplete downloads. Select
         # the runtime files to avoid alternate ONNX/OpenVINO/duplicate weights.
-        strict = isinstance(self, EmbeddingModel) and _safe_weights_only()
         files = list(self.files)
         index_name = "model.safetensors.index.json"
         patterns = [*files, index_name] if strict else files

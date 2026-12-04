@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -12,6 +13,37 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from chatty.corpora.collection import Request
+from chatty.rag.models import MODELS, model_cache
+
+
+def stage_site_cache(cache: Path) -> None:
+    """Build the test site's safe-only cache from the installed laptop models."""
+    source = model_cache()
+    for model in MODELS:
+        snapshot = model.snapshot(source)
+        repo = cache / "hub" / ("models--" + model.repo.replace("/", "--"))
+        staged = repo / "snapshots" / snapshot.name
+        shutil.copytree(snapshot, staged, ignore=shutil.ignore_patterns("*.bin"))
+        (repo / "refs").mkdir()
+        (repo / "refs/main").write_text(snapshot.name, encoding="ascii")
+        if (
+            model.repo != "allenai/specter2_base"
+            or (staged / "model.safetensors").is_file()
+            or (staged / "model.safetensors.index.json").is_file()
+        ):
+            continue
+
+        # LitKit's site image converts this published checkpoint during staging.
+        import torch
+        from safetensors.torch import save_file
+
+        checkpoint = snapshot / "pytorch_model.bin"
+        with checkpoint.open("rb") as stream:
+            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+        if checksum != "801eda968fad1752fe846a8e572bfdc25202be85544680dda4c99f4589646ebc":
+            raise ValueError(f"Unrecognized SPECTER2 checkpoint for site staging: {checksum}")
+        weights = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        save_file(weights.get("state_dict", weights), str(staged / "model.safetensors"))
 
 
 def check(root: Path) -> None:
@@ -21,9 +53,8 @@ def check(root: Path) -> None:
     commands.mkdir()
     scratch = root / "scratch"
     scratch.mkdir()
-    from chatty.rag.models import default_hf_cache
-
-    cache = Path(os.environ.get("HF_HOME") or default_hf_cache()).resolve()
+    cache = root / "site-models"
+    stage_site_cache(cache)
     captured = root / "batch.sh"
     conf = root / "site.toml"
     conf.write_text(
