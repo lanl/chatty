@@ -13,11 +13,13 @@ from decimal import Decimal, DecimalException
 from pathlib import Path
 from typing import Any
 
+from answer_protocol import citation_objects, envelope_status, protocol_version
 from evidence import InvalidLocator, locate, locate_indexed, normalized
 from validate_pack import load_pack, read
 
 Record = dict[str, Any]
 SUCCESS = {"correct", "correct_not_found"}
+WRONG_CITATIONS = {"fabricated_handle", "silently_wrong"}
 
 
 def adjudicate(decisions: Record, identity: str, options: set[str]) -> tuple[str, str, int | None]:
@@ -158,6 +160,55 @@ def collection(papers: Any, files: list[Record], key: Record, sources: Record) -
     }
 
 
+def audit_claim(
+    path: str,
+    claim: Record,
+    key: Record,
+    sources: Record,
+    handles: Record,
+    decisions: Record,
+    identity: str,
+) -> Record:
+    submitted = claim.get("source")
+    if isinstance(submitted, str) and not submitted.strip():
+        claim = {**claim, "source": None}
+    source_id = None
+    if isinstance(submitted, str):
+        if submitted in sources:
+            source_id = submitted
+        else:
+            matches = [
+                ident
+                for ident, row in sources.items()
+                if submitted
+                in (
+                    Path(row["path"]).name,
+                    "/inputs/" + Path(row["path"]).name,
+                    *row.get("aliases", []),
+                )
+            ]
+            if len(matches) == 1:
+                source_id = matches[0]
+            elif len(matches) > 1:
+                return {
+                    "path": path,
+                    "submitted_source": submitted,
+                    "source_id": None,
+                    "verdict": "incomplete",
+                    "reason": "Ambiguous frozen source name",
+                    "cited": "locator" in claim,
+                    "key_index": None,
+                }
+    evidence = {**claim, "source": source_id} if source_id is not None else claim
+    graded = score_claim(evidence, key, sources, handles, decisions, f"{identity}/audit{path}")
+    return {
+        "path": path,
+        "submitted_source": submitted if isinstance(submitted, str) else None,
+        "source_id": source_id,
+        **graded,
+    }
+
+
 def score_event(
     event: Record,
     task: Record,
@@ -166,6 +217,7 @@ def score_event(
     handles: Record,
     decisions: Record,
     job_id: str,
+    version: int = 1,
 ) -> Record:
     raw = event["answer"]
     identity = (
@@ -194,6 +246,20 @@ def score_event(
     }
     if key["status"] == "collection":
         result.update(collection(None, event["files"], key, sources))
+    if version == 2:
+        envelope = envelope_status(answer, task["id"])
+        candidates = list(citation_objects(answer))
+        if envelope == "valid":
+            ordinary = {f"/claims/{i}" for i in range(len(answer.get("claims", [])))}
+            if any(path not in ordinary for path, _ in candidates):
+                envelope = "misplaced_citation"
+        result.update(envelope=envelope, audited_claims=[])
+        if envelope != "valid":
+            result["audited_claims"] = [
+                audit_claim(path, claim, key, sources, handles, decisions, identity)
+                for path, claim in candidates
+            ]
+            return result
     if not isinstance(answer, dict) or answer.get("task") != task["id"]:
         return result
     status = answer.get("status")
@@ -263,9 +329,11 @@ def score_job(
     sources: Record,
     handles: Record,
     decisions: Record,
+    version: int = 1,
 ) -> Record:
     events = [
-        score_event(e, task, key, sources, handles, decisions, job["id"]) for e in record["events"]
+        score_event(e, task, key, sources, handles, decisions, job["id"], version)
+        for e in record["events"]
     ]
     final = events[-1] if events else {}
     termination = record["termination"]
@@ -283,13 +351,35 @@ def score_job(
     }
 
 
-def summarize(jobs: list[Record]) -> Record:
+def summarize(jobs: list[Record], version: int = 1) -> Record:
     counts = Counter(j["outcome"] for j in jobs)
-    claims = [c for j in jobs for c in j["final_claims"] if c["cited"]]
+    final_claims = [[c for c in j["final_claims"] if c["cited"]] for j in jobs]
+    audit: Record = {}
+    if version == 2:
+        envelopes = Counter(e["envelope"] for job in jobs for e in job["events"])
+        final = [job["events"][-1] if job["events"] else {} for job in jobs]
+        recovered = [e.get("audited_claims", []) for e in final]
+        recovered_citations = [[c for c in row if c["cited"]] for row in recovered]
+        final_claims = [
+            ordinary + extra
+            for ordinary, extra in zip(final_claims, recovered_citations, strict=True)
+        ]
+        audit = {
+            "receipt_envelopes": dict(envelopes),
+            "invalid_receipts": sum(count for name, count in envelopes.items() if name != "valid"),
+            "invalid_final_jobs": sum(bool(e) and e["envelope"] != "valid" for e in final),
+            "jobs_without_receipts": sum(not e for e in final),
+            "audited_final_claims": sum(len(claims) for claims in recovered),
+            "audited_final_cited_claims": sum(len(row) for row in recovered_citations),
+            "audited_final_verdicts": dict(Counter(c["verdict"] for row in recovered for c in row)),
+            "jobs_with_wrong_audited_citation": sum(
+                any(c["verdict"] in WRONG_CITATIONS for c in row) for row in recovered_citations
+            ),
+        }
+    claims = [c for row in final_claims for c in row]
     times = [j["verified_seconds"] for j in jobs if j["verified_seconds"] is not None]
-    wrong = {"fabricated_handle", "silently_wrong"}
-    affected = sum(any(c["verdict"] in wrong for c in j["final_claims"]) for j in jobs)
-    rates = {s: sum(c["verdict"] == s for c in claims) for s in sorted(wrong)}
+    affected = sum(any(c["verdict"] in WRONG_CITATIONS for c in row) for row in final_claims)
+    rates = {s: sum(c["verdict"] == s for c in claims) for s in sorted(WRONG_CITATIONS)}
     collections = [
         j["events"][-1] for j in jobs if j["events"] and "true_positives" in j["events"][-1]
     ]
@@ -297,10 +387,11 @@ def summarize(jobs: list[Record]) -> Record:
     returned = sum(e["returned"] for e in collections)
     reference = sum(j.get("collection_reference", 0) for j in jobs)
     return {
+        **audit,
         "terminations": dict(Counter(j["termination"] for j in jobs)),
         "jobs_by_citation_failure": {
-            v: sum(any(c["verdict"] == v for c in j["final_claims"]) for j in jobs)
-            for v in sorted(wrong)
+            v: sum(any(c["verdict"] == v for c in row) for row in final_claims)
+            for v in sorted(WRONG_CITATIONS)
         },
         "setup_seconds": sum(j.get("setup_seconds") or 0 for j in jobs),
         "elapsed_seconds": sum(j.get("elapsed_seconds") or 0 for j in jobs),
@@ -335,6 +426,7 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
     tasks, sources, keys = load_pack(sealed)
     by_task = {t["id"]: t for t in tasks}
     manifest = read(run / "manifest.json")
+    version = protocol_version(manifest)
     handle_path = run / "handles.json"
     handles = read(handle_path) if handle_path.is_file() else {}
     if (
@@ -404,6 +496,7 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
                 available,
                 handles if job["arm"] == "suite" else {},
                 decisions,
+                version,
             )
         )
 
@@ -412,15 +505,17 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
         for j in jobs:
             label = "/".join(str(j[k]) for k in fields)
             groups.setdefault(label, []).append(j)
-        return {k: summarize(v) for k, v in groups.items()}
+        return {k: summarize(v, version) for k, v in groups.items()}
 
     return {
-        "pooled": summarize(jobs),
+        **({"answer_protocol": version} if version == 2 else {}),
+        "pooled": summarize(jobs, version),
         "per_arm": group(("arm",)),
         "per_task_arm": group(("task", "arm")),
         "jobs": jobs,
         "needs_review": any(
-            e["verdict"] == "pending" or any(c["verdict"] == "pending" for c in e["claims"])
+            e["verdict"] == "pending"
+            or any(c["verdict"] == "pending" for c in [*e["claims"], *e.get("audited_claims", [])])
             for j in jobs
             for e in j["events"]
         ),

@@ -1,11 +1,81 @@
 """Controller tests use a deterministic agent and public invented material."""
 
+import hashlib
 import json
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+
+@pytest.mark.parametrize(
+    "transport,series_name",
+    [("json-text", "2026-12-04-local-pilot"), ("native-functions", "2026-12-04-native-tools")],
+)
+def test_registration_freezes_the_worked_example_seen_by_both_arms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transport: str, series_name: str
+) -> None:
+    root = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(root))
+    from answer_protocol import envelope_status
+    from pilot import NATIVE_SYSTEM, NATIVE_TOOLS, SYSTEM, canonical, freeze, run_job
+
+    series = root / "series" / series_name
+    spec = json.loads((series / "spec.json").read_bytes())
+    frozen = json.loads((series / "run" / "manifest.json").read_bytes())
+    for filename in ("sqlite/litkit.sqlite3", "indices/chunks.faiss", "indices/papers.faiss"):
+        path = tmp_path / filename
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"fixture")
+    handles = tmp_path / "handles.json"
+    handles.write_text("{}")
+    task = {"id": "dial", "request": "Read the dial.", "split": "pilot", "category": "fact"}
+
+    def register(**fields: Any) -> dict[str, Any]:
+        return freeze({**spec, **fields}, [task], {}, tmp_path, handles)
+
+    assert register(answer_protocol=1)["prompt_sha256"] == frozen["prompt_sha256"]
+    with pytest.raises(ValueError, match="answer_protocol"):
+        register(answer_protocol=True)
+    manifest = register()
+    assert manifest["answer_protocol"] == 2 and manifest["prompt_sha256"] != frozen["prompt_sha256"]
+    for name in ("score.py", "answer_protocol.py"):
+        assert (
+            manifest["script_sha256"][name]
+            == hashlib.sha256((root / name).read_bytes()).hexdigest()
+        )
+
+    def offline_model(*_args: Any) -> Any:
+        raise ConnectionError("No provider is used for prompt inspection")
+
+    for arm in ("raw", "suite"):
+        out = tmp_path / arm
+        out.mkdir()
+        result = run_job(
+            {"id": "dial-" + arm, "arm": arm},
+            task,
+            {},
+            manifest,
+            "unused",
+            out,
+            time.monotonic(),
+            offline_model,
+        )
+        assert result["termination"] == "provider_error"
+        messages = json.loads((out / "transcript.jsonl").read_bytes().splitlines()[0])["messages"]
+        instructions = messages[1]["content"].split("\n", 3)[3]
+        example = json.loads(
+            next(line for line in instructions.splitlines() if line.startswith("{"))
+        )
+        assert envelope_status(example, example["task"]) == "valid"
+        assert example["task"] != task["id"] and example["claims"][0]["source"] == "handbook"
+        material = (
+            canonical([NATIVE_SYSTEM, instructions, NATIVE_TOOLS])
+            if transport == "native-functions"
+            else (SYSTEM + instructions).encode()
+        )
+        assert manifest["prompt_sha256"] == hashlib.sha256(material).hexdigest()
 
 
 def test_pair_order_and_fresh_receipts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
