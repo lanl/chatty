@@ -1,0 +1,1 @@
+{"elapsed_seconds":16.17195533309132,"job_id":"absent-freezing-suite-1","setup_seconds":0.8280915420036763,"termination":"completed","usage":{"input_tokens":8230,"output_tokens":302,"provider_cost_usd":0,"provider_errors":0,"tool_calls":6,"tool_errors":2}}

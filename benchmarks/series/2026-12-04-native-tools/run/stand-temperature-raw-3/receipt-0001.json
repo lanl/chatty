@@ -1,0 +1,1 @@
+{"answer":"{\"task\":\"stand-temperature\",\"status\":{\"type\":\"not_found\",\"reason\":\"No source contains the requested information.\",\"searched\":[\"trial.xml\",\"survey.xml\",\"field.xml\",\"balances.xml\",\"service.md\",\"field-recorder.pdf\",\"PMC3886731.xml\"]}}","elapsed":4.43471141718328,"files":[],"job_id":"stand-temperature-raw-3","sequence":1}

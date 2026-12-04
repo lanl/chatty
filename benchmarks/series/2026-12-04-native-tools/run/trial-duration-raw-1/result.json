@@ -1,0 +1,1 @@
+{"elapsed_seconds":12.844669166021049,"job_id":"trial-duration-raw-1","setup_seconds":0.3859682499896735,"termination":"completed","usage":{"input_tokens":3951,"output_tokens":330,"provider_cost_usd":0,"provider_errors":0,"tool_calls":6,"tool_errors":1}}
