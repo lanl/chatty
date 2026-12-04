@@ -43,7 +43,18 @@ jobs:
         run: command -v tesseract || brew install tesseract
       - name: Install Tesseract for the historical scan (Windows)
         if: runner.os == 'Windows'
-        run: choco install tesseract --yes --no-progress
+        shell: pwsh
+        run: |
+          choco install tesseract --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Join-Path $env:ProgramFiles 'Tesseract-OCR' >> $env:GITHUB_PATH
+      - name: Verify English OCR is available to the quickstart
+        shell: python
+        run: |
+          import subprocess
+
+          languages = subprocess.check_output(["tesseract", "--list-langs"], text=True)
+          assert "eng" in languages.splitlines(), languages
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           version: "0.13.9"
