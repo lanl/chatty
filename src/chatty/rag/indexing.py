@@ -21,7 +21,14 @@ if TYPE_CHECKING:
     from chatty.rag.background import BackgroundJob
 
 from chatty.rag.litkit_provider import database_path, missing_indices
-from chatty.rag.models import PDF_MODEL, model_cache, prepare_assets, prepare_models
+from chatty.rag.models import (
+    PDF_MODEL,
+    OfflineModeError,
+    is_offline_mode,
+    model_cache,
+    prepare_assets,
+    prepare_models,
+)
 
 
 def install_example(workspace: Path) -> Path:
@@ -177,7 +184,18 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
         # Preserve meaningful errors without sending pages of engine logs to first-time users.
         with TemporaryFile() as log:
             run = subprocess.run(
-                [*command, "--embed-devices", "cuda:0" if selected == "cuda" else selected],
+                [
+                    *command,
+                    "--embed-devices",
+                    "auto"
+                    if selected == "cuda" and env.get("CHATTY_SLURM_GPUS")
+                    else ("cuda:0" if selected == "cuda" else selected),
+                    *(
+                        ["--embed-workers", env["CHATTY_SLURM_GPUS"]]
+                        if selected == "cuda" and env.get("CHATTY_SLURM_GPUS")
+                        else []
+                    ),
+                ],
                 env={**env, "LITKIT_FORCE_DEVICE": selected, "PYTORCH_ENABLE_MPS_FALLBACK": "1"},
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -191,13 +209,25 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
 
 
 def _check_job(workspace: Path, job: BackgroundJob | None) -> AbstractContextManager[None]:
+    from chatty.hpc import collection_ticket
     from chatty.rag.background import read_job
 
+    # The scheduler job must still own the exact generation issued to this
+    # workspace. A removed/recreated corpus or a superseded job cannot enter.
+    if job is not None and job.reply is None:
+        if collection_ticket(workspace).get("run") != job.status["job_id"]:
+            raise RuntimeError("This collection job no longer owns the corpus.")
+        return job.track()
     if read_job(workspace).get("state") in {"building", "importing"}:
         raise RuntimeError(
             f"Another chatty index is running in {workspace}. Retry when it finishes."
         )
-    return job.track() if job else nullcontext()
+    if job is not None:
+        # We hold the workspace index lock and have verified any prior queued
+        # generation is terminal. Retire its ticket before publishing a local job.
+        (workspace / "sources/slurm-index.json").unlink(missing_ok=True)
+        return job.track()
+    return nullcontext()
 
 
 def index_documents(
@@ -232,12 +262,20 @@ def index_documents(
     directory = workspace / "tars" / "chatty"
     directory.mkdir(parents=True, exist_ok=True)
     try:
-        lock = FileLock(directory / ".chatty-index.lock").acquire(timeout=0)
+        # A fast compute node can enter while its submitter is returning from
+        # scontrol release. Only that enrolled job waits for the short handoff.
+        timeout = 90 if job is not None and job.reply is None else 0
+        lock = FileLock(directory / ".chatty-index.lock").acquire(timeout=timeout)
     except Timeout as exc:
         raise RuntimeError(
             f"Another chatty index is running in {workspace}. Retry when it finishes."
         ) from exc
-    with lock, _check_job(workspace, job), TemporaryDirectory(dir=directory) as staging:
+    with (
+        lock,
+        _check_job(workspace, job),
+        TemporaryDirectory(dir=directory) as staging,
+        TemporaryDirectory(dir=os.environ.get("CHATTY_INDEX_SCRATCH") or staging) as scratch,
+    ):
         batches = sorted(directory.glob("batch-*"))
         known = _published_example(workspace, source)
         for batch in batches:
@@ -250,9 +288,17 @@ def index_documents(
                 raise ValueError(f"Invalid source records in {batch}.")
             known.update(records)
         staging_path = Path(staging)
-        staged = staging_path / "documents"
+        staged = Path(scratch) / "documents"
         inputs = _stage_documents(source, staged, known, report, jats=jats)
         needs_pdf_model = rich and any(name.lower().endswith(".pdf.xml") for name in inputs)
+        if (
+            backend == "grobid"
+            and any(name.casefold().endswith(".pdf.xml") for name in inputs)
+            and is_offline_mode()
+        ):
+            raise OfflineModeError(
+                "GROBID sends PDFs to an HTTP service. Use --pdf-backend fast or docling for offline PDF conversion."
+            )
         if job is None:
             for message in prepare_models(workspace, with_pdf=rich):
                 report(message)

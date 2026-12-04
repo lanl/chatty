@@ -124,6 +124,31 @@ actual limit if you know it. An explicit value applies to every model you select
 
 ### HPC / Institutional Networks
 
+For single-node document builds on SLURM, install the suite on the login node and in a Charliecloud image accessible from compute nodes. Set the site paths in `~/.config/chatty/hpc.toml`. Administrators can install a default at `/etc/chatty/hpc.toml`. `CHATTY_HPC_CONFIG` selects an explicit profile.
+
+```toml
+executor = "slurm"
+partition = "gpu"
+account = "research"
+gpus_per_node = 1
+container_image = "/shared/images/chatty-suite.sqfs"
+ch_run = "/usr/bin/ch-run"
+cdi_spec_dir = "/shared/cdi"
+cuda_lib_a = "/opt/cuda/targets/x86_64-linux/lib"
+cuda_lib_b = "/opt/cuda/lib64"
+hf_cache = "/shared/chatty/hf_cache"
+local_ssd = "/local/scratch"
+offline = true
+```
+
+```bash
+chatty index ./field-notes --corpus weather --dry-run --json
+chatty index ./field-notes --corpus weather --json
+chatty job status 12345 --json
+```
+
+Create the named corpus before submission. The input, workspace, and model cache need paths visible from the compute node. The preview prints the submission command, resources, and batch script. The job runs conversion and vector indexing with private node-local staging. A terminal scheduler state comes from `sacct`. The included checkpoint describes the workspace at the time of the status call. For an air-gapped build, prepopulate the configured model cache and set `offline = true`. Use LitKit’s distributed scripts for multi-node builds.
+
 On shared systems, **do not use environment variables for API keys** (they appear in shell history, job logs, `/proc`).
 
 ```toml
@@ -278,6 +303,15 @@ chatty can query a pre-built scientific literature corpus to ground LLM response
 2. **A pre-built vector store** — FAISS indices + SQLite database
 
 Build an index with `chatty index YOUR_FOLDER` using the [laptop quickstart](docs/laptop-quickstart.md). For a custom pipeline, follow the [standalone LitKit instructions](#building-a-vector-store).
+
+
+With a SLURM profile, a confirmed literature collection acquires its JATS files
+on the submitting host and queues the index build. The collection preview includes
+the batch script and resource request. The confirmed result includes the scheduler
+job ID. Check `chatty job status JOB --json` or `chatty corpus status NAME --json`;
+exact searches become available when the compute job finishes importing text.
+The scheduler holds the job until Chatty records it against the corpus. Resubmitting
+the same active collection returns its job ID.
 
 ### Installing RAG Dependencies
 

@@ -21,9 +21,14 @@ class OfflineModeError(OSError):
 
 def is_offline_mode() -> bool:
     """Return True when HF_HUB_OFFLINE or TRANSFORMERS_OFFLINE disables network access."""
-    return any(
-        os.environ.get(var, "").strip().lower() in _TRUTHY_ENV
-        for var in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+    from chatty.hpc import profile
+
+    return (
+        any(
+            os.environ.get(var, "").strip().lower() in _TRUTHY_ENV
+            for var in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+        )
+        or profile().offline
     )
 
 
@@ -219,6 +224,11 @@ def model_cache(workspace: Path | None = None) -> Path:
     explicit = os.environ.get("HF_HOME", "").strip()
     if explicit:
         return Path(explicit).expanduser().resolve()
+    from chatty.hpc import profile
+
+    site_cache = profile().hf_cache
+    if site_cache:
+        return Path(site_cache).expanduser().resolve()
     shared = default_hf_cache()
     if workspace is not None and not shared.is_dir():
         legacy = workspace.expanduser() / "hf_cache"
