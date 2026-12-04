@@ -153,6 +153,8 @@ chatty job status 12345 --json
 
 Create the named corpus before submission. The input, workspace, and model cache need paths visible from the compute node. The preview prints the submission command, resources, and batch script. The job runs conversion and vector indexing with private node-local staging. A terminal scheduler state comes from `sacct`. The included checkpoint describes the workspace at the time of the status call. For an air-gapped build, prepopulate the configured model cache and set `offline = true`. Use LitKit’s distributed scripts for multi-node builds.
 
+The compute script sets `TRANSFORMERS_USE_SAFE_TENSORS=1`. Stage safetensors for both SPECTER2 and all-MPNet, along with their tokenizer and configuration files. Some SPECTER2 snapshots ship only PyTorch weights. Supply a vetted safetensors copy in that snapshot before going offline. Run `HF_HOME=/shared/chatty/hf_cache HF_HUB_OFFLINE=1 TRANSFORMERS_USE_SAFE_TENSORS=1 chatty models --json` to check readiness on the login node.
+
 On shared systems, **do not use environment variables for API keys** (they appear in shell history, job logs, `/proc`).
 
 ```toml
