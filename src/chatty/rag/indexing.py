@@ -30,14 +30,16 @@ from chatty.rag.models import (
     prepare_models,
 )
 
+HISTORY_EXAMPLE = Path("example/los-alamos")
+
 
 def install_example(workspace: Path) -> Path:
     examples = Path(__file__).resolve().parents[1] / "examples"
-    documents = examples / "documents"
+    documents = examples / HISTORY_EXAMPLE.name
     files = [(examples / "rain-gauge.xml", Path("articles/rain-gauge.xml"))]
-    files.extend(
-        (file, file.relative_to(examples)) for file in documents.rglob("*") if file.is_file()
-    )
+    files.extend((file, file.relative_to(examples)) for file in documents.glob("*.pdf"))
+    manifest = documents / "manifest.json"
+    files.append((manifest, manifest.relative_to(examples)))
     for file, relative in files:
         target = workspace / "example" / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -48,7 +50,7 @@ def install_example(workspace: Path) -> Path:
         except FileExistsError:
             if target.read_bytes() != content:
                 raise OSError(f"Existing example has different content: {target}") from None
-    return workspace / "example/documents"
+    return workspace / HISTORY_EXAMPLE
 
 
 def _command(name: str) -> str:
@@ -73,20 +75,21 @@ def _file_digest(path: Path) -> str:
 
 def _published_example(workspace: Path, source: Path) -> dict[str, str]:
     """Recognize the bundled files indexed by the published standalone quickstart."""
-    documents = workspace / "example/documents"
     db_path = database_path(workspace)
-    if (
-        not (source.is_relative_to(documents) or documents.is_relative_to(source))
-        or not db_path.is_file()
-    ):
+    if not db_path.is_file():
         return {}
     prefix = f"tar://{workspace / 'example/tars/sample.tar.gz'}!/"
-    examples = Path(__file__).resolve().parents[1] / "examples/documents"
+    examples = Path(__file__).resolve().parents[1] / "examples"
     known = {}
-    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
-        for bundled in examples.rglob("*"):
-            if bundled.is_file():
-                relative = bundled.relative_to(examples)
+    # Older quickstarts installed the rain-gauge samples under documents.
+    for folder in ("documents", HISTORY_EXAMPLE.name):
+        documents = workspace / "example" / folder
+        if not (source.is_relative_to(documents) or documents.is_relative_to(source)):
+            continue
+        bundled_dir = examples / folder
+        with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+            for bundled in _documents(bundled_dir):
+                relative = bundled.relative_to(bundled_dir)
                 indexed = db.execute(
                     "SELECT 1 FROM files JOIN papers ON papers.id=files.paper_id "
                     "WHERE files.path=? AND papers.in_index=1",

@@ -52,7 +52,8 @@ def test_offline_example_has_attributed_sources_and_known_answers() -> None:
     workspace = Path(row["path"])
     manifest = json.loads((workspace / CORPUS_MANIFEST_FILE).read_text(encoding="utf-8"))
     documents = manifest["provenance"]["documents"]
-    assert len(documents) == 4 and documents == row["provenance"]["documents"]
+    assert manifest["provenance"]["example"] == "los-alamos-history"
+    assert len(documents) == 2 and documents == row["provenance"]["documents"]
     for document in documents:
         assert (
             document["attribution"]
@@ -60,19 +61,21 @@ def test_offline_example_has_attributed_sources_and_known_answers() -> None:
             and document["source"].startswith("https://")
         )
         assert (workspace / "sources" / document["file"]).is_file()
-    for query, prefix, phrase in (
-        ('"numerical value and the unit symbol"', "file:nist-sp811.pdf#p:28", "a space is left"),
-        ('"a README file"', "pmcid:PMC5480810#chunk:", "README"),
+    for query, name, page, original, phrase in (
+        ('"Black Beauties"', "gosling-los-alamos-excerpt.pdf", 3, 77, "hotplates"),
+        ('"ice skating pond"', "truslow-project-y-excerpt.pdf", 3, 105, "Camps Hamilton and May"),
     ):
         found = runner.invoke(
             app, ["retrieve", query, "--corpus", "demo", "--mode", "exact", "--json"]
         )
         assert found.exit_code == 0, found.output
         hit = json.loads(found.stdout)["results"][0]
-        assert hit["handle"].startswith(prefix) and phrase in hit["text"]
+        assert hit["handle"] == f"file:{name}#p:{page}" and phrase in hit["text"]
+        document = next(doc for doc in documents if doc["file"] == name)
+        assert document["original_pdf_pages"][page - 1] == original
     with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
         paths = [p for (p,) in db.execute("SELECT path FROM files")]
-        assert len(paths) == 4 and all(p.startswith(f"tar://{workspace}") for p in paths)
+        assert len(paths) == 2 and all(p.startswith(f"tar://{workspace}") for p in paths)
 
 
 def test_failed_example_creation_does_not_reserve_the_name(

@@ -48,8 +48,6 @@ jobs:
           include-hidden-files: true
           path: |
             README.md
-            docs/laptop-quickstart.md
-            ci/check_quickstart.py
             release/.python-version
             release/manifest.sha256
             release/sources.json

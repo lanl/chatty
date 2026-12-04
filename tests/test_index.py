@@ -1,6 +1,7 @@
 """Contracts of the laptop indexing CLI, independent of heavyweight optional engines."""
 
 import io
+import shutil
 import sqlite3
 import sys
 import tarfile
@@ -35,6 +36,20 @@ runner = CliRunner()
 )
 def test_index_rejects_conflicting_or_unknown_arguments(args: list[str]) -> None:
     assert runner.invoke(app, ["index", *args]).exit_code == 2
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [([], "fast"), (["--rich"], "docling"), (["--pdf-backend", "auto"], "auto")],
+)
+def test_example_pdf_backend(
+    options: list[str], expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = Mock(return_value={"papers": 2, "chunks": 19, "added": 2})
+    monkeypatch.setattr("chatty.cli.index_documents", build)
+    result = runner.invoke(app, ["index", "--example", *options, "--json"])
+    assert result.exit_code == 0, result.output
+    assert build.call_args.kwargs["pdf_backend"] == expected
 
 
 def test_index_missing_importer_has_install_instructions(
@@ -78,9 +93,22 @@ def test_append_skips_same_source_through_parent_and_subfolder(tmp_path: Path) -
         indexing._stage_documents(nested, tmp_path / "edited", known, print)
 
 
-def test_published_quickstart_already_indexed_example(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("folder", "existing", "remaining"),
+    [
+        ("documents", "manuals/gauge.pdf", {"cedar.md.xml", "logbook.txt.xml"}),
+        ("los-alamos", "gosling-los-alamos-excerpt.pdf", {"truslow-project-y-excerpt.pdf.xml"}),
+    ],
+)
+def test_published_quickstart_already_indexed_example(
+    tmp_path: Path, folder: str, existing: str, remaining: set[str]
+) -> None:
     workspace = tmp_path / "workspace"
     documents = indexing.install_example(workspace)
+    if folder == "documents":
+        # A workspace created by a released rain-gauge quickstart.
+        bundled = Path(indexing.__file__).resolve().parents[1] / "examples/documents"
+        documents = shutil.copytree(bundled, workspace / "example/documents")
     (workspace / "sqlite").mkdir()
     with closing(sqlite3.connect(database_path(workspace))) as db:
         db.executescript(
@@ -88,13 +116,10 @@ def test_published_quickstart_already_indexed_example(tmp_path: Path) -> None:
             "INSERT INTO papers VALUES(1,1);"
         )
         archive = workspace / "example/tars/sample.tar.gz"
-        db.execute("INSERT INTO files VALUES(?,1)", (f"tar://{archive}!/manuals/gauge.pdf.xml",))
+        db.execute("INSERT INTO files VALUES(?,1)", (f"tar://{archive}!/{existing}.xml",))
         db.commit()
     known = indexing._published_example(workspace, documents)
-    assert set(indexing._stage_documents(documents, tmp_path / "stage", known, print)) == {
-        "cedar.md.xml",
-        "logbook.txt.xml",
-    }
+    assert set(indexing._stage_documents(documents, tmp_path / "stage", known, print)) == remaining
 
 
 @pytest.mark.parametrize("table_setting", [None, "0"])

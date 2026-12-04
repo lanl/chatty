@@ -448,7 +448,7 @@ def corpus_create(
         bool,
         typer.Option(
             "--example",
-            help="Install four openly available documents with a ready-to-search index.",
+            help="Install two public-domain Los Alamos history excerpts and their search index.",
         ),
     ] = False,
     as_json: Annotated[
@@ -1367,7 +1367,7 @@ def workspace(
         bool,
         typer.Option(
             "--example",
-            help="Copy the sample corpus into example/documents and the JATS article into example/articles.",
+            help="Copy the history PDFs into example/los-alamos and the JATS sample into example/articles.",
         ),
     ] = False,
     corpus: Annotated[
@@ -1449,7 +1449,9 @@ def corpus_index_sources(
 @app.command()
 def index(
     source: Annotated[Path | None, typer.Argument(help="Folder or document to index.")] = None,
-    example: Annotated[bool, typer.Option(help="Index the bundled sample documents.")] = False,
+    example: Annotated[
+        bool, typer.Option(help="Index the bundled Los Alamos history PDFs.")
+    ] = False,
     corpus: Annotated[
         str | None,
         typer.Option("--corpus", help="Named corpus to index into.", envvar="CHATTY_CORPUS"),
@@ -1491,6 +1493,9 @@ def index(
                 },
             )
         raise typer.BadParameter("Supply a document source or --example, exactly once.")
+    if example and pdf_backend is None and not rich:
+        # These PDFs have searchable text layers, including the refreshed historical scan.
+        pdf_backend = PdfBackend.fast
     if rich and pdf_backend is not None and pdf_backend != PdfBackend.docling:
         if as_json:
             emit_error(

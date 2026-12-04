@@ -1,0 +1,49 @@
+[
+  {
+    "file": "gosling-los-alamos-excerpt.pdf",
+    "title": "The Manhattan Project: Making the Atomic Bomb",
+    "attribution": "F. G. Gosling, U.S. Department of Energy",
+    "report": "DOE/MA-0002 Revised",
+    "year": 2010,
+    "source": "https://www.osti.gov/biblio/1330716",
+    "original_file": "gosling-manhattan-project-making-atomic-bomb.pdf",
+    "original_sha256": "491a64ebaccdb87433f529d09382aad89b56ec22428e4b34cdfafe6b39fa929b",
+    "original_pdf_pages": [
+      74,
+      75,
+      77,
+      78
+    ],
+    "printed_pages": [
+      64,
+      65,
+      67,
+      68
+    ],
+    "license": "Public domain in the United States"
+  },
+  {
+    "file": "truslow-project-y-excerpt.pdf",
+    "title": "Manhattan District History: Nonscientific Aspects of Los Alamos Project Y, 1942 through 1946",
+    "attribution": "Edith C. Truslow, Los Alamos Scientific Laboratory",
+    "report": "LA-5200",
+    "year": 1973,
+    "source": "https://www.osti.gov/biblio/4555247",
+    "original_file": "LANLMDHNonscientificAspects.pdf",
+    "original_sha256": "e4fd7ed89d4df81eb15cf752ea546aa4404e5b30a0d2a2eaf547f4440f41b734",
+    "original_pdf_pages": [
+      51,
+      77,
+      105,
+      106
+    ],
+    "printed_pages": [
+      41,
+      67,
+      95,
+      96
+    ],
+    "transcription": "The page images have a refreshed OCR text layer.",
+    "license": "Public domain in the United States"
+  }
+]

@@ -986,7 +986,7 @@ def test_agent_skill_md_documents_core_workflows() -> None:
     assert content.startswith("---\n")
     research, documents = content.split("## Local document examples", 1)
     assert "## Research mode" in research and "## Handle JSON results" in research
-    assert "chatty verify" in research and "manuals/gauge.pdf" in documents
+    assert "chatty verify" in research and "gosling-los-alamos-excerpt.pdf" in documents
     for required in (
         "chatty corpus list --json",
         "--dry-run --json",
@@ -1027,16 +1027,15 @@ def test_agent_skill_example(args: list[str]) -> None:
     with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
         conn.execute("UPDATE papers SET year = NULL")
         conn.commit()
+    if "demo" in args:
+        assert runner.invoke(app, ["corpus", "create", "demo", "--example"]).exit_code == 0
     if args[:2] != ["corpus", "create"]:
         manuals = _seed_corpus("field-manuals", with_faiss=False)
         with closing(sqlite3.connect(manuals / "sqlite/litkit.sqlite3")) as conn:
             conn.executescript("""
                 INSERT INTO papers (id, title, source_path) VALUES
-                    (4, 'Rain gauge setup', 'manuals/gauge.pdf'),
                     (5, 'Field policy', 'field-policy.md');
                 INSERT INTO chunks (id, paper_id, ord, text, page, section) VALUES
-                    (400, 4, 0, 'Rain gauge setup', 1, NULL),
-                    (401, 4, 1, 'Level the base.', 2, NULL),
                     (500, 5, 0, 'Inspect the mounting bracket.', NULL, 'Installation');
             """)
 
@@ -1045,7 +1044,7 @@ def test_agent_skill_example(args: list[str]) -> None:
     assert res.exit_code == (1 if args[0] == "doctor" else 0), (res.stdout, res.stderr)
     data = json.loads(res.stdout)
     paper = "pmcid:PMC1234567"
-    page = "file:manuals/gauge.pdf#p:2"
+    page = "file:gosling-los-alamos-excerpt.pdf#p:3"
     match args:
         case ["corpus", "list", *_]:
             assert {c["name"] for c in data["corpora"]} == {"kras-signaling", "field-manuals"}
@@ -1059,12 +1058,13 @@ def test_agent_skill_example(args: list[str]) -> None:
         case ["search", "papers", *_]:
             assert paper in [p["handle"] for p in data["papers"]]
         case ["retrieve", *_]:
-            expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
+            expected = page if data["corpus"] == "demo" else f"{paper}#chunk:2"
             assert expected in [hit["handle"] for hit in data["results"] if hit["text"]]
         case ["verify", *_]:
-            assert data["ok"] and data["claims"][0]["span"] == [0, 15]
+            claim = data["claims"][0]
+            assert data["ok"] and claim["handle"] == page and claim["quote_match"] == "exact"
         case ["context", *_]:
-            expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
+            expected = page if data["corpus"] == "demo" else f"{paper}#chunk:2"
             assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [expected]
         case ["paper", *_] if data["corpus"] == "field-manuals":
             assert data["section"] == "Installation"

@@ -380,22 +380,25 @@ def exercise_upgrade(
             assert bin_dir is not None
             assert os.readlink(bin_dir / name) == str(root / "current" / name)
 
-    # Run the actual guide in the clean install, including its first model downloads.
+    # Exercise the guide and assertions that shipped with this immutable wheel.
+    sources = json.loads((HERE / "sources.json").read_bytes())
+    revision = sources["projects"]["chatty"]["revision"]
+    published = cwd / "published-quickstart"
+    for relative in ("ci/check_quickstart.py", "docs/laptop-quickstart.md"):
+        local_file = published / relative
+        local_file.parent.mkdir(parents=True, exist_ok=True)
+        with urlopen(
+            f"https://raw.githubusercontent.com/lanl/chatty/{revision}/{relative}", timeout=60
+        ) as response:
+            local_file.write_bytes(response.read())
     quickstart = cwd / "研究 field notes"
     fresh_env = {**env, "PATH": fresh_shell(path_command, work, env)}
     subprocess.run(
         [
             str(initial / python_path),
             "-I",
-            str(HERE.parent / "ci/check_quickstart.py"),
+            str(published / "ci/check_quickstart.py"),
             str(quickstart),
-            # These immutable published suites predate chatty index.
-            *(
-                ["--advanced"]
-                if json.loads((HERE / "sources.json").read_bytes())["tag"]
-                in {"laptop-2026.11.4", "laptop-2026.12.1", "laptop-2026.12.2"}
-                else []
-            ),
         ],
         cwd=work,
         env=fresh_env,

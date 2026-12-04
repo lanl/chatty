@@ -10,4 +10,3 @@ docs/agent-benchmark-v1.md text eol=lf
 release/install.sh text eol=lf
 benchmarks/v1/sources/*.xml text eol=lf
 benchmarks/v1/sources/*.md text eol=lf
-src/chatty/examples/research/PMC3886731.xml text eol=lf
