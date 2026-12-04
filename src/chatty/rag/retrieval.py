@@ -1319,15 +1319,20 @@ def _resolve_paper_row(
         if lower.startswith(prefix):
             val = base[len(prefix) :].strip()
             if column == "id":
-                if not val.isascii() or not val.isdigit() or len(val) > 19 or int(val) >= 2**63:
+                if (
+                    not val.isascii()
+                    or not val.isdecimal()
+                    or len(val.lstrip("0")) > 19
+                    or int(val.lstrip("0") or "0") >= 2**63
+                ):
                     raise ResourceNotFoundError(
                         f"Paper {identifier!r} not found.",
                         details={"paper": identifier},
                     )
-                row = query_one("p.id = ?", int(val))
-            elif column in paper_cols:
+                row = query_one("p.id = ?", int(val.lstrip("0") or "0"))
+            elif column in paper_cols and val:
                 where = f"LOWER(p.{column}) = LOWER(?)" if case_insensitive else f"p.{column} = ?"
-                row = query_one(where, val)
+                row = query_one(f"p.{column} <> '' AND {where}", val)
             else:
                 row = None
             if row is None:
@@ -1338,10 +1343,11 @@ def _resolve_paper_row(
             return row
 
     # Unprefixed lookup: integer paper.id -> pmid -> pmcid -> doi -> doc_id -> source_path.
-    if base.isdigit():
+    if base.isascii() and base.isdecimal():
+        number = base.lstrip("0") or "0"
         row = (
-            query_one("p.id = ?", int(base))
-            if base.isascii() and len(base) <= 19 and int(base) < 2**63
+            query_one("p.id = ?", int(number))
+            if len(number) <= 19 and int(number) < 2**63
             else None
         )
         if row is not None:

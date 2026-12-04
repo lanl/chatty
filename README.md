@@ -402,6 +402,14 @@ Chatty runs litkit retrieval in a completely isolated subprocess using `subproce
 
 ---
 
+### Follow citations
+
+Use `chatty refs HANDLE --corpus NAME --json` on a paper or passage. Use
+`chatty cited-by HANDLE --corpus NAME --json` to find citing papers and their
+evidence handles. Export directed edges with `chatty corpus graph NAME --format csv`.
+All three commands accept `--limit` and `--offset`. The bibliography state
+identifies older indexes or sources with missing reference data.
+
 ## Tips
 
 ### Adjusting Font Size
