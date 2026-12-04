@@ -13,7 +13,7 @@ from decimal import Decimal, DecimalException
 from pathlib import Path
 from typing import Any
 
-from evidence import InvalidLocator, locate, normalized
+from evidence import InvalidLocator, locate, locate_indexed, normalized
 from validate_pack import load_pack, read
 
 Record = dict[str, Any]
@@ -60,7 +60,8 @@ def score_claim(
     else:
         locators = [locator]
     try:
-        evidence = [normalized(locate(Path(source["path"]), loc)) for loc in locators]
+        resolve = locate_indexed if indexed_text is not None else locate
+        evidence = [normalized(resolve(Path(source["path"]), loc)) for loc in locators]
     except InvalidLocator as exc:
         return result("fabricated_handle", str(exc))
     quote = claim.get("quote")
