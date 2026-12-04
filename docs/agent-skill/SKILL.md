@@ -9,6 +9,8 @@ For the installed suite, use the Chatty commands below with `--json`. They resol
 
 ## Choose a corpus
 
+For an offline first session, run `chatty corpus create demo --example --json`. The four bundled documents have source and license records in `corpus.json`. Use `chatty retrieve '"numerical value and the unit symbol"' --mode exact --corpus demo --json` to find the NIST spacing rule at `file:nist-sp811.pdf#p:28`. Search for `"a README file"` to find Wilson and colleagues' advice in PMC5480810.
+
 ```bash
 chatty corpus list --json
 chatty corpus status kras-signaling --json
@@ -64,6 +66,22 @@ An abstract can have ordinal -1. Put options first and use the end-of-options ma
 
 Hybrid and semantic commands reuse the corpus’s model worker across calls. It expires after 60 seconds idle. For several independent questions, put one JSON object such as `{"query":"gauge calibration"}` on each line of a UTF-8 file. Run `chatty retrieve --queries queries.jsonl --corpus kras-signaling --json`. Its `results` array contains the usual response for each query in input order. Limits and text budgets apply to each query. Semantic and hybrid batches load each embedding model once.
 
+## Handle JSON results and errors
+
+Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
+
+| Chatty exit | Code | Action |
+|---|---|---|
+| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus` | Inspect the message. Exact mode can query a valid database without LitKit. |
+| 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
+| 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
+| 4 | `index_not_built` | Index the source documents in the named corpus. |
+| 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
+| 6 | `offline_mode` | Use cached models and local indices. |
+| 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. |
+
+The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.
+
 ## Local document examples
 
 
@@ -89,19 +107,3 @@ For a Markdown policy, inspect the heading that sets the prerequisites or except
 ```bash
 chatty paper file:field-policy.md --corpus field-manuals --section Installation --max-chars 4000 --json
 ```
-
-## 5. Handle JSON results and errors
-
-Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
-
-| Chatty exit | Code | Action |
-|---|---|---|
-| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus` | Inspect the message. Exact mode can query a valid database without LitKit. |
-| 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
-| 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
-| 4 | `index_not_built` | Index the source documents in the named corpus. |
-| 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
-| 6 | `offline_mode` | Use cached models and local indices. |
-| 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. |
-
-The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.

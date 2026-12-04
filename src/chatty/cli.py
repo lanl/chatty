@@ -444,6 +444,13 @@ def corpus_create(
     mode: Annotated[
         CorpusMode, typer.Option(help="Corpus defaults and agent guidance.")
     ] = CorpusMode.research,
+    example: Annotated[
+        bool,
+        typer.Option(
+            "--example",
+            help="Install four openly available documents with a ready-to-search index.",
+        ),
+    ] = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -459,6 +466,15 @@ def corpus_create(
         or depth != 1
         or max_papers != 25
     ):
+        if example:
+            _handle_runtime_error(
+                StructuredCLIError(
+                    "invalid_argument",
+                    "Use --example alone or collect publications with --topic or --seed.",
+                    exit_code=EXIT_USAGE,
+                ),
+                as_json=as_json,
+            )
         _collect(
             name,
             topic,
@@ -478,13 +494,17 @@ def corpus_create(
     registry = CorpusRegistry(config.get_corpora_dir())
     try:
         if dry_run:
-            plan = registry.preview_create(name, description)
+            plan = {
+                **registry.preview_create(name, description),
+                "example": example,
+                "mode": mode.value,
+            }
             if as_json:
                 emit_json(plan)
             else:
                 typer.echo(f"Would create corpus '{name}' at {plan['path']}")
             return
-        record = registry.create(name, description=description, mode=mode)
+        record = registry.create(name, description=description, mode=mode, example=example)
     except (StructuredCLIError, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)
 

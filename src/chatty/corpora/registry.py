@@ -154,21 +154,31 @@ def _mkdir_private(path: Path) -> None:
 
 @contextmanager
 def _registry_lock(corpora_dir: Path) -> Iterator[None]:
-    """Serialize registry.json read-modify-write operations on POSIX."""
+    """Serialize registry mutations on a persistent lock file shared by all writers."""
     _mkdir_private(corpora_dir)
-    if sys.platform == "win32":
-        yield
-        return
-    import fcntl
-
     lock_path = corpora_dir / REGISTRY_LOCK_FILE
-    with lock_path.open("a+", encoding="utf-8") as handle:
+    with lock_path.open("a+b") as handle:
         _chmod_private(lock_path, 0o600)
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        if sys.platform == "win32":
+            import msvcrt
+
+            # Windows byte-range locks can extend past EOF. Every writer locks
+            # byte zero of the same file, including when the file is empty.
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
@@ -583,6 +593,7 @@ class CorpusRegistry:
         description: str = "",
         mode: CorpusMode = CorpusMode.research,
         provenance: dict[str, Any] | None = None,
+        example: bool = False,
     ) -> CorpusRecord:
         """Create a new isolated local corpus under corpora_dir/<name>/."""
         validated = validate_corpus_name(name)
@@ -590,26 +601,33 @@ class CorpusRegistry:
         with _registry_lock(self.corpora_dir):
             self._assert_not_duplicate(validated)
             corpus_dir = self.corpora_dir / validated
-            try:
-                corpus_dir.mkdir(mode=0o700, parents=False, exist_ok=False)
-            except FileExistsError as exc:
-                raise CorpusAlreadyExistsError(validated) from exc
-            _chmod_private(corpus_dir, 0o700)
-            for subdir in CORPUS_SUBDIRS:
-                _mkdir_private(corpus_dir / subdir)
-
             created_at = _utc_now_iso()
             prov = dict(provenance or {})
-            manifest = {
-                "schema_version": CORPUS_SCHEMA_VERSION,
-                "name": validated,
-                "mode": mode.value,
-                "description": description,
-                "read_only": False,
-                "created_at": created_at,
-                "provenance": prov,
-            }
-            _write_json_atomic(corpus_dir / CORPUS_MANIFEST_FILE, manifest)
+            with tempfile.TemporaryDirectory(dir=self.corpora_dir, prefix=".create-") as tmp:
+                staged = Path(tmp) / validated
+                staged.mkdir(mode=0o700)
+                for subdir in CORPUS_SUBDIRS:
+                    _mkdir_private(staged / subdir)
+                if example:
+                    from chatty.corpora.example import install_example_corpus
+
+                    prov.update(install_example_corpus(staged, corpus_dir.resolve()))
+                manifest = {
+                    "schema_version": CORPUS_SCHEMA_VERSION,
+                    "name": validated,
+                    "mode": mode.value,
+                    "description": description,
+                    "read_only": False,
+                    "created_at": created_at,
+                    "provenance": prov,
+                }
+                _write_json_atomic(staged / CORPUS_MANIFEST_FILE, manifest)
+                try:
+                    staged.rename(corpus_dir)
+                except OSError as exc:
+                    if corpus_dir.exists():
+                        raise CorpusAlreadyExistsError(validated) from exc
+                    raise
         return CorpusRecord(
             name=validated,
             mode=mode.value,

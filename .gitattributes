@@ -1,3 +1,8 @@
 *.pdf binary
 integrations/desktop/* text eol=lf
 *.mcpb binary
+
+# Frozen benchmark source digests use the recorded LF bytes on every platform.
+benchmarks/v1/sources/*.xml text eol=lf
+benchmarks/v1/sources/*.md text eol=lf
+src/chatty/examples/research/PMC3886731.xml text eol=lf

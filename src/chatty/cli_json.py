@@ -70,7 +70,8 @@ class StructuredCLIError(Exception):
 
 def emit_json(payload: Any) -> None:
     """Emit a deterministic JSON payload to stdout."""
-    typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+    # ASCII escapes keep redirected JSON valid UTF-8 on Windows code pages.
+    typer.echo(json.dumps(payload, indent=2))
 
 
 def emit_error(
@@ -87,7 +88,7 @@ def emit_error(
         err = StructuredCLIError(
             code, message, exit_code=exit_code, details=details, remedies=remedies
         )
-        typer.echo(json.dumps(err.to_dict(), ensure_ascii=False), err=True)
+        typer.echo(json.dumps(err.to_dict()), err=True)
     else:
         typer.echo(f"Error [{code}]: {message}", err=True)
     raise typer.Exit(exit_code)

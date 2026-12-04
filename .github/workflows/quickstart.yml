@@ -13,6 +13,7 @@ on:
       - 'ci/check_quickstart.py'
       - 'ci/check_cluster_collection.py'
       - 'ci/check_index_tables.py'
+      - 'ci/check_example_corpus.py'
       - '.github/workflows/quickstart.yml'
 
 permissions:
@@ -85,6 +86,8 @@ jobs:
       - name: Dispatch a saved JATS collection through a held scheduler job
         if: runner.os == 'Linux'
         run: python ci/check_cluster_collection.py
+      - name: Open the bundled corpus offline and search its installed vector indices
+        run: python ci/check_example_corpus.py
       - uses: actions/upload-artifact@v7
         if: matrix.platform == 'macos-arm64'
         with:

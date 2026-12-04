@@ -1,0 +1,54 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 170 >>
+stream
+BT /F1 13 Tf 55 710 Td 24 TL (ROWAN FIELD RECORDER) Tj T* (Field installation and inspection) Tj T* (Edition 3) Tj T* (Unpack the shield before attaching the arm.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 167 >>
+stream
+BT /F1 13 Tf 55 710 Td 24 TL (Transit lock) Tj T* (For transport, align the blue arrow with the slot.) Tj T* (Leave the cable loose until the arm is installed.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 165 >>
+stream
+BT /F1 13 Tf 55 710 Td 24 TL (Operating collar) Tj T* (Rotate the collar until both amber marks align.) Tj T* (Seat the locking pin after checking the marks.) Tj ET
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000323 00000 n 
+0000000543 00000 n 
+0000000669 00000 n 
+0000000886 00000 n 
+0000001012 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1227
+%%EOF
