@@ -319,7 +319,11 @@ def test_gpu_build_retries_on_cpu(
         args: list[str], *, env: dict[str, str], stdout: BinaryIO, **_: object
     ) -> SimpleNamespace:
         device = env["LITKIT_FORCE_DEVICE"]
-        devices.append((device, args[-1]))
+        devices.append((device, args[args.index("--embed-devices") + 1]))
+        if gpu == "mps":
+            assert args[args.index("--chunk-embed-bs") + 1] == "8"
+        else:
+            assert "--chunk-embed-bs" not in args
         assert env["OMP_NUM_THREADS"] == env["FAISS_NUM_THREADS"] == threads
         stdout.write(b"device or index error")
         return SimpleNamespace(returncode=1 if device == gpu else 0)

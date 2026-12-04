@@ -68,7 +68,7 @@ Repeat `--corpus` to allow more names. Each call has a 120-second time limit, ad
 
 ## Advanced / Custom Pipelines
 
-The standalone commands below use the history PDFs from the current source build. They build the same example in a fresh workspace. Use them to customize the importer, archive layout or LitKit indexing parameters.
+The standalone commands below build the history example in a fresh workspace. They embed both papers and passages on the CPU, eight passages at a time to limit memory use. Use them to customize the importer, archive layout or LitKit indexing parameters.
 
 **Linux or macOS**
 
@@ -97,7 +97,7 @@ chatty models
 chatty models --download
 text-fetch corpus import "$workspace/example/los-alamos/gosling-los-alamos-excerpt.pdf" --pdf-backend fast --ocr off --out "$workspace/example/tars/gosling-los-alamos-excerpt.tar.gz"
 text-fetch corpus import "$workspace/example/los-alamos/truslow-project-y-excerpt.pdf" --pdf-backend fast --ocr force --ocr-engine tesseract --out "$workspace/example/tars/truslow-project-y-excerpt.tar.gz"
-litkit --build-only --faiss-writer --tar-dir "$workspace/example/tars" --papers-index flat --chunks-index flat
+litkit --build-only --faiss-writer --tar-dir "$workspace/example/tars" --papers-index flat --chunks-index flat --embed-devices cpu --chunk-embed-bs 8
 chatty doctor --retrieval
 chatty retrieve "What were the Black Beauties in Los Alamos kitchens?"
 ```

@@ -235,6 +235,9 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
     from litkit.embeddings.devices import detect_device
 
     device = str(detect_device())
+    if device == "mps":
+        # LitKit's default of 64 long passages exhausts GPU memory on smaller Macs.
+        command = [*command, "--chunk-embed-bs", "8"]
     if sys.platform == "darwin":
         # The macOS PyTorch and FAISS wheels load separate OpenMP runtimes.
         # Higher inherited thread counts can segfault on both MPS and CPU.
