@@ -449,6 +449,108 @@ class TestCitationHandles:
         assert is_table_chunk("Methods", "Plain methods paragraph without tables.") is False
 
 
+class TestActionableErrors:
+    @pytest.mark.parametrize("option", [["--mode", "exakt"], ["--mode=exakt"]])
+    def test_parser_errors_with_json(self, option: list[str]) -> None:
+        result = runner.invoke(app, ["retrieve", "test", *option, "--json"])
+        assert result.exit_code == EXIT_USAGE
+        assert result.stdout == ""
+        error = json.loads(result.stderr)["error"]
+        assert error["code"] == "invalid_argument"
+        assert error["details"] == {
+            "option": "--mode",
+            "value": "exakt",
+            "allowed_values": ["hybrid", "semantic", "exact"],
+        }
+        assert error["remedies"] == [{"kind": "use_value", "option": "--mode", "value": "exact"}]
+        plain = runner.invoke(app, ["retrieve", "test", *option])
+        assert plain.exit_code == EXIT_USAGE and not plain.stderr.lstrip().startswith("{")
+
+    def test_nested_and_positional_usage_errors(self) -> None:
+        nested = runner.invoke(app, ["search", "papers", "test", "--limt", "2", "--json"])
+        assert nested.exit_code == EXIT_USAGE
+        assert json.loads(nested.stderr)["error"]["details"]["option"] == "--limt"
+        positional = runner.invoke(app, ["context", "test", "two", "--json"])
+        assert positional.exit_code == EXIT_USAGE
+        assert json.loads(positional.stderr)["error"]["details"]["value"] == "two"
+        literal = runner.invoke(app, ["context", "test", "--", "--json"])
+        assert literal.exit_code == EXIT_USAGE and not literal.stderr.lstrip().startswith("{")
+
+    def test_missing_argument_and_conflicting_options(self) -> None:
+        result = runner.invoke(app, ["retrieve", "--json"])
+        assert result.exit_code == EXIT_USAGE
+        assert json.loads(result.stderr)["error"]["details"] == {"option": "query", "value": None}
+        conflict = runner.invoke(
+            app, ["index", "docs", "--rich", "--pdf-backend", "fast", "--json"]
+        )
+        assert conflict.exit_code == EXIT_USAGE
+        assert json.loads(conflict.stderr)["error"]["remedies"][0]["value"] == "docling"
+        limit = runner.invoke(app, ["retrieve", "query", "--limit", "-1", "--json"])
+        assert json.loads(limit.stderr)["error"]["details"]["minimum"] == 1
+
+    def test_json_flag_as_data_and_command_corrections(self) -> None:
+        plain = runner.invoke(app, ["corpus", "create", "foo", "--description", "--json", "--oops"])
+        assert plain.exit_code == EXIT_USAGE and not plain.stderr.lstrip().startswith("{")
+        group = runner.invoke(app, ["corpus", "statuz", "foo", "--json"])
+        assert {"kind": "use_command", "command": "status"} in json.loads(group.stderr)["error"][
+            "remedies"
+        ]
+        missing_value = runner.invoke(app, ["retrieve", "test", "--json", "--mode"])
+        assert json.loads(missing_value.stderr)["error"]["details"] == {
+            "option": "--mode",
+            "value": None,
+            "allowed_values": ["hybrid", "semantic", "exact"],
+        }
+
+    @pytest.mark.parametrize("tail", [["--limt", "3", "--mode"], ["--json=0"]])
+    def test_multiple_bad_options_keep_requested_json(self, tail: list[str]) -> None:
+        result = runner.invoke(app, ["retrieve", "q", "--json", *tail])
+        assert (
+            result.exit_code == EXIT_USAGE
+            and json.loads(result.stderr)["error"]["code"] == "invalid_argument"
+        )
+
+    def test_page_handle_retry_and_extreme_chunk_ordinals(self) -> None:
+        workspace = _seed_corpus("manual")
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+            conn.execute(
+                "INSERT INTO chunks (id, paper_id, ord, text) VALUES (301, 3, -1, 'abstract')"
+            )
+            conn.commit()
+        flags = ["--corpus", "manual", "--json"]
+        for identifier in ("paper:٣", "３"):
+            legacy = runner.invoke(app, ["paper", identifier, *flags])
+            assert json.loads(legacy.stdout)["paper"]["paper_id"] == 3
+        maximum = runner.invoke(app, ["context", "file:manuals/assay.pdf", str(2**63 - 1), *flags])
+        error = json.loads(maximum.stderr)["error"]
+        assert error["details"]["close_matches"] == ["file:manuals/assay.pdf#p:6"]
+        assert error["remedies"] == [
+            {"kind": "use_chunk", "paper": "file:manuals/assay.pdf#p:6", "chunk_ord": 0}
+        ]
+        huge = runner.invoke(app, ["context", "file:manuals/assay.pdf", str(2**63), *flags])
+        assert (
+            huge.exit_code == EXIT_USAGE
+            and json.loads(huge.stderr)["error"]["code"] == "invalid_argument"
+        )
+
+    def test_not_found_suggestions_work_in_a_retry(self) -> None:
+        _seed_corpus("kras-signaling")
+        result = runner.invoke(app, ["corpus", "status", "kras", "--json"])
+        error = json.loads(result.stderr)["error"]
+        assert error["details"]["close_matches"] == ["kras-signaling"]
+        assert error["remedies"] == [{"kind": "use_name", "name": "kras-signaling"}]
+        flags = ["--corpus", "kras-signaling", "--json"]
+        missing = runner.invoke(app, ["paper", "pmcid:PMC1234568", *flags])
+        err = json.loads(missing.stderr)["error"]
+        assert "pmcid:PMC1234567" in err["details"]["close_matches"]
+        handle = err["remedies"][0]["handle"]
+        assert runner.invoke(app, ["paper", handle, *flags]).exit_code == 0
+        chunk = runner.invoke(app, ["context", handle, "7", *flags])
+        remedy = json.loads(chunk.stderr)["error"]["remedies"][0]
+        retry = runner.invoke(app, ["context", remedy["paper"], str(remedy["chunk_ord"]), *flags])
+        assert retry.exit_code == 0 and json.loads(retry.stdout)["center_ord"] == 4
+
+
 class TestSearchPapersCLI:
     """Test `chatty search papers` with filters, modes, legacy DBs, and budgets."""
 

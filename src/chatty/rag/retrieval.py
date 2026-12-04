@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import unicodedata
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,7 @@ from chatty.cli_json import (
     EXIT_NOT_FOUND,
     EXIT_USAGE,
     StructuredCLIError,
+    close_names,
 )
 from chatty.corpora.evidence import (
     StaleHandleError,
@@ -95,6 +97,16 @@ class RetrievalError(StructuredCLIError):
     """Structured error raised by progressive retrieval operations."""
 
 
+def _minimum_error(option: str, value: int, minimum: int, requirement: str) -> RetrievalError:
+    return RetrievalError(
+        "invalid_argument",
+        f"{option} must be {requirement}.",
+        exit_code=EXIT_USAGE,
+        details={"option": option, "value": value, "minimum": minimum},
+        remedies=[{"kind": "use_value", "option": option, "value": minimum}],
+    )
+
+
 class IndexNotBuiltError(RetrievalError):
     """Raised when required SQLite DB or FAISS indices have not been built."""
 
@@ -120,8 +132,21 @@ class DependencyMissingError(RetrievalError):
 class ResourceNotFoundError(RetrievalError):
     """Raised when a requested paper or chunk does not exist in the corpus."""
 
-    def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
-        super().__init__("not_found", message, exit_code=EXIT_NOT_FOUND, details=details)
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: dict[str, Any],
+        matches: list[str],
+        remedies: list[dict[str, Any]],
+    ) -> None:
+        super().__init__(
+            "not_found",
+            message,
+            exit_code=EXIT_NOT_FOUND,
+            details={**details, "close_matches": matches},
+            remedies=remedies,
+        )
 
 
 def paper_handle(
@@ -558,13 +583,9 @@ def search_papers(
 ) -> dict[str, Any]:
     """Stage-1 and metadata paper search returning ranked titles, abstracts, IDs, and chunk counts."""
     if limit <= 0:
-        raise RetrievalError(
-            "invalid_argument", "--limit must be a positive integer.", exit_code=EXIT_USAGE
-        )
+        raise _minimum_error("--limit", limit, 1, "a positive integer")
     if max_chars is not None and max_chars <= 0:
-        raise RetrievalError(
-            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
-        )
+        raise _minimum_error("--max-chars", max_chars, 1, "a positive integer")
     if mode not in {"hybrid", "semantic", "exact"}:
         raise RetrievalError(
             "invalid_argument",
@@ -1125,13 +1146,9 @@ def retrieve_passage_batch(
 ) -> list[dict[str, Any]]:
     """Retrieve ordered, independent query results using one model load per stage."""
     if limit <= 0:
-        raise RetrievalError(
-            "invalid_argument", "--limit must be a positive integer.", exit_code=EXIT_USAGE
-        )
+        raise _minimum_error("--limit", limit, 1, "a positive integer")
     if max_chars is not None and max_chars <= 0:
-        raise RetrievalError(
-            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
-        )
+        raise _minimum_error("--max-chars", max_chars, 1, "a positive integer")
     if mode not in {"hybrid", "semantic", "exact"}:
         raise RetrievalError(
             "invalid_argument",
@@ -1373,6 +1390,10 @@ def _resolve_paper_row(
             )
         return rows[0] if rows else None
 
+    def decimal_id(value: str) -> str:
+        # SQLite accepts ASCII decimal text, including IDs too large to bind as int.
+        return value if value.isascii() else "".join(str(unicodedata.decimal(c)) for c in value)
+
     lower = base.lower()
     prefix_map: list[tuple[str, str, bool]] = [
         ("pmcid:", "pmcid", True),
@@ -1382,41 +1403,63 @@ def _resolve_paper_row(
         ("doc:", "doc_id", False),
         ("paper:", "id", False),
     ]
+
+    def missing_paper(value: str, prefixes: list[tuple[str, str, bool]]) -> ResourceNotFoundError:
+        # A small sample covers legacy and unindexed identifiers without sorting
+        # millions of rows on a miss. Seek around the typo in LitKit's known indexes.
+        candidates: dict[str, str] = {}
+        fields = [(prefix, col) for prefix, col, _ in prefixes if col in paper_cols]
+        if fields:
+            cols = ", ".join(col for _, col in fields)
+            for row in conn.execute(f"SELECT {cols} FROM papers LIMIT 128"):
+                for prefix, col in fields:
+                    if row[col] is not None and str(row[col]):
+                        candidates.setdefault(str(row[col]), f"{prefix}{row[col]}")
+        indexes = {row[1] for row in conn.execute("PRAGMA index_list(papers)")}
+        indexed = {
+            "pmcid": "papers_pmcid_uq",
+            "pmid": "papers_pmid_uq",
+            "doi": "papers_doi_lower",
+            "doc_id": "papers_doc_id_uq",
+        }
+        for prefix, col in fields:
+            if col != "id" and indexed.get(col) not in indexes:
+                continue
+            expression = "lower(doi)" if col == "doi" else col
+            key = value.lower() if col == "doi" else value.upper() if col == "pmcid" else value
+            predicate = "" if col == "id" else f"{col} <> '' AND "
+            for comparison, order in ((">=", "ASC"), ("<", "DESC")):
+                for row in conn.execute(
+                    f"SELECT {col} FROM papers WHERE {predicate}{expression} {comparison} ? "
+                    f"ORDER BY {expression} {order} LIMIT 8",
+                    (key,),
+                ):
+                    candidates.setdefault(str(row[0]), f"{prefix}{row[0]}")
+        matches = [candidates[name] for name in close_names(value, candidates)]
+        return ResourceNotFoundError(
+            f"Paper {identifier!r} not found.",
+            details={"paper": identifier},
+            matches=matches,
+            remedies=[{"kind": "use_handle", "handle": handle} for handle in matches],
+        )
+
     for prefix, column, case_insensitive in prefix_map:
         if lower.startswith(prefix):
             val = base[len(prefix) :].strip()
             if column == "id":
-                if (
-                    not val.isascii()
-                    or not val.isdecimal()
-                    or len(val.lstrip("0")) > 19
-                    or int(val.lstrip("0") or "0") >= 2**63
-                ):
-                    raise ResourceNotFoundError(
-                        f"Paper {identifier!r} not found.",
-                        details={"paper": identifier},
-                    )
-                row = query_one("p.id = ?", int(val.lstrip("0") or "0"))
+                row = query_one("p.id = ?", decimal_id(val)) if val.isdecimal() else None
             elif column in paper_cols and val:
                 where = f"LOWER(p.{column}) = LOWER(?)" if case_insensitive else f"p.{column} = ?"
                 row = query_one(f"p.{column} <> '' AND {where}", val)
             else:
                 row = None
             if row is None:
-                raise ResourceNotFoundError(
-                    f"Paper {identifier!r} not found.",
-                    details={"paper": identifier},
-                )
+                raise missing_paper(val, [(prefix, column, case_insensitive)])
             return row
 
     # Unprefixed lookup: integer paper.id -> pmid -> pmcid -> doi -> doc_id -> source_path.
-    if base.isascii() and base.isdecimal():
-        number = base.lstrip("0") or "0"
-        row = (
-            query_one("p.id = ?", int(number))
-            if len(number) <= 19 and int(number) < 2**63
-            else None
-        )
+    if base.isdecimal():
+        row = query_one("p.id = ?", decimal_id(base))
         if row is not None:
             return row
         if "pmid" in paper_cols:
@@ -1441,10 +1484,7 @@ def _resolve_paper_row(
         if row is not None:
             return row
 
-    raise ResourceNotFoundError(
-        f"Paper {identifier!r} not found.",
-        details={"paper": identifier},
-    )
+    raise missing_paper(base, prefix_map)
 
 
 def _checked_paper_row(
@@ -1532,13 +1572,9 @@ def get_chunk_context(
 ) -> dict[str, Any]:
     """Expand neighboring chunks [ord - window .. ord + window] for a paper."""
     if window < 0:
-        raise RetrievalError(
-            "invalid_argument", "--window must be non-negative.", exit_code=EXIT_USAGE
-        )
+        raise _minimum_error("--window", window, 0, "non-negative")
     if max_chars is not None and max_chars <= 0:
-        raise RetrievalError(
-            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
-        )
+        raise _minimum_error("--max-chars", max_chars, 1, "a positive integer")
 
     db_path = _require_db(workspace)
     with closing(open_readonly_db(db_path)) as conn:
@@ -1547,14 +1583,56 @@ def get_chunk_context(
         chunk_cols = _table_columns(conn, "chunks")
         select_chunk = _chunk_select_sql(chunk_cols, "c")
 
+        if not -(2**63) <= chunk_ord < 2**63:
+            raise RetrievalError(
+                "invalid_argument",
+                "Chunk ordinal exceeds the SQLite integer range.",
+                exit_code=EXIT_USAGE,
+                details={
+                    "option": "chunk_ord",
+                    "value": chunk_ord,
+                    "minimum": -(2**63),
+                    "maximum": 2**63 - 1,
+                },
+            )
+        paper_dict = _row_to_paper_dict(paper_row)
         center = conn.execute(
             f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? AND c.ord = ? LIMIT 1",
             (paper_id, chunk_ord),
         ).fetchone()
         if center is None:
+            nearby: list[sqlite3.Row] = []
+            for comparison, order in (("<", "DESC"), (">", "ASC")):
+                nearby.extend(
+                    conn.execute(
+                        f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? "
+                        f"AND c.ord >= 0 AND c.ord {comparison} ? ORDER BY c.ord {order} LIMIT 3",
+                        (paper_id, chunk_ord),
+                    )
+                )
+            nearest = sorted(nearby, key=lambda r: (abs(int(r["ord"]) - chunk_ord), r["ord"]))[:3]
+            matches = [
+                chunk_handle(
+                    paper_id,
+                    row["ord"],
+                    chunk_id=row["chunk_id"],
+                    pmcid=paper_dict["pmcid"],
+                    pmid=paper_dict["pmid"],
+                    doi=paper_dict["doi"],
+                    source_path=paper_dict["source_path"],
+                    doc_id=paper_dict["doc_id"],
+                    page=row["page"],
+                )
+                for row in nearest
+            ]
             raise ResourceNotFoundError(
                 f"Chunk ord {chunk_ord} not found for paper {paper_identifier!r} (paper_id={paper_id}).",
                 details={"paper_id": paper_id, "chunk_ord": chunk_ord},
+                matches=list(dict.fromkeys(matches)),
+                remedies=[
+                    {"kind": "use_chunk", "paper": handle, "chunk_ord": row["ord"]}
+                    for handle, row in zip(matches, nearest, strict=True)
+                ],
             )
 
         total_chunks = int(
@@ -1562,8 +1640,8 @@ def get_chunk_context(
                 0
             ]
         )
-        lo = chunk_ord - window
-        hi = chunk_ord + window
+        lo = max(-(2**63), chunk_ord - window)
+        hi = min(2**63 - 1, chunk_ord + window)
         rows = conn.execute(
             f"SELECT {select_chunk} FROM chunks c "
             "WHERE c.paper_id = ? AND c.ord BETWEEN ? AND ? ORDER BY c.ord ASC",
@@ -1726,9 +1804,7 @@ def get_paper(
 ) -> dict[str, Any]:
     """Retrieve full paper metadata, abstract, requested sections, and extracted tables."""
     if max_chars is not None and max_chars <= 0:
-        raise RetrievalError(
-            "invalid_argument", "--max-chars must be a positive integer.", exit_code=EXIT_USAGE
-        )
+        raise _minimum_error("--max-chars", max_chars, 1, "a positive integer")
 
     db_path = _require_db(workspace)
     warnings: list[str] = []
