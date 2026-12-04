@@ -299,6 +299,32 @@ def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> No
         assert result.exit_code == 7 and not json.loads(result.stdout)["ok"]
 
 
+def test_batch_exact_keeps_independent_results_order_and_budgets(tmp_path: Path) -> None:
+    _seed_corpus("batch")
+    queries = ["SH2", "nonexistent-token", "SH2", "Calibrate"]
+    query_file = tmp_path / "queries.jsonl"
+    query_file.write_text("\n".join(json.dumps({"query": q}) for q in queries), encoding="utf-8")
+    flags = ["--mode", "exact", "--corpus", "batch", "--max-chars", "20", "--json"]
+    expected = [json.loads(runner.invoke(app, ["retrieve", q, *flags]).stdout) for q in queries]
+    batch = runner.invoke(app, ["retrieve", "--queries", str(query_file), *flags])
+    assert batch.exit_code == 0, batch.output
+    assert json.loads(batch.stdout)["results"] == expected
+    query_file.write_text('{"query":"ok"}\n{"query":0}\n', encoding="utf-8")
+    invalid = runner.invoke(app, ["retrieve", "--queries", str(query_file), *flags])
+    assert invalid.exit_code == 2 and invalid.stdout == ""
+    assert json.loads(invalid.stderr)["error"]["details"]["line"] == 2
+    query_file.write_text(r'{"query":"\ud800"}', encoding="utf-8")
+    invalid = runner.invoke(app, ["retrieve", "--queries", str(query_file), *flags])
+    assert invalid.exit_code == 2 and json.loads(invalid.stderr)["error"]["details"]["line"] == 1
+    both = runner.invoke(app, ["retrieve", "query", "--queries", str(query_file), *flags])
+    assert both.exit_code == 2 and json.loads(both.stderr)["error"]["code"] == "invalid_argument"
+
+    from chatty.rag.retrieval import retrieve_passage_batch
+
+    for mode in ("exact", "semantic", "hybrid"):
+        assert retrieve_passage_batch(tmp_path, [], mode=mode) == []
+
+
 class TestCitationHandles:
     """Verify stable citation handle formatting rules."""
 

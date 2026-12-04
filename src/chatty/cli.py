@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import tarfile
@@ -41,7 +42,7 @@ from chatty.rag.provider import source_location
 from chatty.rag.retrieval import (
     get_chunk_context,
     get_paper,
-    retrieve_passages,
+    retrieve_passage_batch,
     search_papers,
 )
 
@@ -699,11 +700,56 @@ def search_papers_cmd(
             typer.echo(f"  {snippet}")
 
 
+def _read_queries(path: Path) -> list[str]:
+    queries: list[str] = []
+    with path.open(encoding="utf-8") as source:
+        for number, line in enumerate(source, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError as exc:
+                raise StructuredCLIError(
+                    "invalid_argument",
+                    f"Invalid JSON on line {number} of {path}.",
+                    exit_code=EXIT_USAGE,
+                    details={"option": "--queries", "line": number},
+                ) from exc
+            query = row.get("query") if isinstance(row, dict) else None
+            if not isinstance(query, str) or not query.strip():
+                raise StructuredCLIError(
+                    "invalid_argument",
+                    f"Expected a nonempty query string on line {number} of {path}.",
+                    exit_code=EXIT_USAGE,
+                    details={"option": "--queries", "line": number},
+                )
+            try:
+                query.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise StructuredCLIError(
+                    "invalid_argument",
+                    f"Invalid Unicode in the query on line {number} of {path}.",
+                    exit_code=EXIT_USAGE,
+                    details={"option": "--queries", "line": number},
+                ) from exc
+            queries.append(query)
+    if not queries:
+        raise StructuredCLIError("invalid_argument", f"No queries in {path}.", exit_code=EXIT_USAGE)
+    return queries
+
+
 @app.command()
 def retrieve(
     query: Annotated[
-        str, typer.Argument(help="Question or exact tokens to look up in the local index.")
-    ],
+        str | None, typer.Argument(help="Question or exact tokens to look up in the local index.")
+    ] = None,
+    queries: Annotated[
+        Path | None,
+        typer.Option(
+            "--queries",
+            help="Read JSONL objects with a query string and return ordered JSON results.",
+        ),
+    ] = None,
     corpus: Annotated[
         str | None,
         typer.Option("--corpus", help="Named corpus to query.", envvar="CHATTY_CORPUS"),
@@ -738,13 +784,38 @@ def retrieve(
     ] = False,
 ) -> None:
     """Retrieve matching passages and citation handles without an LLM endpoint."""
+    if (query is None) == (queries is None):
+        emit_error(
+            "invalid_argument",
+            "Supply one query or a --queries JSONL file.",
+            as_json=as_json,
+            exit_code=EXIT_USAGE,
+            details={"option": "QUERY", "value": query},
+        )
     config = _load_config_safe(as_json=as_json).config
     effective_limit = limit if limit is not None else config.rag_top_chunks
     try:
+        if queries is not None:
+            try:
+                query_list = _read_queries(queries)
+            except OSError as exc:
+                raise StructuredCLIError(
+                    "invalid_argument",
+                    f"Could not read {queries}: {exc.strerror}.",
+                    exit_code=EXIT_USAGE,
+                    details={"option": "--queries", "path": str(queries)},
+                ) from exc
+            except UnicodeError as exc:
+                raise StructuredCLIError(
+                    "invalid_argument", f"Expected UTF-8 in {queries}.", exit_code=EXIT_USAGE
+                ) from exc
+        else:
+            assert query is not None
+            query_list = [query]
         workspace, record = resolve_workspace(config, corpus)
-        result = retrieve_passages(
+        results = retrieve_passage_batch(
             workspace,
-            query,
+            query_list,
             corpus=record.name if record else corpus,
             mode=mode.value,
             section=section,
@@ -755,6 +826,10 @@ def retrieve(
     except (StructuredCLIError, sqlite3.Error, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)
 
+    if queries is not None:
+        emit_json({"results": results})
+        return
+    result = results[0]
     if as_json:
         emit_json(result)
         return

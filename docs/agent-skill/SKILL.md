@@ -62,6 +62,8 @@ On a later index, `context` and `paper` check the saved digest. If the passage m
 
 An abstract can have ordinal -1. Put options first and use the end-of-options marker before its handle and ordinal, for example `chatty context --window 0 --corpus kras-signaling --json -- 'pmcid:PMC1234567#chunk:-1' -1`.
 
+Hybrid and semantic commands reuse the corpus’s model worker across calls. It expires after 60 seconds idle. For several independent questions, put one JSON object such as `{"query":"gauge calibration"}` on each line of a UTF-8 file. Run `chatty retrieve --queries queries.jsonl --corpus kras-signaling --json`. Its `results` array contains the usual response for each query in input order. Limits and text budgets apply to each query. Semantic and hybrid batches load each embedding model once.
+
 ## 4. Find an instruction in a manual or policy
 
 Retrieve a distinctive instruction and expand it using the returned handle and chunk ordinal. In the laptop quickstart's `manuals/gauge.pdf`, “Level the base.” is on physical page 2.
