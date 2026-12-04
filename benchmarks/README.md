@@ -9,3 +9,9 @@ The harness must copy only the current public request, applicable raw sources, a
 The `attached-oa` extension repeats the published-paper question against an external PMC Open Access corpus. Register its acquisition snapshot, corpus hash, counts, index recipe and immutable storage location before running. Run it as a separate series. The ten-task pilot uses the redistributable source pack.
 
 The grading key records an accepted statement, the original evidence locator and quote, and any measurement values, units and conditions. A grader can accept a faithful paraphrase after consulting the original. The stored pilot measurements use their stated units and exact decimal values. Grade a correct alternative unit conversion only if it was recorded before the run. The protocol defines outcomes and reporting. [Benchmark protocol](../docs/agent-benchmark-v1.md)
+
+## Grade submissions
+
+Run `python benchmarks/score.py RUN --sealed PRIVATE --decisions decisions.json`. The run directory contains the registered matrix in `manifest.json`, its frozen handle map, and one directory per job with its final termination reason and numbered receipt files. Every receipt retains the original answer string, elapsed seconds, sequence and collected file hashes. Jobs missing from the filesystem still count toward their planned denominator.
+
+An exit status of 2 requests independent adjudication. Use each receipt's decision ID (job, sequence and hash of answer bytes), appending the zero-based claim index for claim judgments. Inspect the cited original and the question, including table headers, attribution, measurement units and conditions. Record a verdict and a reason. A supported paraphrase requires the zero-based index of the requirement it satisfies. For an abstention, inspect the transcript against the key's coverage and record the search evidence in the reason. Resolve pending judgments before publishing a report.
