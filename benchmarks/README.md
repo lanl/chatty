@@ -22,6 +22,8 @@ The controller uses Python 3.11 or later, Docker with Linux containers, OpenSSL 
 
 The raw controller sends chat-completion messages to the named local model and accepts JSON shell or submission actions. Both arms use this same driver. Wall time, cumulative input and output tokens and tool calls are bounded independently. Model billing records, tool exits and the original answer bytes are recorded outside the job container.
 
+The registration may set `tool_protocol` to `native-functions` for a provider with native function calls. This advertises the shell and submission schemas and returns tool results to the model using their call IDs. The default remains the original JSON-text driver. Register protocol changes as separate series.
+
 ## Grade submissions
 
 Run `python benchmarks/score.py RUN --sealed PRIVATE --decisions decisions.json`. The run directory contains the registered matrix in `manifest.json`, its frozen handle map, and one directory per job with its final termination reason and numbered receipt files. Every receipt retains the original answer string, elapsed seconds, sequence and collected file hashes. Jobs missing from the filesystem still count toward their planned denominator.
