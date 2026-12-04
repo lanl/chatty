@@ -984,6 +984,9 @@ SKILL_GUIDE = Path(__file__).resolve().parents[1] / "docs/agent-skill/SKILL.md"
 def test_agent_skill_md_documents_core_workflows() -> None:
     content = SKILL_GUIDE.read_text(encoding="utf-8")
     assert content.startswith("---\n")
+    research, documents = content.split("## Local document examples", 1)
+    assert "## Research mode" in research and "## Handle JSON results" in research
+    assert "chatty verify" in research and "manuals/gauge.pdf" in documents
     for required in (
         "chatty corpus list --json",
         "--dry-run --json",

@@ -28,9 +28,11 @@ chatty index ./documents --corpus field-manuals --pdf-backend fast --json
 
 Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
-## Collect publications into a named corpus
+## Research mode
 
-Preview the source counts, paper budget, titles, and number selected through citations with `chatty corpus create software --seed PMC5480810 --expand references --depth 1 --max-papers 3 --dry-run --json`. Repeat the command with `--yes --json` to download and index. For a topic use `--topic "scientific computing"`. Use `chatty corpus add software` with the same selection options to add publications to an existing corpus.
+### Collect publications into a named corpus
+
+Preview the source counts, paper budget, titles, and number selected through citations with `chatty corpus create software --seed PMC5480810 --expand references --depth 1 --max-papers 3 --dry-run --json`. Replace `--dry-run` with `--yes` to download and index. For a topic use `--topic "scientific computing"`. Use `chatty corpus add software` with the same selection options to add publications to an existing corpus.
 
 Europe PMC is the default and supplies native full-text JATS. For topic searches, `--sources europepmc,arxiv` takes candidates from each source in turn. The other text-fetch sources are `pmc`, `osti`, `biorxiv`, `medrxiv`, and `chemrxiv`. Their usual credentials and PDF converter settings apply. `--max-papers` covers the whole operation. Topic searches with citation expansion initially reserve half the slots for references or citations. Source match counts can overlap. Explicit seeds use PMC IDs.
 
@@ -85,7 +87,6 @@ Searches with zero matches succeed and report `total_returned: 0`. For a failed 
 The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.
 
 ## Local document examples
-
 
 Retrieve a distinctive instruction and expand it using the returned handle and chunk ordinal. In the laptop quickstart's `manuals/gauge.pdf`, “Level the base.” is on physical page 2.
 
