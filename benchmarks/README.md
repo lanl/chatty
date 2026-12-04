@@ -21,3 +21,5 @@ The controller uses Python 3.11 or later, Docker with Linux containers, OpenSSL 
 5. Grade with the scorer and private pack. Keep the registration, source and index recipes, receipt events, transcripts, preflight, source decisions and versioned report together. The held-out and scale extensions require separate registrations.
 
 The raw controller sends chat-completion messages to the named local model and accepts JSON shell or submission actions. Both arms use this same driver. Wall time, cumulative input and output tokens and tool calls are bounded independently. Model billing records, tool exits and the original answer bytes are recorded outside the job container.
+
+The registration may set `tool_protocol` to `native-functions` for a provider with native function calls. This advertises the shell and submission schemas and returns tool results to the model using their call IDs. The default remains the original JSON-text driver. Register protocol changes as separate series.

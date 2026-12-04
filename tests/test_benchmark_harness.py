@@ -50,3 +50,56 @@ def test_pair_order_and_fresh_receipts(tmp_path: Path, monkeypatch: pytest.Monke
     with pytest.raises(FileExistsError):
         save(tmp_path / "receipt-0001.json", {})
     assert (tmp_path / "transcript.jsonl").is_file()
+
+
+def test_native_function_results_reach_model_and_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from pilot import run_job
+
+    task = {"id": "dial", "request": "Read the label", "category": "fact"}
+    job = {"id": "dial-raw-1", "arm": "raw"}
+    spec = {
+        "tool_protocol": "native-functions",
+        "budgets": {
+            "seconds": 10,
+            "input_tokens": 256,
+            "output_tokens": 100,
+            "per_call_output": 20,
+            "context_length": 32,
+            "tool_calls": 2,
+        },
+    }
+    raw = '{ "task":"dial","status":"not_found","reason":"No label","searched":["manual"] }'
+
+    def model(
+        _spec: Any, messages: Any, _limit: int, _timeout: float
+    ) -> tuple[dict[str, Any], dict[str, int]]:
+        if len(messages) == 2:
+            name, args = "shell", '{"command":"cat manual"}'
+        else:
+            assert messages[-1] == {
+                "role": "tool",
+                "tool_call_id": "id-shell",
+                "content": "exit 0\nUnlabelled",
+            }
+            name, args = "submit", json.dumps({"answer": raw, "done": True})
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "id-" + name,
+                    "type": "function",
+                    "function": {"name": name, "arguments": args},
+                }
+            ],
+        }, {"prompt_tokens": 10, "completion_tokens": 5}
+
+    monkeypatch.setattr("pilot.shell", lambda *_: "exit 0\nUnlabelled")
+    assert (
+        run_job(job, task, {}, spec, "unused", tmp_path, time.monotonic(), model)["termination"]
+        == "completed"
+    )
+    assert json.loads((tmp_path / "receipt-0001.json").read_bytes())["answer"] == raw
