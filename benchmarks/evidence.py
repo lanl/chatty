@@ -158,3 +158,19 @@ def locate(path: Path, locator: dict[str, Any]) -> str:
     if path.suffix == ".md" and keys in ({"headings", "paragraph"}, {"headings", "table"}):
         return _markdown(path, locator)
     raise InvalidLocator("Locator does not match the source format")
+
+
+def locate_indexed(path: Path, locator: dict[str, Any]) -> str:
+    """Recover title/abstract text for suite handles pointing into JATS front matter."""
+    if path.suffix in {".xml", ".nxml"} and set(locator) == {"article_meta"}:
+        fields = {
+            "title": "./{*}front/{*}article-meta/{*}title-group/{*}article-title",
+            "abstract": "./{*}front/{*}article-meta/{*}abstract",
+        }
+        location = fields.get(locator["article_meta"])
+        if location:
+            node = ET.parse(path).find(location)
+            if node is not None:
+                return _text(node)
+        raise InvalidLocator("Absent original article front matter")
+    return locate(path, locator)
