@@ -98,6 +98,12 @@ def describe(series: Path) -> dict[str, Any]:
             else:
                 envelope = "recognized_task_and_status"
             counts[envelope] += 1
+            if envelope == "unreadable_or_non_object" and all(
+                f'"{field}"' in receipt["answer"]
+                for field in ("claims", "source", "quote", "locator")
+            ):
+                counts["unreadable_with_citation_fields"] += 1
+
             details = []
             if not event["claims"]:
                 for claim in claim_lists(answer):

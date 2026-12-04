@@ -59,11 +59,12 @@ Run the scorer from the revision recorded in the manifest with the private evalu
 
 ## Retrospective envelope check
 
-After observing a malformed receipt containing citations in the native-function experiment, we checked every receipt with no graded claims for nested `claims` arrays. This diagnostic uses public source IDs, catalog aliases and filenames. It checks normalized quotes against the whole named document. It cannot establish whether the claim is correct or whether the specified locator supports it. The registered scores above retain their original rules.
+After observing a malformed receipt containing citations in the native-function experiment, we inspected decodable JSON receipts that had no graded claims for nested `claims` arrays. Unparseable submissions were excluded from that quote search. A separate count flags unparseable or non-object payloads containing the four literal field names `claims`, `source`, `quote` and `locator`. This diagnostic uses public source IDs, catalog aliases and filenames. It checks normalized quotes against the whole named document. It cannot establish whether the claim is correct or whether the specified locator supports it. The registered scores above retain their original rules.
 
 | Diagnostic count | Raw | Suite |
 |---|---|---|
 | Unreadable or non-object JSON | 0 | 0 |
+| Unreadable or non-object payloads containing all four citation field names | 0 | 0 |
 | Missing or wrong task ID | 1 | 0 |
 | Recognized task ID, missing or unrecognized status | 0 | 0 |
 | Recognized task and status | 1 | 0 |
