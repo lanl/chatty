@@ -686,6 +686,38 @@ class CorpusRegistry:
         """Inspect a named corpus strictly read-only."""
         return self.status_for_record(self.get(name))
 
+    @contextmanager
+    def collection_lock(self, name: str) -> Iterator[None]:
+        """Keep a collection and a deletion of the same name mutually exclusive."""
+        directory = self.corpora_dir / ".collection-locks"
+        _mkdir_private(directory)
+        path = directory / (validate_corpus_name(name).casefold() + ".lock")
+        with path.open("a+b") as lock:
+            if sys.platform == "win32":
+                import msvcrt
+
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                except OSError as exc:
+                    raise CorpusError(
+                        "collection_in_progress",
+                        f"Corpus {name!r} is in use.",
+                        exit_code=EXIT_CONFLICT,
+                    ) from exc
+            else:
+                import fcntl
+
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise CorpusError(
+                        "collection_in_progress",
+                        f"Corpus {name!r} is in use.",
+                        exit_code=EXIT_CONFLICT,
+                    ) from exc
+            yield
+
     def delete(self, name: str) -> dict[str, Any]:
         """Delete a managed corpus directory or detach an attached external corpus."""
         validated = validate_corpus_name(name)
@@ -695,7 +727,7 @@ class CorpusRegistry:
                 corpus=validated,
             )
         candidate = self.corpora_dir / validated
-        with _registry_lock(self.corpora_dir):
+        with self.collection_lock(validated), _registry_lock(self.corpora_dir):
             attached = self._load_attached()
             if not (
                 not candidate.is_symlink()

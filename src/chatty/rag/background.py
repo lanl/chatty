@@ -184,7 +184,13 @@ class BackgroundJob:
 
 
 def start(
-    source: Path, workspace: Path, *, pdf_backend: str | None, ocr_engine: str | None, update: bool
+    source: Path,
+    workspace: Path,
+    *,
+    pdf_backend: str | None,
+    ocr_engine: str | None,
+    update: bool,
+    jats: bool = False,
 ) -> dict[str, Any]:
     job_id = uuid.uuid4().hex
     with TemporaryDirectory() as temp:
@@ -195,6 +201,7 @@ def start(
             "pdf_backend": pdf_backend,
             "ocr_engine": ocr_engine,
             "update": update,
+            "jats": jats,
             "job_id": job_id,
             "reply": str(reply),
         }
@@ -240,6 +247,7 @@ def main(options: dict[str, Any]) -> None:
             pdf_backend=options["pdf_backend"],
             ocr_engine=options["ocr_engine"],
             update=options["update"],
+            jats=options.get("jats", False),
             report=lambda _message: None,
             job=job,
         )
