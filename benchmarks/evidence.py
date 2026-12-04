@@ -70,7 +70,11 @@ def _xml(path: Path, loc: dict[str, Any]) -> str:
     ):
         raise InvalidLocator("Expected a JATS section path")
     for heading in parts:
-        matches = [s for s in sec.findall("sec") if _text(s.find("title")) == heading]
+        matches = [
+            s
+            for s in [*sec.findall("sec"), *sec.findall("boxed-text/sec")]
+            if _text(s.find("title")) == heading
+        ]
         if len(matches) != 1:
             raise InvalidLocator("JATS section absent or ambiguous")
         sec = matches[0]
