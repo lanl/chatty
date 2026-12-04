@@ -390,7 +390,11 @@ The worker uses authenticated loopback connections. Its private discovery
 directory is outside the corpus, including for read-only attachments. Requests
 and retrieved passages stay in memory. Set `CHATTY_RETRIEVAL_SERVICE=0` to use
 a fresh isolated child process for each command. Chatty also uses that path if
-the host cannot start the worker.
+the host cannot start the worker. On Windows, a corpus with its own model cache
+also uses a fresh process so it can be moved or deleted immediately after a
+query. A shared model cache keeps the usual warm behavior. Set
+`CHATTY_RETRIEVAL_SERVICE=1` to keep a corpus-local cache warm until the worker
+exits.
 
 **RAG Keyboard Shortcuts (v0.4+):**
 

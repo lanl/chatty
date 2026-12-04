@@ -59,3 +59,29 @@ def test_spawn_releases_callers_directory_before_starting_the_venv_launcher(
         assert local_service.query_worker(tmp_path, tmp_path / "db", 1, 1, {}, 20, env) is not None
     assert spawn.call_args.kwargs["cwd"] == Path(sys.executable).anchor
     assert spawn.call_args.kwargs["env"]["PYTHONPATH"] == str(tmp_path / "plugins")
+
+
+def test_windows_releases_corpus_owned_models_after_query(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    workspace = tmp_path / "corpus"
+    (workspace / "indices").mkdir(parents=True)
+    (workspace / "indices/papers.faiss").write_bytes(b"index")
+
+    def uses_worker(env: dict[str, str]) -> bool:
+        return (
+            local_service.query_worker(workspace, workspace / "db", 1, 1, {}, 20, env) is not None
+        )
+
+    with patch.object(local_service, "_exchange", return_value={"paper_ids": []}) as exchange:
+        owned = {"HF_HOME": str(workspace / "hf_cache")}
+        assert not uses_worker(owned)
+        exchange.assert_not_called()
+        shared = {"HF_HOME": str(tmp_path / "shared-cache")}
+        assert uses_worker(shared)
+        assert uses_worker({**owned, "CHATTY_RETRIEVAL_SERVICE": "1"})
