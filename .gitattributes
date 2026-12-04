@@ -1,1 +1,3 @@
 *.pdf binary
+integrations/desktop/* text eol=lf
+*.mcpb binary

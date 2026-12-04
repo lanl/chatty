@@ -65,6 +65,10 @@ jobs:
           uv python install "$UV_PYTHON"
           bash ci/check_offline_install.sh
 
+      - name: Exercise an MCP client over stdio
+        if: matrix.python == '3.13'
+        run: uv run --locked --extra mcp pytest tests/test_mcp.py
+
       - name: Install
         run: uv sync --dev --locked
 

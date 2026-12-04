@@ -297,7 +297,15 @@ def references(
         }
 
 
-def cited_by(workspace: Path, identifier: str, *, limit: int, offset: int) -> dict[str, Any]:
+def cited_by(
+    workspace: Path,
+    identifier: str,
+    *,
+    limit: int,
+    offset: int,
+    passage_limit: int | None = None,
+    passage_offset: int = 0,
+) -> dict[str, Any]:
     with closing(open_readonly_db(_require_db(workspace))) as db:
         db.execute("BEGIN")
         target = _paper(db, _checked_paper_row(db, identifier))
@@ -337,7 +345,8 @@ def cited_by(workspace: Path, identifier: str, *, limit: int, offset: int) -> di
             if total <= offset or len(hits) >= limit:
                 continue
             rids = {r["id"] for r in matches if r.get("id")}
-            passages = []
+            passages: list[str] = []
+            passage_count = 0
             if rids and "cited_refs" in _table_columns(db, "chunks"):
                 identity = source_digest(
                     paper["doc_id"], paper["doi"], paper["source_path"], paper["title"]
@@ -347,12 +356,24 @@ def cited_by(workspace: Path, identifier: str, *, limit: int, offset: int) -> di
                     (pid,),
                 ):
                     if rids.intersection(_rids(raw)):
+                        passage_count += 1
+                        if passage_count <= passage_offset or (
+                            passage_limit is not None and len(passages) >= passage_limit
+                        ):
+                            continue
                         passages.append(
                             evidence_handle(
                                 f"{paper['handle']}#chunk:{ordinal}", ordinal, text, identity
                             )
                         )
-            hits.append({"paper": paper, "bibliography": state, "passages": passages})
+            hit: dict[str, Any] = {"paper": paper, "bibliography": state, "passages": passages}
+            if passage_limit is not None or passage_offset:
+                following = passage_offset + len(passages)
+                hit.update(
+                    total_passages=passage_count,
+                    next_passage_offset=following if following < passage_count else None,
+                )
+            hits.append(hit)
         return {
             "paper": target,
             "citation_index": "available" if indexed else "unavailable",

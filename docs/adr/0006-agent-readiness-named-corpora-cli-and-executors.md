@@ -74,10 +74,9 @@ Extend `litkit`'s SQLite schema backward-compatibly (`ensure_in_index_columns()`
 
 ## Alternatives Considered
 
-### Dedicated MCP Server (`chatty mcp serve`) — *Deferred / Optional Future Layer*
-An MCP server was evaluated and intentionally **deferred**:
-- Shell-capable coding agents (Claude Code, Codex, Gemini CLI, Antigravity) already execute CLI commands directly; MCP adds dependency weight (`mcp` SDK), transport/container plumbing, and upfront prompt-token overhead from tool schemas.
-- MCP only adds meaningful value for **no-shell GUI clients** (e.g., Claude Desktop) or strictly sandboxed read-only chat interfaces. Because the Python/CLI retrieval and corpus APIs defined above are cleanly decoupled, a thin ~100-line MCP wrapper can be added later as an optional extra (`chatty[mcp]`) with zero rework if no-shell clients are ever required.
+### Desktop clients without a shell
+
+The suite now serves readers working in desktop chat applications and restricted read-only environments. Install the optional `chatty[mcp]` extra to run `chatty mcp` over stdio. Each tool invokes the installed JSON CLI, with a per-call timeout and an optional list of permitted named corpora. The installed skill supplies the server instructions. Desktop installations default to read-only tools. A host can explicitly expose corpus creation and deletion.
 
 ## Consequences
 
@@ -88,5 +87,5 @@ An MCP server was evaluated and intentionally **deferred**:
 - Lab co-workers can interactively query any agent-built corpus via `chatty chat --corpus <name>`.
 
 ### Trade-offs & Follow-Up Work
-- No-shell GUI chat clients (e.g., Claude Desktop) will not have direct tool integration until/unless the optional thin MCP wrapper is added later.
+- Desktop clients require the optional SDK and a local installation with access to the desired corpora.
 - Requires coordinated implementation across `litkit` (schema additions + `get_chunk_context`/`get_paper`/exact search), `text-fetch` (`--json`, `--dry-run --json`, `--yes`, unified corpus manifest), and `chatty` (corpus registry, structured retrieval CLI, `SKILL.md`, `local`/`slurm` executors, and `hpc.toml`).

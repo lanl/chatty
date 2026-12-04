@@ -35,6 +35,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = ["mcp>=1.19,<2"]
 index = [
     "chatty[rag,litkit]",
     "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@v0.4.0",
@@ -129,6 +130,7 @@ show_error_codes = true
 module = [
     "tiktoken.*",
     "litkit.*",
+    "mcp.*",
     "text_fetch.*",
     "filelock.*",
     "huggingface_hub.*",
