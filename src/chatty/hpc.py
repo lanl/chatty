@@ -168,12 +168,12 @@ def script_and_args(
             "trap 'exit 130' INT",
             "trap 'exit 143' TERM",
             'cd -- "$scratch"',
-            "gpu_env=()",
-            'if [[ -v CUDA_VISIBLE_DEVICES ]]; then gpu_env+=("--set-env=CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"); fi',
+            "set --",
+            'if [ "${CUDA_VISIBLE_DEVICES+x}" = x ]; then set -- "--set-env=CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"; fi',
             shlex.quote(site.ch_run)
             + " "
             + shlex.join(flags)
-            + f' --bind "$scratch:{scratch_mount}" "${{gpu_env[@]}}" '
+            + f' --bind "$scratch:{scratch_mount}" "$@" '
             + shlex.join(invocation),
             "",
         ]
