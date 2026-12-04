@@ -9,7 +9,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-import textwrap
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,29 +81,6 @@ _TABLE_LABEL_RE = re.compile(r"^\s*table\s+[A-Za-z0-9]+(?:\b|[:.\s])", re.IGNORE
 _PIPE_ROW_RE = re.compile(r"^\s*\|.+\|\s*$")
 _PIPE_SEP_RE = re.compile(r"^\s*\|\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|\s*$")
 _SQL_IN_BATCH = 500
-
-_STAGE1_PAPERS_SCRIPT = textwrap.dedent("""
-import json
-import os
-import sys
-
-os.environ["TOKENIZERS_PARALLELISM"] = "false"
-os.environ["LITKIT_WORKSPACE"] = sys.argv[1]
-
-try:
-    from litkit.cli import deps, get_runtime, shortlist_papers
-
-    get_runtime()
-    resources = deps()
-    query = sys.argv[2]
-    top_k = int(sys.argv[3])
-    paper_model, _ = resources.make_paper_embedder()
-    paper_ids = shortlist_papers(query, top_k, embedder=paper_model)
-    print(json.dumps({"paper_ids": [int(p) for p in paper_ids]}))
-except Exception as exc:
-    print(json.dumps({"error": str(exc)}), file=sys.stderr)
-    sys.exit(1)
-""")
 
 
 class RetrievalError(StructuredCLIError):
@@ -404,27 +381,32 @@ def _stage1_semantic_paper_ids(workspace: Path, query: str, top_k: int) -> list[
     except ImportError:
         return None
 
+    from chatty.rag.local_service import query_worker
+
+    db = database_path(workspace)
+    env = {**os.environ, "HF_HOME": str(model_cache(workspace)), "PYTHONIOENCODING": "utf-8"}
+    request = {"queries": [query], "papers_only": True}
     cmd = [
         sys.executable,
-        "-c",
-        _STAGE1_PAPERS_SCRIPT,
+        str(Path(__file__).with_name("semantic_engine.py")),
         str(workspace),
-        query,
+        str(db),
         str(top_k),
+        "0",
     ]
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            encoding="utf-8",
-            env={
-                **os.environ,
-                "HF_HOME": str(model_cache(workspace)),
-                "PYTHONIOENCODING": "utf-8",
-            },
-            close_fds=True,
-            timeout=120,
-        )
+        deadline = time.monotonic() + 120
+        result = query_worker(workspace, db, top_k, 0, request, 120, env)
+        if result is None:
+            result = subprocess.run(
+                cmd,
+                input=json.dumps(request),
+                capture_output=True,
+                encoding="utf-8",
+                env=env,
+                close_fds=True,
+                timeout=max(0.0, deadline - time.monotonic()),
+            )
     except subprocess.TimeoutExpired as exc:
         raise RetrievalError(
             "internal_error",

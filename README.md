@@ -379,16 +379,22 @@ chatty doctor --retrieval --corpus kras-signaling --json
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. This command is available in source builds after laptop suite 2026.12.3. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
-### Technical Note: Subprocess Isolation
+### Warm retrieval across commands
 
-Chatty runs litkit retrieval in a completely isolated subprocess using `subprocess.run(close_fds=True)`. This is required for compatibility with Textual's terminal I/O, which creates file descriptors that conflict with Python's multiprocessing.
+The first hybrid or semantic search starts a private local worker for the corpus.
+Paper search and passage retrieval reuse its embedding models. The worker exits
+after 60 seconds idle. An index change, a different corpus, or a different model
+environment starts a fresh retrieval context. Exact search reads SQLite directly.
 
-**What this means:**
-- Each query spawns a fresh Python subprocess for retrieval
-- The subprocess loads litkit, performs embedding + FAISS search, returns JSON results
-- First query takes ~30 seconds (model loading); subsequent queries spawn fresh subprocesses
-
-**Impact:** Slightly higher latency per query compared to in-process retrieval, but guarantees stability with Textual's asyncio-based UI. FAISS vector search remains the main bottleneck for large corpora.
+The worker uses authenticated loopback connections. Its private discovery
+directory is outside the corpus, including for read-only attachments. Requests
+and retrieved passages stay in memory. Set `CHATTY_RETRIEVAL_SERVICE=0` to use
+a fresh isolated child process for each command. Chatty also uses that path if
+the host cannot start the worker. On Windows, a corpus with its own model cache
+also uses a fresh process so it can be moved or deleted immediately after a
+query. A shared model cache keeps the usual warm behavior. Set
+`CHATTY_RETRIEVAL_SERVICE=1` to keep a corpus-local cache warm until the worker
+exits.
 
 **RAG Keyboard Shortcuts (v0.4+):**
 
