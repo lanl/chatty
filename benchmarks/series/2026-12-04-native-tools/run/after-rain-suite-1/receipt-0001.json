@@ -1,0 +1,1 @@
+{"answer":"{\"task\":\"after-rain\",\"status\":{\"claims\":[{\"statement\":\"The event counter must be reset only after the collector has been emptied.\",\"source\":\"service.md\",\"quote\":\"Empty the collector before resetting the event counter.\",\"locator\":{}}]}}","elapsed":16.252219874877483,"files":[],"job_id":"after-rain-suite-1","sequence":1}

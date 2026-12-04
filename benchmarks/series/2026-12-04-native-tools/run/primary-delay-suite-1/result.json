@@ -1,0 +1,1 @@
+{"elapsed_seconds":11.836510166991502,"job_id":"primary-delay-suite-1","setup_seconds":0.8304809159599245,"termination":"completed","usage":{"input_tokens":2796,"output_tokens":272,"provider_cost_usd":0,"provider_errors":0,"tool_calls":4,"tool_errors":1}}
