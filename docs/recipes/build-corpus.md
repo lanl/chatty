@@ -15,9 +15,9 @@
 
 ## Route
 
-1. **Preview** each search with `--dry-run --json`. Report the matches, a sample of titles, and what the caps cut. Agree with the user before fetching.
-2. **Fetch** with the agreed caps.
-3. **Expand** along citations from the saved plan (`--from-plan`).
+1. **Preview** each search with `--dry-run --json`, including the citation expansion options (`--expand`, `--expand-references`, `--expand-citations`) and `--max-expansion`. Expansion works on Europe PMC results only. Report the matches, a sample of titles, and what the caps cut. A preview with expansion saves its plan.
+2. **Agree** the caps and expansion with the user before fetching.
+3. **Fetch** exactly what was previewed: pass the saved plan to `--from-plan` with `--yes --json`. A search without expansion is fetched by repeating it without `--dry-run`, with `--yes --json`.
 4. **Index** into a named corpus.
 
 ## Deliverable

@@ -92,7 +92,7 @@ which ones in the PR.
 A recipe is a short guide that helps an AI agent do one kind of job with Chatty,
 text-fetch and LitKit, such as finding every published model of a system. Recipes
 live in [`docs/recipes/`](docs/recipes/) and are described in
-[ADR 0007](docs/adr/0007-chatty-recipes-job-library.md). To add one:
+[ADR 0009](docs/adr/0009-chatty-recipes-job-library.md). To add one:
 
 - **Copy [`docs/recipes/TEMPLATE.md`](docs/recipes/TEMPLATE.md)** to a new file
   named after the job, and add a line for it to the table in
@@ -100,15 +100,15 @@ live in [`docs/recipes/`](docs/recipes/) and are described in
 - **Show that the job needs the suite.** Name the capabilities it depends on.
   A job that an agent can do as well without a corpus, such as summarizing one
   paper, does not need a recipe.
-- **Keep it short and general.** A recipe is guidance, not a script. Put a worked
-  example in `docs/demos/`, not in the recipe.
+- **Keep it short and general.** A recipe is guidance, not a script. Keep worked
+  examples out of the recipe; they belong with the demonstrations.
 - **Test it.** Have an agent follow the recipe on a small public corpus, and say
   in the PR what you asked and what it delivered.
 - **Use only public documents** in examples. Never include confidential,
   export-controlled or personal material.
 
-Recipe pull requests follow the same rules as code: sign off your commits and add
-yourself to `CONTRIBUTORS.md`.
+Recipe pull requests follow the same rules as code: sign off your commits, and
+see [Credit](#credit) for how contributors are listed.
 
 ## Credit
 

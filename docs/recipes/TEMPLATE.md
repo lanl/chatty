@@ -2,7 +2,7 @@
 
 **Job:** one sentence saying what the user wants.
 
-**Needs the suite because:** which of its capabilities the job depends on (completeness, full text, citation graph, checkable citations, private and offline use, lasting shared corpora). See ADR 0007.
+**Needs the suite because:** which of its capabilities the job depends on (completeness, full text, citation graph, checkable citations, private and offline use, lasting shared corpora). See ADR 0009.
 
 ## Ask the user
 

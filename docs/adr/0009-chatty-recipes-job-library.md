@@ -1,4 +1,4 @@
-# ADR 0007: Chatty Recipes, a Library of Agent Job Guides
+# ADR 0009: Chatty Recipes, a Library of Agent Job Guides
 
 - **Status:** Proposed
 - **Date:** 2026-12-03
@@ -27,6 +27,7 @@ A recipe tells the agent what to ask, which route usually works, what to deliver
 | Section | Content |
 |---|---|
 | Job | One sentence: what the user wants |
+| Needs the suite because | The suite capabilities the job depends on (section 3) |
 | Ask the user | The few things the agent needs before starting |
 | Route | The usual path through the suite |
 | Deliverable | What the user gets |
@@ -34,7 +35,7 @@ A recipe tells the agent what to ask, which route usually works, what to deliver
 | Pitfalls | What usually goes wrong |
 | Needs | Suite features the recipe relies on that are not yet released, if any |
 
-Demos are not part of a recipe. A recipe stays generic; a worked demonstration lives in `docs/demos/`.
+Demos are not part of a recipe. A recipe stays generic; a worked demonstration lives in `docs/demos/`, which is created with the first demonstration.
 
 ### 3. A recipe must need the suite
 
@@ -44,14 +45,14 @@ A recipe is admitted when its job depends on at least one of these capabilities:
 2. **Full text:** sections, tables and equations, not only abstracts.
 3. **Citation graph:** corpora grown along references and citations, and passages that record which references they cite.
 4. **Checkable citations:** a handle for every passage (`pmcid:PMC…#chunk:N`, `file:…#p:N`).
-5. **Private and offline use:** local indexing and retrieval with no LLM endpoint, OCR, air-gapped containers, and OSTI technical reports.
+5. **Private and offline use:** local indexing and retrieval with no LLM endpoint, OCR, offline operation on air-gapped systems (LitKit's Charliecloud container today; a suite container is proposed in ADR 0005), and OSTI technical reports.
 6. **Lasting, shared corpora:** named corpora that persist, can be attached read-only by a group, and can be rebuilt or updated from saved plans.
 
 A few everyday recipes that use only some of these are welcome, to show the range of documents the suite handles, including manuals, policies and procedures.
 
 ### 4. Three featured recipes
 
-The library starts with three recipes, each with a demonstration. Others can be added later under the rules above.
+The library starts with three recipes, each with a planned demonstration. Others can be added later under the rules above.
 
 They rest on a foundation recipe, **`build-corpus`**, which builds a topic corpus on demand: it asks for the topic, seeds, date range, citation depth and size cap, previews the search before fetching, expands along citations and indexes a named corpus. The featured recipes use it when no suitable corpus exists, and two of their demonstrations start by building one.
 
@@ -69,16 +70,19 @@ The recipes are installed with Chatty, like `chatty-corpus`, so an agent on an a
 
 ## Feature gaps found by the recipes
 
-| Gap | Repository | Recipe and reason |
-|---|---|---|
-| Batch screening: run a model from an OpenAI-compatible endpoint, such as an open-weight model on a GPU node, over a list of candidate papers with written criteria | `chatty` | `census`: screening tens of thousands of abstracts is the costly step. A batch command keeps it out of the agent's own loop and off a commercial model. Decided in its own ADR. |
-| Export every match from exact and lexical search, not a capped top list | `chatty`, `litkit` | `census`: a census needs the full candidate list. Current commands return at most `--limit` results with no paging. |
-| A "papers that cite X" query over the indexed bibliographies, and a query for every passage that cites a given paper | `litkit`, `chatty` | `census`: finds papers that cite a field's foundational work without using its keywords. `for-and-against`: shows how later papers received a key result. |
-| Show each passage's citations in retrieval output, resolved to the cited paper's identifiers and to its handle when that paper is in the corpus | `litkit`, `chatty` | `for-and-against`: tells a passage reporting its own result from one repeating another paper's, and lets the agent follow it. The index stores the markers, but no retrieval command returns them yet. |
-| A LitKit release that includes the bibliography and citation-marker index | `litkit` | All three recipes: the index was merged after LitKit 0.4.0. |
-| A PMC OA index | infrastructure | `census`: the demonstration runs over all of PMC OA, built with LitKit's multi-node SLURM build (ADR 0005). |
-| Resolve a list of references against authoritative records (Crossref, PubMed, Europe PMC), reporting field-by-field differences and retraction status | `text-fetch` | `reference-check`: verifying bibliographic details is the core of the recipe. |
-| A query for papers that share references with a given list | `litkit`, `chatty` | `reference-check`: finds closely related papers the manuscript does not cite. |
+Several of these are already in open pull requests. Recipes name only commands available on `main`, and are updated as the pull requests merge.
+
+| Gap | Repository | Recipe and reason | Status |
+|---|---|---|---|
+| Batch screening: run a model from an OpenAI-compatible endpoint, such as an open-weight model on a GPU node, over a list of candidate papers with written criteria | `chatty` | `census`: screening tens of thousands of abstracts is the costly step. A batch command keeps it out of the agent's own loop and off a commercial model. | Open; to be decided in its own ADR |
+| Export every match from exact and lexical search, not a capped top list | `chatty`, `litkit` | `census`: a census needs the full candidate list. Current commands return at most `--limit` results with no paging. | Open |
+| Find the papers that cite a given paper, and every passage that cites it | `chatty`, `litkit` | `census`: finds papers that cite a field's foundational work without using its keywords. `for-and-against`: shows how later papers received a key result. | In progress: `chatty cited-by` in #113 |
+| Show each passage's citations, resolved to the cited paper's identifiers and to its handle when that paper is in the corpus | `chatty`, `litkit` | `for-and-against`: tells a passage reporting its own result from one repeating another paper's, and lets the agent follow it. | Partly in progress: `chatty refs` for a passage in #113; `retrieve` output does not include citations |
+| Find papers that share many references with a given list | `chatty`, `litkit` | `reference-check`: finds closely related papers the manuscript does not cite. | Partly in progress: computable from `chatty corpus graph` in #113 |
+| Resolve a list of references against authoritative records (Crossref, PubMed, Europe PMC), reporting field-by-field differences and retraction status | `text-fetch` | `reference-check`: verifying bibliographic details is the core of the recipe. | Open |
+| Build a topic corpus with one Chatty command | `chatty`, `text-fetch` | `build-corpus`: one budget across sources and citation expansion, with a preview. | In progress: `chatty corpus create --topic` in #108 |
+| A LitKit release that includes the bibliography and citation-marker index | `litkit` | All three recipes: the index was merged after LitKit 0.4.0. | Open |
+| A PMC OA index | infrastructure | `census`: the demonstration runs over all of PMC OA, built with LitKit's multi-node SLURM build (ADR 0005). | Open |
 
 ## Consequences
 
@@ -92,4 +96,4 @@ The recipes are installed with Chatty, like `chatty-corpus`, so an agent on an a
 
 - Recipes can drift from the CLI. Each recipe's commands should be checked in CI the way the `chatty-corpus` examples are.
 - Recipe quality depends on review. The template and contribution rules keep recipes short and comparable.
-- The gaps above become issues under lanl/chatty#65.
+- Gaps marked open become issues under lanl/chatty#65; the others are tracked by their pull requests.

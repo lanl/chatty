@@ -37,6 +37,6 @@ A table with a handle in every cell, sorted into the user's categories, and a sh
 
 ## Needs
 
-- Batch screening with a model from an OpenAI-compatible endpoint (ADR 0007).
+- Batch screening with a model from an OpenAI-compatible endpoint (a future ADR).
 - Export of every match from exact search, not only the top `--limit`.
 - A "papers that cite X" query, and a LitKit release with the bibliography index.
