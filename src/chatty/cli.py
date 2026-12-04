@@ -30,7 +30,7 @@ from chatty.cli_json import (
     is_interactive_stdin,
 )
 from chatty.config import ConfigWithSources, format_config_with_sources, load_config
-from chatty.corpora import CorpusRegistry, resolve_workspace
+from chatty.corpora import CorpusMode, CorpusRegistry, resolve_workspace
 from chatty.diagnostics import (
     check_models,
     doctor_result_to_dict,
@@ -204,6 +204,9 @@ def mcp(
 
 @app.command()
 def skill(
+    mode: Annotated[
+        CorpusMode | None, typer.Option(help="Print the guidance for this corpus mode.")
+    ] = None,
     out: Annotated[Path | None, typer.Option(help="Write the guide to this file.")] = None,
 ) -> None:
     """Print the installed agent guide or write it with --out PATH."""
@@ -211,6 +214,8 @@ def skill(
         # Hatch also installs this resource in site-packages for editable source installs.
         resource = distribution("chatty").locate_file("chatty/agent_skill/SKILL.md")
         guide = cast(Traversable, resource).read_bytes()
+        if mode == CorpusMode.research:
+            guide = guide.split(b"## Local document examples", 1)[0].rstrip() + b"\n"
         if out is None:
             typer.echo(guide, nl=False)
         else:
@@ -262,6 +267,7 @@ def corpus_list(
                 "corpora": [
                     {
                         "name": st.corpus.name,
+                        "mode": st.corpus.mode,
                         "path": str(st.corpus.path),
                         "description": st.corpus.description,
                         "managed": st.corpus.managed,
@@ -435,6 +441,9 @@ def corpus_create(
     max_papers: MaxPapers = 25,
     dry_run: Preview = False,
     yes: Confirmed = False,
+    mode: Annotated[
+        CorpusMode, typer.Option(help="Corpus defaults and agent guidance.")
+    ] = CorpusMode.research,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -475,7 +484,7 @@ def corpus_create(
             else:
                 typer.echo(f"Would create corpus '{name}' at {plan['path']}")
             return
-        record = registry.create(name, description=description)
+        record = registry.create(name, description=description, mode=mode)
     except (StructuredCLIError, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)
 
@@ -542,10 +551,11 @@ def corpus_status(
 
     typer.echo(f"Corpus: {st.corpus.name}")
     typer.echo(f"  Path:        {st.corpus.path}")
+    typer.echo(f"  Corpus mode: {st.corpus.mode}")
     if st.corpus.description:
         typer.echo(f"  Description: {st.corpus.description}")
     typer.echo(
-        f"  Mode:        {'managed' if st.corpus.managed else 'attached'}"
+        f"  Storage:     {'managed' if st.corpus.managed else 'attached'}"
         f"{' (read-only)' if st.corpus.read_only else ''}"
     )
     typer.echo(f"  Index ready: {'yes' if st.index_ready else 'no'}")

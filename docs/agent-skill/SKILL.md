@@ -7,7 +7,7 @@ description: Build and search local corpora of scientific papers, manuals, polic
 
 For the installed suite, use the Chatty commands below with `--json`. They resolve the named corpus and return passages in the format used by this guide. LitKit also provides lower-level commands for direct workspace access. They work without a chat endpoint or API key. The corpus names, paper ID and chunk ordinal in the examples are illustrative. Substitute names from your registry and identifiers from your own search results.
 
-## 1. Choose a corpus
+## Choose a corpus
 
 ```bash
 chatty corpus list --json
@@ -15,7 +15,7 @@ chatty corpus status kras-signaling --json
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
-Status reports the workspace path, row counts, index readiness and metadata columns. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
+Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
 For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. This example uses searchable PDFs, so the fast PDF backend is sufficient. Indexing needs the suite's indexing tools and embedding models.
 
@@ -34,7 +34,7 @@ Europe PMC is the default and supplies native full-text JATS. For topic searches
 
 A confirmed run saves its selected papers and citation edges in the corpus’s `sources/` directory before downloading JATS. Rerun an interrupted command to finish the saved plan. Check `modes.exact.state` in the result to begin searching while embeddings build. In offline mode (`HF_HUB_OFFLINE=1`), collection returns `offline_mode` with exit 6 before contacting any source.
 
-## 3. Follow a paper claim to its evidence
+### Follow a paper claim to its evidence
 
 Survey titles and abstracts, then retrieve passages. Use year filters only when `metadata_columns.papers` includes `year` and the records have publication years.
 
@@ -64,7 +64,8 @@ An abstract can have ordinal -1. Put options first and use the end-of-options ma
 
 Hybrid and semantic commands reuse the corpus’s model worker across calls. It expires after 60 seconds idle. For several independent questions, put one JSON object such as `{"query":"gauge calibration"}` on each line of a UTF-8 file. Run `chatty retrieve --queries queries.jsonl --corpus kras-signaling --json`. Its `results` array contains the usual response for each query in input order. Limits and text budgets apply to each query. Semantic and hybrid batches load each embedding model once.
 
-## 4. Find an instruction in a manual or policy
+## Local document examples
+
 
 Retrieve a distinctive instruction and expand it using the returned handle and chunk ordinal. In the laptop quickstart's `manuals/gauge.pdf`, “Level the base.” is on physical page 2.
 

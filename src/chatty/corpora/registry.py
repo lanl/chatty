@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +41,12 @@ CORPUS_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 RESERVED_CORPUS_NAMES = frozenset({".", "..", REGISTRY_FILE, CORPUS_MANIFEST_FILE})
 OPTIONAL_PAPER_COLUMNS: tuple[str, ...] = ("doi", "year", "authors", "journal")
 OPTIONAL_CHUNK_COLUMNS: tuple[str, ...] = ("section",)
+
+
+class CorpusMode(StrEnum):
+    """Defaults available when creating a named corpus."""
+
+    research = "research"
 
 
 class CorpusError(StructuredCLIError):
@@ -229,9 +236,12 @@ class CorpusRecord:
     created_at: str = ""
     provenance: dict[str, Any] = field(default_factory=dict)
 
+    mode: str = CorpusMode.research
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
+            "mode": self.mode,
             "path": str(self.path),
             "description": self.description,
             "managed": self.managed,
@@ -320,6 +330,13 @@ def _read_manifest(manifest_path: Path) -> dict[str, Any]:
             path=manifest_path,
         )
     return raw
+
+
+def _manifest_mode(data: dict[str, Any], path: Path) -> str:
+    mode = data.get("mode", CorpusMode.research)
+    if not isinstance(mode, str) or not mode.strip():
+        raise CorpusCorruptError(f"Invalid corpus mode in {path}: {mode!r}.", path=path)
+    return mode
 
 
 def _parse_schema_version(data: dict[str, Any], path: Path) -> int:
@@ -449,6 +466,7 @@ class CorpusRegistry:
             )
         return CorpusRecord(
             name=entry.name,
+            mode=_manifest_mode(data, manifest_path),
             path=entry.resolve(),
             description=str(data.get("description") or ""),
             managed=True,
@@ -489,6 +507,7 @@ class CorpusRegistry:
         target = Path(raw_path).expanduser()
         return CorpusRecord(
             name=name,
+            mode=_manifest_mode(data, self.registry_path),
             path=target,
             description=str(data.get("description") or ""),
             managed=False,
@@ -562,10 +581,12 @@ class CorpusRegistry:
         name: str,
         *,
         description: str = "",
+        mode: CorpusMode = CorpusMode.research,
         provenance: dict[str, Any] | None = None,
     ) -> CorpusRecord:
         """Create a new isolated local corpus under corpora_dir/<name>/."""
         validated = validate_corpus_name(name)
+        mode = CorpusMode(mode)
         with _registry_lock(self.corpora_dir):
             self._assert_not_duplicate(validated)
             corpus_dir = self.corpora_dir / validated
@@ -582,6 +603,7 @@ class CorpusRegistry:
             manifest = {
                 "schema_version": CORPUS_SCHEMA_VERSION,
                 "name": validated,
+                "mode": mode.value,
                 "description": description,
                 "read_only": False,
                 "created_at": created_at,
@@ -590,6 +612,7 @@ class CorpusRegistry:
             _write_json_atomic(corpus_dir / CORPUS_MANIFEST_FILE, manifest)
         return CorpusRecord(
             name=validated,
+            mode=mode.value,
             path=corpus_dir.resolve(),
             description=description,
             managed=True,
@@ -618,17 +641,20 @@ class CorpusRegistry:
             )
 
         # Inherit metadata from an existing corpus.json if present (strictly read-only).
+        inherited_mode: str = CorpusMode.research
         inherited_desc = ""
         inherited_prov: dict[str, Any] = {}
         inherited_read_only = False
         external_manifest = resolved / CORPUS_MANIFEST_FILE
         if external_manifest.is_file():
+            raw: dict[str, Any] = {}
             with suppress(CorpusCorruptError):
                 raw = _read_manifest(external_manifest)
-                inherited_desc = str(raw.get("description") or "")
-                inherited_read_only = bool(raw.get("read_only", False))
-                if isinstance(raw.get("provenance"), dict):
-                    inherited_prov = dict(raw["provenance"])
+            inherited_mode = _manifest_mode(raw, external_manifest)
+            inherited_desc = str(raw.get("description") or "")
+            inherited_read_only = bool(raw.get("read_only", False))
+            if isinstance(raw.get("provenance"), dict):
+                inherited_prov = dict(raw["provenance"])
 
         effective_desc = inherited_desc if description is None else description
         effective_read_only = read_only or inherited_read_only
@@ -638,6 +664,7 @@ class CorpusRegistry:
             "name": validated,
             "path": str(resolved),
             "description": effective_desc,
+            "mode": inherited_mode,
             "read_only": effective_read_only,
             "created_at": created_at,
             "provenance": inherited_prov,
