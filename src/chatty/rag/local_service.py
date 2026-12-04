@@ -153,9 +153,19 @@ def query_worker(
     timeout: int,
     env: dict[str, str],
 ) -> subprocess.CompletedProcess[str] | None:
-    if env.get("CHATTY_RETRIEVAL_SERVICE", "1").lower() in {"0", "off", "false", "no"}:
+    setting = env.get("CHATTY_RETRIEVAL_SERVICE", "").strip().lower()
+    if setting in {"0", "off", "false", "no"}:
         return None
     workspace, db = workspace.resolve(), db.resolve()
+    cache = env.get("HF_HOME")
+    if (
+        sys.platform == "win32"
+        and cache
+        and setting not in {"1", "on", "true", "yes"}
+        and Path(cache).expanduser().resolve().is_relative_to(workspace)
+    ):
+        # Windows cannot remove corpus-owned weights while a warm model maps them.
+        return None
     if "PYTHONPATH" in env:
         env = {
             **env,
