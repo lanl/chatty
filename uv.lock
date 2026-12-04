@@ -269,14 +269,14 @@ requires-dist = [
     { name = "filelock", marker = "extra == 'index'", specifier = ">=3.20.3" },
     { name = "httpx", specifier = ">=0.25" },
     { name = "httpx-sse", specifier = ">=0.4" },
-    { name = "litkit", marker = "extra == 'litkit'", git = "https://github.com/lanl/litkit.git?rev=v0.4.0" },
+    { name = "litkit", marker = "extra == 'litkit'", git = "https://github.com/lanl/litkit.git?rev=ac3cba56fb281788b1ed25ae16397f9b71af3100" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.19,<2" },
     { name = "numpy", marker = "extra == 'rag'", specifier = "<2" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.12" },
     { name = "pyperclip", specifier = ">=1.11.0" },
     { name = "rich", specifier = ">=13.0" },
-    { name = "text-fetch", extras = ["docling", "ocr-macos"], marker = "extra == 'index'", git = "https://github.com/lanl/text-fetch.git?rev=v0.4.0" },
+    { name = "text-fetch", extras = ["docling", "ocr-macos"], marker = "extra == 'index'", git = "https://github.com/lanl/text-fetch.git?rev=19b288956ad408365f29c7d7db21773c828c880a" },
     { name = "textual", specifier = ">=3.1" },
     { name = "tiktoken", specifier = ">=0.5" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
@@ -860,7 +860,7 @@ wheels = [
 [[package]]
 name = "litkit"
 version = "0.4.0"
-source = { git = "https://github.com/lanl/litkit.git?rev=v0.4.0#985534e55610db32c6ad9ce82a93beaf4da9259c" }
+source = { git = "https://github.com/lanl/litkit.git?rev=ac3cba56fb281788b1ed25ae16397f9b71af3100#ac3cba56fb281788b1ed25ae16397f9b71af3100" }
 dependencies = [
     { name = "faiss-cpu", version = "1.8.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
     { name = "faiss-cpu", version = "1.8.0.post1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
@@ -2330,7 +2330,7 @@ wheels = [
 [[package]]
 name = "text-fetch"
 version = "0.4.0"
-source = { git = "https://github.com/lanl/text-fetch.git?rev=v0.4.0#9fef87c6b35afedd7866661cb431f5f335f98efc" }
+source = { git = "https://github.com/lanl/text-fetch.git?rev=19b288956ad408365f29c7d7db21773c828c880a#19b288956ad408365f29c7d7db21773c828c880a" }
 dependencies = [
     { name = "click" },
     { name = "filelock" },

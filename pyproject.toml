@@ -38,7 +38,7 @@ dependencies = [
 mcp = ["mcp>=1.19,<2"]
 index = [
     "chatty[rag,litkit]",
-    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@v0.4.0",
+    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@19b288956ad408365f29c7d7db21773c828c880a",
     "filelock>=3.20.3",
 ]
 rag = [
@@ -46,7 +46,7 @@ rag = [
     "numpy<2",
 ]
 litkit = [
-    "litkit @ git+https://github.com/lanl/litkit.git@v0.4.0",
+    "litkit @ git+https://github.com/lanl/litkit.git@ac3cba56fb281788b1ed25ae16397f9b71af3100",
 ]
 
 [project.scripts]

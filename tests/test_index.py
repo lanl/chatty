@@ -454,7 +454,7 @@ def test_strict_download_fetches_only_the_pinned_shards(
     model = models.MODELS[0]
     monkeypatch.setenv("TRANSFORMERS_USE_SAFE_TENSORS", "1")
     monkeypatch.setattr(models, "is_offline_mode", lambda: False)
-    monkeypatch.setattr(models.HubModel, "snapshot", lambda self, cache: snap)
+    monkeypatch.setattr(models.HubModel, "snapshot", lambda _self, _cache: snap)
     monkeypatch.setattr(models, "_usable", lambda path: path.is_file() and path.stat().st_size > 0)
     monkeypatch.setattr(
         models, "_shard_matches", lambda path, keys: path.is_file() and path.read_text() in keys
@@ -466,7 +466,7 @@ def test_strict_download_fetches_only_the_pinned_shards(
         '{"metadata":{},"weight_map":{"a":"left.safetensors","b":"right.safetensors"}}'
     )
     (snap / "left.safetensors").write_text("a")
-    fetched = []
+    fetched: list[str] = []
 
     def snapshot_download(repo: str, *, cache_dir: Path, allow_patterns: list[str]) -> Path:
         assert repo == model.repo and cache_dir == cache / "hub"
