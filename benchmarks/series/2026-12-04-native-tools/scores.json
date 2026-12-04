@@ -1,0 +1,2802 @@
+{
+  "pooled": {
+    "terminations": {
+      "completed": 60
+    },
+    "jobs_by_citation_failure": {
+      "fabricated_handle": 0,
+      "silently_wrong": 0
+    },
+    "setup_seconds": 38.285769044887275,
+    "elapsed_seconds": 600.5749634972308,
+    "collection": {
+      "true_positives": 0,
+      "returned": 0,
+      "reference": 12,
+      "precision": null,
+      "recall": 0.0
+    },
+    "planned": 60,
+    "outcomes": {
+      "incomplete": 60
+    },
+    "completed": 0,
+    "completion_rate": 0.0,
+    "jobs_with_wrong_citation": 0,
+    "wrong_job_rate": 0.0,
+    "cited_claims": 0,
+    "wrong_claims": {
+      "fabricated_handle": 0,
+      "silently_wrong": 0
+    },
+    "wrong_claim_rate": null,
+    "reached": 0,
+    "unreached": 60,
+    "median_verified_seconds": null,
+    "range_verified_seconds": null,
+    "usage": {
+      "input_tokens": 190086,
+      "output_tokens": 14229,
+      "provider_cost_usd": 0,
+      "provider_errors": 0,
+      "tool_calls": 227,
+      "tool_errors": 41
+    }
+  },
+  "per_arm": {
+    "suite": {
+      "terminations": {
+        "completed": 30
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 22.757281749276444,
+      "elapsed_seconds": 308.8517048766371,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 6,
+        "precision": null,
+        "recall": 0.0
+      },
+      "planned": 30,
+      "outcomes": {
+        "incomplete": 30
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 30,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 106576,
+        "output_tokens": 6998,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 114,
+        "tool_errors": 26
+      }
+    },
+    "raw": {
+      "terminations": {
+        "completed": 30
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 15.52848729561083,
+      "elapsed_seconds": 291.7232586205937,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 6,
+        "precision": null,
+        "recall": 0.0
+      },
+      "planned": 30,
+      "outcomes": {
+        "incomplete": 30
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 30,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 83510,
+        "output_tokens": 7231,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 113,
+        "tool_errors": 15
+      }
+    }
+  },
+  "per_task_arm": {
+    "efficiency-wet/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.9735929588787258,
+      "elapsed_seconds": 28.11726929107681,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 7779,
+        "output_tokens": 735,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 12,
+        "tool_errors": 5
+      }
+    },
+    "efficiency-wet/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.410171166760847,
+      "elapsed_seconds": 28.76938591618091,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 5755,
+        "output_tokens": 880,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 9,
+        "tool_errors": 2
+      }
+    },
+    "collect-gauges/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.4898005416616797,
+      "elapsed_seconds": 32.89952291618101,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 6,
+        "precision": null,
+        "recall": 0.0
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 10436,
+        "output_tokens": 701,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 11,
+        "tool_errors": 0
+      }
+    },
+    "collect-gauges/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.2299374998547137,
+      "elapsed_seconds": 19.997770000016317,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 6,
+        "precision": null,
+        "recall": 0.0
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 5225,
+        "output_tokens": 389,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 0
+      }
+    },
+    "version-control/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.3061074998695403,
+      "elapsed_seconds": 20.641716584330425,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 5482,
+        "output_tokens": 478,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 0
+      }
+    },
+    "version-control/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.39028266700916,
+      "elapsed_seconds": 18.38700908399187,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 4042,
+        "output_tokens": 508,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 8,
+        "tool_errors": 0
+      }
+    },
+    "field-delay/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.8853169588837773,
+      "elapsed_seconds": 42.110936749959365,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 11469,
+        "output_tokens": 1075,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 18,
+        "tool_errors": 5
+      }
+    },
+    "field-delay/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.4107449997682124,
+      "elapsed_seconds": 34.29944391711615,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 14051,
+        "output_tokens": 744,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 12,
+        "tool_errors": 3
+      }
+    },
+    "primary-delay/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.2837656661868095,
+      "elapsed_seconds": 32.181069833924994,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 8628,
+        "output_tokens": 817,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 12,
+        "tool_errors": 3
+      }
+    },
+    "primary-delay/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.685407000593841,
+      "elapsed_seconds": 41.91796037508175,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 13740,
+        "output_tokens": 893,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 12,
+        "tool_errors": 3
+      }
+    },
+    "stand-temperature/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.2215987090021372,
+      "elapsed_seconds": 17.765372914960608,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 3501,
+        "output_tokens": 430,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 1
+      }
+    },
+    "stand-temperature/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.5810784159693867,
+      "elapsed_seconds": 24.932628042064607,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 6391,
+        "output_tokens": 624,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 9,
+        "tool_errors": 0
+      }
+    },
+    "absent-freezing/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.5101234577596188,
+      "elapsed_seconds": 44.76858066720888,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 20307,
+        "output_tokens": 804,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 15,
+        "tool_errors": 7
+      }
+    },
+    "absent-freezing/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.5563481668941677,
+      "elapsed_seconds": 27.03043512511067,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 12147,
+        "output_tokens": 642,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 11,
+        "tool_errors": 1
+      }
+    },
+    "operating-collar/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.864352751756087,
+      "elapsed_seconds": 25.11238437402062,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 6051,
+        "output_tokens": 669,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 11,
+        "tool_errors": 2
+      }
+    },
+    "operating-collar/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.170612833928317,
+      "elapsed_seconds": 39.96179658314213,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 11468,
+        "output_tokens": 1042,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 17,
+        "tool_errors": 6
+      }
+    },
+    "after-rain/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.6062877920921892,
+      "elapsed_seconds": 25.548909581964836,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 7268,
+        "output_tokens": 635,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 12,
+        "tool_errors": 0
+      }
+    },
+    "after-rain/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.140183834126219,
+      "elapsed_seconds": 44.75222233287059,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 22185,
+        "output_tokens": 870,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 16,
+        "tool_errors": 1
+      }
+    },
+    "trial-duration/raw": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 1.4189215409569442,
+      "elapsed_seconds": 32.18134158314206,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 9101,
+        "output_tokens": 798,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 14,
+        "tool_errors": 1
+      }
+    },
+    "trial-duration/suite": {
+      "terminations": {
+        "completed": 3
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 2.151134582934901,
+      "elapsed_seconds": 19.199207624886185,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 3,
+      "outcomes": {
+        "incomplete": 3
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 3,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 5060,
+        "output_tokens": 495,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 1
+      }
+    }
+  },
+  "jobs": [
+    {
+      "arm": "suite",
+      "id": "efficiency-wet-suite-1",
+      "repetition": 1,
+      "task": "efficiency-wet",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 9.558120707981288,
+          "decision_id": "efficiency-wet-suite-1/1/96bf3b22766ac924eb79efe2872385e4439474c58890664230f24461d90d4470"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2360,
+        "output_tokens": 225,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.558996792184189,
+      "elapsed_seconds": 9.558409124845639
+    },
+    {
+      "arm": "raw",
+      "id": "efficiency-wet-raw-1",
+      "repetition": 1,
+      "task": "efficiency-wet",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 8.626911292085424,
+          "decision_id": "efficiency-wet-raw-1/1/23e641d37ae728d85d7e54b22d98721d5a976d951f855453d3429a41b1ceffee"
+        }
+      ],
+      "usage": {
+        "input_tokens": 996,
+        "output_tokens": 279,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.4007063328754157,
+      "elapsed_seconds": 8.627424125093967
+    },
+    {
+      "arm": "raw",
+      "id": "collect-gauges-raw-3",
+      "repetition": 3,
+      "task": "collect-gauges",
+      "collection_reference": 2,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 5.746564040891826,
+          "decision_id": "collect-gauges-raw-3/1/1805c84b27c6b1efb8f2a32debe2d7493a9e637c28a7495a28b1dbb935daecc4",
+          "true_positives": 0,
+          "returned": 0,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0
+        }
+      ],
+      "usage": {
+        "input_tokens": 1247,
+        "output_tokens": 127,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.5538544589653611,
+      "elapsed_seconds": 7.104902457911521
+    },
+    {
+      "arm": "suite",
+      "id": "collect-gauges-suite-3",
+      "repetition": 3,
+      "task": "collect-gauges",
+      "collection_reference": 2,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 8.811947208130732,
+          "decision_id": "collect-gauges-suite-3/1/1c2e043a25ecd841220fea050463914b1b4ed6aa4fec031134d8019d6a7871cb",
+          "true_positives": 0,
+          "returned": 0,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0
+        }
+      ],
+      "usage": {
+        "input_tokens": 2565,
+        "output_tokens": 174,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.6284142918884754,
+      "elapsed_seconds": 9.924476125044748
+    },
+    {
+      "arm": "raw",
+      "id": "collect-gauges-raw-1",
+      "repetition": 1,
+      "task": "collect-gauges",
+      "collection_reference": 2,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 8.65901783411391,
+          "decision_id": "collect-gauges-raw-1/1/1246b4d6c5cb66ae15b530563160d04c48e40b9506f56bf485b8cc782abb9384",
+          "true_positives": 0,
+          "returned": 0,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0
+        }
+      ],
+      "usage": {
+        "input_tokens": 2448,
+        "output_tokens": 200,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.5582974578719586,
+      "elapsed_seconds": 9.669866542099044
+    },
+    {
+      "arm": "suite",
+      "id": "collect-gauges-suite-1",
+      "repetition": 1,
+      "task": "collect-gauges",
+      "collection_reference": 2,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 3.7145031669642776,
+          "decision_id": "collect-gauges-suite-1/1/6acf1c9787850f484918f82ce3e8750cfc8cd830d5edfb9eca357c8356187952",
+          "true_positives": 0,
+          "returned": 0,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0
+        }
+      ],
+      "usage": {
+        "input_tokens": 1325,
+        "output_tokens": 88,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.6278952909633517,
+      "elapsed_seconds": 4.869684417033568
+    },
+    {
+      "arm": "suite",
+      "id": "version-control-suite-1",
+      "repetition": 1,
+      "task": "version-control",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 10.80971400020644,
+          "decision_id": "version-control-suite-1/1/3f751d67f3f268487a8dfc9cfea16b7a3cda6bf37a2c3bab9526e822e3106f1e"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3358,
+        "output_tokens": 207,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.5611272088717669,
+      "elapsed_seconds": 10.809936500154436
+    },
+    {
+      "arm": "raw",
+      "id": "version-control-raw-1",
+      "repetition": 1,
+      "task": "version-control",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 6.787202707957476,
+          "decision_id": "version-control-raw-1/1/d5fe5aea1df79165d3133ccec2ceb7d996594f4cbec178f5f31ff76a25705926"
+        }
+      ],
+      "usage": {
+        "input_tokens": 980,
+        "output_tokens": 186,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.4124370829667896,
+      "elapsed_seconds": 6.789966041920707
+    },
+    {
+      "arm": "raw",
+      "id": "field-delay-raw-1",
+      "repetition": 1,
+      "task": "field-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 15.165383749874309,
+          "decision_id": "field-delay-raw-1/1/c9a92217a1ec7c2bb73bee995ade8db23336737040f15ae32c4ebaddf8b2ad57"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3830,
+        "output_tokens": 353,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.7601147501263767,
+      "elapsed_seconds": 15.165642791893333
+    },
+    {
+      "arm": "suite",
+      "id": "field-delay-suite-1",
+      "repetition": 1,
+      "task": "field-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 8.66206350014545,
+          "decision_id": "field-delay-suite-1/1/cbbdb5530f11b61006b2688343c673d540d8a6ee2a07ad3c91d64b85b8536678"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1913,
+        "output_tokens": 220,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.6955361249856651,
+      "elapsed_seconds": 8.662586082937196
+    },
+    {
+      "arm": "suite",
+      "id": "primary-delay-suite-1",
+      "repetition": 1,
+      "task": "primary-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 11.835089292144403,
+          "decision_id": "primary-delay-suite-1/1/24acb0739bd4022876130b0133ae557e58f30d565540858136857ed143682762"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2796,
+        "output_tokens": 272,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.8304809159599245,
+      "elapsed_seconds": 11.836510166991502
+    },
+    {
+      "arm": "raw",
+      "id": "primary-delay-raw-1",
+      "repetition": 1,
+      "task": "primary-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 20.02284500002861,
+          "decision_id": "primary-delay-raw-1/1/7356dce6ee67c2d7920e9c00063e07c111f6784db672518760cb346a65e140fc"
+        }
+      ],
+      "usage": {
+        "input_tokens": 6551,
+        "output_tokens": 325,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.5899177079554647,
+      "elapsed_seconds": 20.023434958886355
+    },
+    {
+      "arm": "raw",
+      "id": "stand-temperature-raw-2",
+      "repetition": 2,
+      "task": "stand-temperature",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 5.9960415828973055,
+          "decision_id": "stand-temperature-raw-2/1/9a64b1d0d3548600aa31a2245f234ac2f9e3a8873e0c4b507f1e277b354d41dc"
+        }
+      ],
+      "usage": {
+        "input_tokens": 974,
+        "output_tokens": 127,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.492582666920498,
+      "elapsed_seconds": 5.9967125409748405
+    },
+    {
+      "arm": "suite",
+      "id": "stand-temperature-suite-2",
+      "repetition": 2,
+      "task": "stand-temperature",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 7.837859750026837,
+          "decision_id": "stand-temperature-suite-2/1/27a5434deed7f400a20e45f952182f44df7203d286c6d3e5eda746af09d363ad"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1499,
+        "output_tokens": 174,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.8847021658439189,
+      "elapsed_seconds": 7.841064875014126
+    },
+    {
+      "arm": "suite",
+      "id": "absent-freezing-suite-3",
+      "repetition": 3,
+      "task": "absent-freezing",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 11.890346999978647,
+          "decision_id": "absent-freezing-suite-3/1/623865d344aa81b0069be0650d925668e75205a7d0f5780ce12e1d866dbac9a8"
+        }
+      ],
+      "usage": {
+        "input_tokens": 5972,
+        "output_tokens": 186,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.9172385409474373,
+      "elapsed_seconds": 11.893399291904643
+    },
+    {
+      "arm": "raw",
+      "id": "absent-freezing-raw-3",
+      "repetition": 3,
+      "task": "absent-freezing",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 18.12537816679105,
+          "decision_id": "absent-freezing-raw-3/1/7e792d4650550e113a30729f66de284c81b3ad36503f71bb15d30391dfbf302a"
+        }
+      ],
+      "usage": {
+        "input_tokens": 10195,
+        "output_tokens": 373,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.4680200000293553,
+      "elapsed_seconds": 18.125737791880965
+    },
+    {
+      "arm": "raw",
+      "id": "operating-collar-raw-2",
+      "repetition": 2,
+      "task": "operating-collar",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 11.219671291066334,
+          "decision_id": "operating-collar-raw-2/1/1a0bb6ca7ccf2ba97fcff4f0c0d9bd596c35a88091591b6356789c97443ea799"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2905,
+        "output_tokens": 244,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 5,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.8528814588207752,
+      "elapsed_seconds": 11.221784916007891
+    },
+    {
+      "arm": "suite",
+      "id": "operating-collar-suite-2",
+      "repetition": 2,
+      "task": "operating-collar",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 15.669318625004962,
+          "decision_id": "operating-collar-suite-2/1/01715146858c8fe523a9acc4dac63b50036a1d1e0153a7424426e99d15dd9e0e"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3891,
+        "output_tokens": 395,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.902245125034824,
+      "elapsed_seconds": 15.670262125087902
+    },
+    {
+      "arm": "raw",
+      "id": "after-rain-raw-2",
+      "repetition": 2,
+      "task": "after-rain",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 9.400762083008885,
+          "decision_id": "after-rain-raw-2/1/9070cdc56ec55c5a4e481119514e6288db2edf16ed3f5b2b6a8aabd30f6784ef"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2575,
+        "output_tokens": 214,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.6230839998461306,
+      "elapsed_seconds": 9.401375083019957
+    },
+    {
+      "arm": "suite",
+      "id": "after-rain-suite-2",
+      "repetition": 2,
+      "task": "after-rain",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 10.28279508301057,
+          "decision_id": "after-rain-suite-2/1/54d6ed1865a5503dac0340a353e66595825739474bc40a083659ce8ca5d1bb90"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3347,
+        "output_tokens": 181,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.7263702501077205,
+      "elapsed_seconds": 10.283044999931008
+    },
+    {
+      "arm": "raw",
+      "id": "stand-temperature-raw-1",
+      "repetition": 1,
+      "task": "stand-temperature",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 7.332812207983807,
+          "decision_id": "stand-temperature-raw-1/1/a7f767e49da7d714d1acbe8eaae3ca5a97801e73a52177c391749cf923c113b0"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1553,
+        "output_tokens": 173,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.4671520001720637,
+      "elapsed_seconds": 7.333224665839225
+    },
+    {
+      "arm": "suite",
+      "id": "stand-temperature-suite-1",
+      "repetition": 1,
+      "task": "stand-temperature",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 7.811392500065267,
+          "decision_id": "stand-temperature-suite-1/1/03d5b2a8c74dd9b3744567b749f7ad6e01209ed1429c27ae3e7854d0d194753e"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2079,
+        "output_tokens": 203,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.7830013749189675,
+      "elapsed_seconds": 7.8125166250392795
+    },
+    {
+      "arm": "raw",
+      "id": "after-rain-raw-1",
+      "repetition": 1,
+      "task": "after-rain",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 8.70286775007844,
+          "decision_id": "after-rain-raw-1/1/9070cdc56ec55c5a4e481119514e6288db2edf16ed3f5b2b6a8aabd30f6784ef"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2575,
+        "output_tokens": 212,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.501852875109762,
+      "elapsed_seconds": 8.703604290960357
+    },
+    {
+      "arm": "suite",
+      "id": "after-rain-suite-1",
+      "repetition": 1,
+      "task": "after-rain",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 16.252219874877483,
+          "decision_id": "after-rain-suite-1/1/f532abb4e5d050d3c3f51250d1bfe91ab92c31cc55e5ed9d363f08b98c3d1ee1"
+        }
+      ],
+      "usage": {
+        "input_tokens": 8398,
+        "output_tokens": 330,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.8487080419436097,
+      "elapsed_seconds": 16.252436166862026
+    },
+    {
+      "arm": "raw",
+      "id": "trial-duration-raw-2",
+      "repetition": 2,
+      "task": "trial-duration",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 11.106943625025451,
+          "decision_id": "trial-duration-raw-2/1/c67ee1fe2aa26143e499586b23165b8400a8e52cfd84ad42746cd86131e8e4d0"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2575,
+        "output_tokens": 247,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.6253032078966498,
+      "elapsed_seconds": 11.107553458074108
+    },
+    {
+      "arm": "suite",
+      "id": "trial-duration-suite-2",
+      "repetition": 2,
+      "task": "trial-duration",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 6.149948290782049,
+          "decision_id": "trial-duration-suite-2/1/241c6051e5e9a7103a90882c5f153bf6ab88349aa5a7b24f706b35dc8e779345"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1493,
+        "output_tokens": 160,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.5611003751400858,
+      "elapsed_seconds": 6.151114124804735
+    },
+    {
+      "arm": "raw",
+      "id": "operating-collar-raw-1",
+      "repetition": 1,
+      "task": "operating-collar",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 7.041475124889985,
+          "decision_id": "operating-collar-raw-1/1/7d9f4f75a93617c0a2f80dc823361c6d425351ed9d80d63a83d34844c7304c39"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1580,
+        "output_tokens": 219,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.584572209045291,
+      "elapsed_seconds": 7.042351375101134
+    },
+    {
+      "arm": "suite",
+      "id": "operating-collar-suite-1",
+      "repetition": 1,
+      "task": "operating-collar",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 12.959552583051845,
+          "decision_id": "operating-collar-suite-1/1/20ba2b2c3494917a48ffe809fb63f692c099a371f267abf68cc858a94c79e858"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3886,
+        "output_tokens": 352,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 3
+      },
+      "setup_seconds": 0.6250735418871045,
+      "elapsed_seconds": 12.95983412512578
+    },
+    {
+      "arm": "raw",
+      "id": "after-rain-raw-3",
+      "repetition": 3,
+      "task": "after-rain",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 7.443513999925926,
+          "decision_id": "after-rain-raw-3/1/5266d7b266fcc3563196e17dbe7e3cbf6098e62ca93147f9b60ab577200e7a8f"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2118,
+        "output_tokens": 209,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.48135091713629663,
+      "elapsed_seconds": 7.443930207984522
+    },
+    {
+      "arm": "suite",
+      "id": "after-rain-suite-3",
+      "repetition": 3,
+      "task": "after-rain",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 18.216171958018094,
+          "decision_id": "after-rain-suite-3/1/75d7bdfa87a4c0085d3f9e87417a73b7b079a609d864897d1f31c734d1080508"
+        }
+      ],
+      "usage": {
+        "input_tokens": 10440,
+        "output_tokens": 359,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.565105542074889,
+      "elapsed_seconds": 18.216741166077554
+    },
+    {
+      "arm": "suite",
+      "id": "field-delay-suite-3",
+      "repetition": 3,
+      "task": "field-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 13.450496459146962,
+          "decision_id": "field-delay-suite-3/1/cbdda30a02d76987b1569a26fe73486bd39a2b9c1867808595b1c8483e7cda5b"
+        }
+      ],
+      "usage": {
+        "input_tokens": 8763,
+        "output_tokens": 195,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 2
+      },
+      "setup_seconds": 1.0527848748024553,
+      "elapsed_seconds": 13.451322584180161
+    },
+    {
+      "arm": "raw",
+      "id": "field-delay-raw-3",
+      "repetition": 3,
+      "task": "field-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 12.517151416977867,
+          "decision_id": "field-delay-raw-3/1/470961fb9eeaf26166539df1269ab81a23a5d002dbba802bb34c7e48025b16d4"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3067,
+        "output_tokens": 312,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 5,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.458719874965027,
+      "elapsed_seconds": 12.517428874969482
+    },
+    {
+      "arm": "suite",
+      "id": "field-delay-suite-2",
+      "repetition": 2,
+      "task": "field-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 12.184448500163853,
+          "decision_id": "field-delay-suite-2/1/9e6e063243b102e0b8d96022c60ad75159ac59a4f014b8415a6682cea870dd0f"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3375,
+        "output_tokens": 329,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 5,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.662423999980092,
+      "elapsed_seconds": 12.185535249998793
+    },
+    {
+      "arm": "raw",
+      "id": "field-delay-raw-2",
+      "repetition": 2,
+      "task": "field-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 14.427525166189298,
+          "decision_id": "field-delay-raw-2/1/e56a354e1ea9266acd2eedf304bc59ada167d8aa6cd7f60abf50e8c6f38a1538"
+        }
+      ],
+      "usage": {
+        "input_tokens": 4572,
+        "output_tokens": 410,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 7,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.6664823337923735,
+      "elapsed_seconds": 14.427865083096549
+    },
+    {
+      "arm": "raw",
+      "id": "absent-freezing-raw-1",
+      "repetition": 1,
+      "task": "absent-freezing",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 4.318438957910985,
+          "decision_id": "absent-freezing-raw-1/1/710d547cb1bb8f101c9888879e3a0697c9f9dbd7dd6671149c85f01c196f4872"
+        }
+      ],
+      "usage": {
+        "input_tokens": 976,
+        "output_tokens": 134,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.5115104999858886,
+      "elapsed_seconds": 4.319362458074465
+    },
+    {
+      "arm": "suite",
+      "id": "absent-freezing-suite-1",
+      "repetition": 1,
+      "task": "absent-freezing",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 16.17143233306706,
+          "decision_id": "absent-freezing-suite-1/1/de66d5c8fa833c26e27f6ad41edb7272106bd242cf882fe17a2aeb9db5fcae59"
+        }
+      ],
+      "usage": {
+        "input_tokens": 8230,
+        "output_tokens": 302,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.8280915420036763,
+      "elapsed_seconds": 16.17195533309132
+    },
+    {
+      "arm": "suite",
+      "id": "absent-freezing-suite-2",
+      "repetition": 2,
+      "task": "absent-freezing",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 16.70244129211642,
+          "decision_id": "absent-freezing-suite-2/1/b8ab597b49e3a080d14a2dff930fcf63ac15e63988e39b880f961a2a78a3edb2"
+        }
+      ],
+      "usage": {
+        "input_tokens": 6105,
+        "output_tokens": 316,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 3
+      },
+      "setup_seconds": 0.7647933748085052,
+      "elapsed_seconds": 16.70322604221292
+    },
+    {
+      "arm": "raw",
+      "id": "absent-freezing-raw-2",
+      "repetition": 2,
+      "task": "absent-freezing",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 4.584624750073999,
+          "decision_id": "absent-freezing-raw-2/1/ae8779378f8ec37629818627f222f563f9cc490d4b6d1e150f0caf0944a5e335"
+        }
+      ],
+      "usage": {
+        "input_tokens": 976,
+        "output_tokens": 135,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.5768176668789238,
+      "elapsed_seconds": 4.58533487515524
+    },
+    {
+      "arm": "suite",
+      "id": "version-control-suite-3",
+      "repetition": 3,
+      "task": "version-control",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 5.204349667066708,
+          "decision_id": "version-control-suite-3/1/731d49722e5480f720960ff266303824c7288366b866c4e92998e871335bc1b3"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1062,
+        "output_tokens": 148,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.8974686251021922,
+      "elapsed_seconds": 5.204590959008783
+    },
+    {
+      "arm": "raw",
+      "id": "version-control-raw-3",
+      "repetition": 3,
+      "task": "version-control",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 5.543088041013107,
+          "decision_id": "version-control-raw-3/1/cd52681c211ddb26b9f7311032801c5a939df6ce413e21ed1d848d074a8b7eca"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1531,
+        "output_tokens": 150,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.6170214591547847,
+      "elapsed_seconds": 5.543524875072762
+    },
+    {
+      "arm": "raw",
+      "id": "trial-duration-raw-3",
+      "repetition": 3,
+      "task": "trial-duration",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 8.22846483392641,
+          "decision_id": "trial-duration-raw-3/1/0aeae5a077c472054433b32f18f67eea1f64eb20a7b1a08d1094858ade6b453e"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2575,
+        "output_tokens": 221,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.4076500830706209,
+      "elapsed_seconds": 8.2291189590469
+    },
+    {
+      "arm": "suite",
+      "id": "trial-duration-suite-3",
+      "repetition": 3,
+      "task": "trial-duration",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 5.674774833023548,
+          "decision_id": "trial-duration-suite-3/1/e3ccc283ce576e91904758f39b7565176d909db21ba8368aceeecac0842c86b3"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1493,
+        "output_tokens": 145,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.8316788328811526,
+      "elapsed_seconds": 5.675161916995421
+    },
+    {
+      "arm": "suite",
+      "id": "operating-collar-suite-3",
+      "repetition": 3,
+      "task": "operating-collar",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 11.331237124977633,
+          "decision_id": "operating-collar-suite-3/1/cebaf1848a1d70197654a5339a7a123b8cffdfad759bd7ee8b1d8804b071a19d"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3691,
+        "output_tokens": 295,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 5,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.6432941670063883,
+      "elapsed_seconds": 11.331700332928449
+    },
+    {
+      "arm": "raw",
+      "id": "operating-collar-raw-3",
+      "repetition": 3,
+      "task": "operating-collar",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 6.847783625125885,
+          "decision_id": "operating-collar-raw-3/1/13199fed90449f11c7e4b8786d64b471699159aba116f646db01807d8ddad07c"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1566,
+        "output_tokens": 206,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.42689908389002085,
+      "elapsed_seconds": 6.848248082911596
+    },
+    {
+      "arm": "raw",
+      "id": "efficiency-wet-raw-3",
+      "repetition": 3,
+      "task": "efficiency-wet",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 10.213663208065554,
+          "decision_id": "efficiency-wet-raw-3/1/b3d93f94d4587ac7025635c2a0a8123ee1b4ca627bcb1295ffdd011bf3fc1812"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1798,
+        "output_tokens": 320,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.5350438340101391,
+      "elapsed_seconds": 10.21494908304885
+    },
+    {
+      "arm": "suite",
+      "id": "efficiency-wet-suite-3",
+      "repetition": 3,
+      "task": "efficiency-wet",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 7.823031208012253,
+          "decision_id": "efficiency-wet-suite-3/1/8902187e3002111a69db27b3387bf59689733e29136a2a5661290ba65be74056"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2367,
+        "output_tokens": 207,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.7383024168666452,
+      "elapsed_seconds": 7.8233420411124825
+    },
+    {
+      "arm": "suite",
+      "id": "collect-gauges-suite-2",
+      "repetition": 2,
+      "task": "collect-gauges",
+      "collection_reference": 2,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 4.445607292000204,
+          "decision_id": "collect-gauges-suite-2/1/04226fa7ac9164fbd585261d5c08cb6144dc4733b5d56c5fbed9e080a08e6f7b",
+          "true_positives": 0,
+          "returned": 0,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0
+        }
+      ],
+      "usage": {
+        "input_tokens": 1335,
+        "output_tokens": 127,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.9736279170028865,
+      "elapsed_seconds": 5.203609457938001
+    },
+    {
+      "arm": "raw",
+      "id": "collect-gauges-raw-2",
+      "repetition": 2,
+      "task": "collect-gauges",
+      "collection_reference": 2,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 6.804210500093177,
+          "decision_id": "collect-gauges-raw-2/1/478229a8f2426eeb8866ff1f64113197c77b3c0780592fa147d47800aa6c9093",
+          "true_positives": 0,
+          "returned": 0,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0
+        },
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 15.228621625108644,
+          "decision_id": "collect-gauges-raw-2/2/66e17df3354045afa880990787dd1d067ede99575d0d1e6b572e5a19f76993b1",
+          "true_positives": 0,
+          "returned": 0,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0
+        }
+      ],
+      "usage": {
+        "input_tokens": 6741,
+        "output_tokens": 374,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.37764862482436,
+      "elapsed_seconds": 16.124753916170448
+    },
+    {
+      "arm": "raw",
+      "id": "stand-temperature-raw-3",
+      "repetition": 3,
+      "task": "stand-temperature",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 4.43471141718328,
+          "decision_id": "stand-temperature-raw-3/1/75a2de77c497a3423d21b3e540211fdffabd088abed90299e0b813b55301ec58"
+        }
+      ],
+      "usage": {
+        "input_tokens": 974,
+        "output_tokens": 130,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.26186404190957546,
+      "elapsed_seconds": 4.435435708146542
+    },
+    {
+      "arm": "suite",
+      "id": "stand-temperature-suite-3",
+      "repetition": 3,
+      "task": "stand-temperature",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 9.278554916847497,
+          "decision_id": "stand-temperature-suite-3/1/d7df9959c55f218cdace557f7d2a486a628931bb482d71887d6271e7032fde1a"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2813,
+        "output_tokens": 247,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.9133748752065003,
+      "elapsed_seconds": 9.279046542011201
+    },
+    {
+      "arm": "raw",
+      "id": "trial-duration-raw-1",
+      "repetition": 1,
+      "task": "trial-duration",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 12.84413620783016,
+          "decision_id": "trial-duration-raw-1/1/7edfc1a4b9376c03a7db0cb518d7cf60591a4ec4a0e3066726a9f3974dc75a64"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3951,
+        "output_tokens": 330,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.3859682499896735,
+      "elapsed_seconds": 12.844669166021049
+    },
+    {
+      "arm": "suite",
+      "id": "trial-duration-suite-1",
+      "repetition": 1,
+      "task": "trial-duration",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 7.372644500108436,
+          "decision_id": "trial-duration-suite-1/1/2d0f9be9b98996c031ac4951ae3e5c9bde46f69fbc5bb643059b9dcb60b75e98"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2074,
+        "output_tokens": 190,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.7583553749136627,
+      "elapsed_seconds": 7.372931583086029
+    },
+    {
+      "arm": "raw",
+      "id": "primary-delay-raw-3",
+      "repetition": 3,
+      "task": "primary-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 5.494864833075553,
+          "decision_id": "primary-delay-raw-3/1/cc6a651946f45403970eb78965c4c41892049e446aae6199e364aa0f8ed49043"
+        }
+      ],
+      "usage": {
+        "input_tokens": 992,
+        "output_tokens": 170,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.5670270838309079,
+      "elapsed_seconds": 5.495118708116934
+    },
+    {
+      "arm": "suite",
+      "id": "primary-delay-suite-3",
+      "repetition": 3,
+      "task": "primary-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 5.458054082933813,
+          "decision_id": "primary-delay-suite-3/1/bcde90555fbc0b664b127db1669f623329c1481b740ae0afa1f721bd4390ef64"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1517,
+        "output_tokens": 148,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.7983656250871718,
+      "elapsed_seconds": 5.458524249959737
+    },
+    {
+      "arm": "suite",
+      "id": "efficiency-wet-suite-2",
+      "repetition": 2,
+      "task": "efficiency-wet",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 10.735126625047997,
+          "decision_id": "efficiency-wet-suite-2/1/4d6da37fe81223995d9e912e2160dd822923de4d43df4bb59d156b81a2a9b929"
+        }
+      ],
+      "usage": {
+        "input_tokens": 3052,
+        "output_tokens": 303,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 5,
+        "tool_errors": 3
+      },
+      "setup_seconds": 0.6762937498278916,
+      "elapsed_seconds": 10.735518125118688
+    },
+    {
+      "arm": "raw",
+      "id": "efficiency-wet-raw-2",
+      "repetition": 2,
+      "task": "efficiency-wet",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 9.926719249924645,
+          "decision_id": "efficiency-wet-raw-2/1/63914d3f752ae837b6c13ed5dd07c5e210b736d6e3729537952907564de50095"
+        }
+      ],
+      "usage": {
+        "input_tokens": 2961,
+        "output_tokens": 281,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 4,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.4744209998752922,
+      "elapsed_seconds": 9.927012708038092
+    },
+    {
+      "arm": "suite",
+      "id": "primary-delay-suite-2",
+      "repetition": 2,
+      "task": "primary-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 14.88575958297588,
+          "decision_id": "primary-delay-suite-2/1/ee713de0fd05be1c7d08d3f57eea5ca89c3c3f3d6d3ce650f95ec5b1d2c84cf6"
+        }
+      ],
+      "usage": {
+        "input_tokens": 4315,
+        "output_tokens": 397,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 6,
+        "tool_errors": 2
+      },
+      "setup_seconds": 0.6549191251397133,
+      "elapsed_seconds": 14.886035416973755
+    },
+    {
+      "arm": "raw",
+      "id": "primary-delay-raw-2",
+      "repetition": 2,
+      "task": "primary-delay",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 16.39860845799558,
+          "decision_id": "primary-delay-raw-2/1/db5754d6d13c0ad58d09380404a6d4144e102d902fc4fc4e50370160ca9c3399"
+        }
+      ],
+      "usage": {
+        "input_tokens": 6197,
+        "output_tokens": 398,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 1
+      },
+      "setup_seconds": 0.5284622088074684,
+      "elapsed_seconds": 16.39940670807846
+    },
+    {
+      "arm": "suite",
+      "id": "version-control-suite-2",
+      "repetition": 2,
+      "task": "version-control",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 4.626898708986118,
+          "decision_id": "version-control-suite-2/1/4c1086d7af8090888ae16a71bc62440cf2b5956a09baf4250e069c190aec892b"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1062,
+        "output_tokens": 123,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 2,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.8475116658955812,
+      "elapsed_seconds": 4.627189125167206
+    },
+    {
+      "arm": "raw",
+      "id": "version-control-raw-2",
+      "repetition": 2,
+      "task": "version-control",
+      "collection_reference": 0,
+      "termination": "completed",
+      "outcome": "incomplete",
+      "final_claims": [],
+      "verified_seconds": null,
+      "events": [
+        {
+          "verdict": "incomplete",
+          "claims": [],
+          "elapsed": 6.052757000084966,
+          "decision_id": "version-control-raw-2/1/fe3b58d90937737ebdfb84b6f1793e6241baefd83f68b57e60351424c25d0e1d"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1531,
+        "output_tokens": 172,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 3,
+        "tool_errors": 0
+      },
+      "setup_seconds": 0.36082412488758564,
+      "elapsed_seconds": 6.053518166998401
+    }
+  ],
+  "needs_review": false
+}

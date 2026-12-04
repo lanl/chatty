@@ -12,12 +12,23 @@ import sys
 import sysconfig
 import tarfile
 from collections.abc import Callable, Iterator
-from contextlib import closing
+from contextlib import AbstractContextManager, closing, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from chatty.rag.background import BackgroundJob
 
 from chatty.rag.litkit_provider import database_path, missing_indices
-from chatty.rag.models import PDF_MODEL, model_cache, prepare_models
+from chatty.rag.models import (
+    PDF_MODEL,
+    OfflineModeError,
+    is_offline_mode,
+    model_cache,
+    prepare_assets,
+    prepare_models,
+)
 
 
 def install_example(workspace: Path) -> Path:
@@ -86,7 +97,7 @@ def _published_example(workspace: Path, source: Path) -> dict[str, str]:
     return known
 
 
-def _documents(source: Path) -> Iterator[Path]:
+def _documents(source: Path, *, jats: bool = False) -> Iterator[Path]:
     if source.is_file():
         yield source
         return
@@ -98,19 +109,26 @@ def _documents(source: Path) -> Iterator[Path]:
         directories.sort()
         for name in sorted(names, key=lambda name: ((Path(parent) / name).is_symlink(), name)):
             path = Path(parent) / name
-            if path.suffix.lower() in {".md", ".markdown", ".pdf", ".txt"}:
+            if path.suffix.lower() in (
+                {".xml", ".nxml"} if jats else {".md", ".markdown", ".pdf", ".txt"}
+            ):
                 yield path
 
 
 def _stage_documents(
-    source: Path, staged: Path, known: dict[str, str], report: Callable[[str], None]
+    source: Path,
+    staged: Path,
+    known: dict[str, str],
+    report: Callable[[str], None],
+    *,
+    jats: bool = False,
 ) -> dict[str, tuple[str, str]]:
     """Preserve relative citations and snapshot only files that need conversion."""
     root = source if source.is_dir() else source.parent
     inputs: dict[str, tuple[str, str]] = {}
     scheduled: set[str] = set()
     seen = False
-    for path in _documents(source):
+    for path in _documents(source, jats=jats):
         relative = path.relative_to(root)
         target = staged / relative
         try:
@@ -129,13 +147,17 @@ def _stage_documents(
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-            inputs[relative.as_posix() + ".xml"] = (key, _file_digest(target))
+            inputs[relative.as_posix() if jats else relative.as_posix() + ".xml"] = (
+                key,
+                _file_digest(target),
+            )
             scheduled.add(key)
         except OSError as exc:
             target.unlink(missing_ok=True)
             report(f"Skipped {relative}: {exc}")
     if not inputs and not seen:
-        raise ValueError(f"No readable Markdown, TXT or PDF documents found in {source}.")
+        kind = "JATS" if jats else "Markdown, TXT or PDF"
+        raise ValueError(f"No readable {kind} documents found in {source}.")
     return inputs
 
 
@@ -162,7 +184,18 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
         # Preserve meaningful errors without sending pages of engine logs to first-time users.
         with TemporaryFile() as log:
             run = subprocess.run(
-                [*command, "--embed-devices", "cuda:0" if selected == "cuda" else selected],
+                [
+                    *command,
+                    "--embed-devices",
+                    "auto"
+                    if selected == "cuda" and env.get("CHATTY_SLURM_GPUS")
+                    else ("cuda:0" if selected == "cuda" else selected),
+                    *(
+                        ["--embed-workers", env["CHATTY_SLURM_GPUS"]]
+                        if selected == "cuda" and env.get("CHATTY_SLURM_GPUS")
+                        else []
+                    ),
+                ],
                 env={**env, "LITKIT_FORCE_DEVICE": selected, "PYTORCH_ENABLE_MPS_FALLBACK": "1"},
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -175,6 +208,28 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
             report(f"LitKit could not finish on {selected.upper()}. Retrying on CPU.")
 
 
+def _check_job(workspace: Path, job: BackgroundJob | None) -> AbstractContextManager[None]:
+    from chatty.hpc import collection_ticket
+    from chatty.rag.background import read_job
+
+    # The scheduler job must still own the exact generation issued to this
+    # workspace. A removed/recreated corpus or a superseded job cannot enter.
+    if job is not None and job.reply is None:
+        if collection_ticket(workspace).get("run") != job.status["job_id"]:
+            raise RuntimeError("This collection job no longer owns the corpus.")
+        return job.track()
+    if read_job(workspace).get("state") in {"building", "importing"}:
+        raise RuntimeError(
+            f"Another chatty index is running in {workspace}. Retry when it finishes."
+        )
+    if job is not None:
+        # We hold the workspace index lock and have verified any prior queued
+        # generation is terminal. Retire its ticket before publishing a local job.
+        (workspace / "sources/slurm-index.json").unlink(missing_ok=True)
+        return job.track()
+    return nullcontext()
+
+
 def index_documents(
     source: Path,
     workspace: Path,
@@ -183,6 +238,8 @@ def index_documents(
     ocr_engine: str | None,
     update: bool,
     report: Callable[[str], None],
+    job: BackgroundJob | None = None,
+    jats: bool = False,
 ) -> dict[str, int]:
     importer, litkit = _command("text-fetch"), _command("litkit")
     from filelock import FileLock, Timeout
@@ -205,12 +262,20 @@ def index_documents(
     directory = workspace / "tars" / "chatty"
     directory.mkdir(parents=True, exist_ok=True)
     try:
-        lock = FileLock(directory / ".chatty-index.lock").acquire(timeout=0)
+        # A fast compute node can enter while its submitter is returning from
+        # scontrol release. Only that enrolled job waits for the short handoff.
+        timeout = 90 if job is not None and job.reply is None else 0
+        lock = FileLock(directory / ".chatty-index.lock").acquire(timeout=timeout)
     except Timeout as exc:
         raise RuntimeError(
             f"Another chatty index is running in {workspace}. Retry when it finishes."
         ) from exc
-    with lock, TemporaryDirectory(dir=directory) as staging:
+    with (
+        lock,
+        _check_job(workspace, job),
+        TemporaryDirectory(dir=directory) as staging,
+        TemporaryDirectory(dir=os.environ.get("CHATTY_INDEX_SCRATCH") or staging) as scratch,
+    ):
         batches = sorted(directory.glob("batch-*"))
         known = _published_example(workspace, source)
         for batch in batches:
@@ -223,10 +288,23 @@ def index_documents(
                 raise ValueError(f"Invalid source records in {batch}.")
             known.update(records)
         staging_path = Path(staging)
-        staged = staging_path / "documents"
-        inputs = _stage_documents(source, staged, known, report)
-        for message in prepare_models(workspace, with_pdf=rich):
-            report(message)
+        staged = Path(scratch) / "documents"
+        inputs = _stage_documents(source, staged, known, report, jats=jats)
+        needs_pdf_model = rich and any(name.lower().endswith(".pdf.xml") for name in inputs)
+        if (
+            backend == "grobid"
+            and any(name.casefold().endswith(".pdf.xml") for name in inputs)
+            and is_offline_mode()
+        ):
+            raise OfflineModeError(
+                "GROBID sends PDFs to an HTTP service. Use --pdf-backend fast or docling for offline PDF conversion."
+            )
+        if job is None:
+            for message in prepare_models(workspace, with_pdf=rich):
+                report(message)
+        elif needs_pdf_model:
+            for message in prepare_assets(cache, (PDF_MODEL,)):
+                report(message)
         # Both tools must use the same model cache and workspace as Chatty. All
         # requested downloads are complete before the document converters start.
         env = {
@@ -244,38 +322,43 @@ def index_documents(
             pending = staging_path / "batch"
             pending.mkdir()
             converted = pending / "documents.tar"
-            command = [
-                importer,
-                "corpus",
-                "import",
-                str(staged),
-                "--out",
-                str(converted),
-                "--pdf-backend",
-                backend,
-            ]
-            if ocr_engine:
-                command.extend(("--ocr-engine", ocr_engine))
-            if rich:
-                env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
-                command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
-            report(f"Importing documents from {source}...")
-            run = subprocess.run(
-                command,
-                env=env,
-                capture_output=True,
-                encoding="utf-8",
-            )
-            if run.stdout.strip():
-                report(run.stdout.strip().replace(f" into {converted}", ""))
-            if run.returncode:
-                err_tail = (run.stderr or "").strip()
-                detail = f": {err_tail[-2000:]}" if err_tail else ""
-                raise RuntimeError(f"Document import failed{detail}")
-            # text-fetch reports skipped and failed files and skipped OCR pages on stderr.
-            for line in (run.stderr or "").splitlines():
-                if line.strip():
-                    report(line.rstrip())
+            if jats:
+                with tarfile.open(converted, "w:") as archive:
+                    for name in sorted(inputs):
+                        archive.add(staged / name, arcname=name, recursive=False)
+            else:
+                command = [
+                    importer,
+                    "corpus",
+                    "import",
+                    str(staged),
+                    "--out",
+                    str(converted),
+                    "--pdf-backend",
+                    backend,
+                ]
+                if ocr_engine:
+                    command.extend(("--ocr-engine", ocr_engine))
+                if rich and (job is None or needs_pdf_model):
+                    env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
+                    command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
+                report(f"Importing documents from {source}...")
+                run = subprocess.run(
+                    command,
+                    env=env,
+                    capture_output=True,
+                    encoding="utf-8",
+                )
+                if run.stdout.strip():
+                    report(run.stdout.strip().replace(f" into {converted}", ""))
+                if run.returncode:
+                    err_tail = (run.stderr or "").strip()
+                    detail = f": {err_tail[-2000:]}" if err_tail else ""
+                    raise RuntimeError(f"Document import failed{detail}")
+                # text-fetch reports skipped and failed files and skipped OCR pages on stderr.
+                for line in (run.stderr or "").splitlines():
+                    if line.strip():
+                        report(line.rstrip())
             # Keep only successful imports. A failed PDF can be fixed and retried.
             with tarfile.open(converted, "r:") as archive:
                 try:
@@ -319,12 +402,46 @@ def index_documents(
         if batches:
             # Keep extracted table cells searchable in local builds. LitKit bounds their size.
             env.setdefault("LITKIT_INCLUDE_TABLES", "1")
+            if job is not None:
+                ingest = subprocess.run(
+                    [sys.executable, "-m", "chatty.rag.text_ingest", str(workspace), str(manifest)],
+                    env=env,
+                    capture_output=True,
+                )
+                if ingest.returncode:
+                    raise RuntimeError(
+                        f"Text import failed: {ingest.stderr[-2000:].decode('utf-8', 'replace')}"
+                    )
+                job.ready(added)
+                for message in prepare_models(workspace, with_pdf=False):
+                    report(message)
+                if "--update" not in build:
+                    build.append("--update")
             _build(build, env, report)
+        elif job is not None:
+            job.ready(added)
         if missing_indices(workspace):
             raise RuntimeError("LitKit finished without both search indices.")
         papers, chunks = _index_counts(workspace)
         if not papers or not chunks:
             raise RuntimeError("The index contains no searchable passages.")
+        if job is None and (workspace / "job_status.json").is_file():
+            from chatty.corpora.registry import _write_json_atomic
+            from chatty.rag.background import read_job
+
+            previous = read_job(workspace)
+            if previous:
+                previous.update(
+                    state="complete",
+                    exact_ready=True,
+                    total=chunks,
+                    done=chunks,
+                    papers=papers,
+                    chunks=chunks,
+                    added=added,
+                )
+                previous.pop("message", None)
+                _write_json_atomic(workspace / "job_status.json", previous)
         report(
             f"Index in {workspace}: {papers} document{'s' if papers != 1 else ''}, "
             f"{chunks} searchable passage{'s' if chunks != 1 else ''} "

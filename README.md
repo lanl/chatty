@@ -2,6 +2,8 @@
 
 Build a searchable corpus from papers, PDFs, Markdown or plain text. Retrieve passages with citations through the JSON CLI, or discuss them in a terminal chat UI connected to an OpenAI-compatible endpoint. Chatty runs on laptops and HPC systems.
 
+Desktop chat clients can search a named corpus and reopen its cited passages through the optional `chatty mcp` stdio server. [Claude Desktop setup](docs/laptop-quickstart.md#use-a-named-corpus-in-claude-desktop)
+
 ## Installation
 
 ### Laptop release (Chatty, text-fetch and LANL LitKit)
@@ -12,18 +14,20 @@ requirements file, and every wheel before exposing the three commands. A standar
 user account and internet access are sufficient on a standard desktop installation.
 Minimal Linux installations also need curl, CA certificates, tar, gzip, Perl and the standard GNU utilities.
 
+On a Linux NFS home with remote locking enabled, lifecycle commands use a private writable lock file inside the suite prefix. Uninstall leaves `.chatty-suite-coordination/lifecycle` in place so a reinstall from another client uses the same lock. The coordination directory and file are restricted to the installing user.
+
 **Linux x86_64 or arm64** (glibc 2.34 or later) **and macOS 14 or later on Apple Silicon**
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.ps1)))
 ```
 
 Open a fresh terminal (or run the `export PATH` command printed by the Linux or macOS installer; on Windows, close all Windows Terminal windows first).
@@ -49,12 +53,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
@@ -123,6 +127,33 @@ Chatty warns and uses 128,000 tokens. Set `context_window` to your deployment's
 actual limit if you know it. An explicit value applies to every model you select.
 
 ### HPC / Institutional Networks
+
+For single-node document builds on SLURM, install the suite on the login node and in a Charliecloud image accessible from compute nodes. Set the site paths in `~/.config/chatty/hpc.toml`. Administrators can install a default at `/etc/chatty/hpc.toml`. `CHATTY_HPC_CONFIG` selects an explicit profile.
+
+```toml
+executor = "slurm"
+partition = "gpu"
+account = "research"
+gpus_per_node = 1
+container_image = "/shared/images/chatty-suite.sqfs"
+ch_run = "/usr/bin/ch-run"
+cdi_spec_dir = "/shared/cdi"
+cuda_lib_a = "/opt/cuda/targets/x86_64-linux/lib"
+cuda_lib_b = "/opt/cuda/lib64"
+hf_cache = "/shared/chatty/hf_cache"
+local_ssd = "/local/scratch"
+offline = true
+```
+
+```bash
+chatty index ./field-notes --corpus weather --dry-run --json
+chatty index ./field-notes --corpus weather --json
+chatty job status 12345 --json
+```
+
+Create the named corpus before submission. The input, workspace, and model cache need paths visible from the compute node. The preview prints the submission command, resources, and batch script. The job runs conversion and vector indexing with private node-local staging. A terminal scheduler state comes from `sacct`. The included checkpoint describes the workspace at the time of the status call. For an air-gapped build, prepopulate the configured model cache and set `offline = true`. Use LitKit’s distributed scripts for multi-node builds.
+
+The compute script sets `TRANSFORMERS_USE_SAFE_TENSORS=1`. Stage safetensors for both SPECTER2 and all-MPNet, along with their tokenizer and configuration files. Some SPECTER2 snapshots ship only PyTorch weights. Supply a vetted safetensors copy in that snapshot before going offline. Run `HF_HOME=/shared/chatty/hf_cache HF_HUB_OFFLINE=1 TRANSFORMERS_USE_SAFE_TENSORS=1 chatty models --json` to check readiness on the login node.
 
 On shared systems, **do not use environment variables for API keys** (they appear in shell history, job logs, `/proc`).
 
@@ -279,6 +310,15 @@ chatty can query a pre-built scientific literature corpus to ground LLM response
 
 Build an index with `chatty index YOUR_FOLDER` using the [laptop quickstart](docs/laptop-quickstart.md). For a custom pipeline, follow the [standalone LitKit instructions](#building-a-vector-store).
 
+
+With a SLURM profile, a confirmed literature collection acquires its JATS files
+on the submitting host and queues the index build. The collection preview includes
+the batch script and resource request. The confirmed result includes the scheduler
+job ID. Check `chatty job status JOB --json` or `chatty corpus status NAME --json`;
+exact searches become available when the compute job finishes importing text.
+The scheduler holds the job until Chatty records it against the corpus. Resubmitting
+the same active collection returns its job ID.
+
 ### Installing RAG Dependencies
 
 Base chatty supports Python 3.13. The locked versions of LANL's litkit and
@@ -365,6 +405,8 @@ chatty index ./papers --corpus kras-signaling --json
 chatty corpus delete kras-signaling --yes --json
 ```
 
+For a local build, add `--background` to return when the imported text is searchable. The response gives the job ID and passage count. Check `chatty corpus status NAME --json` for exact, semantic and hybrid readiness and vector progress. Hybrid retrieval uses exact matches while the vectors build. The workspace's `job_status.json` records completion or an error. Repeat the indexing command after an interruption to resume the existing batches.
+
 All progressive-disclosure retrieval commands support `--corpus <name>` and `--json` (with deterministic exit codes and structured JSON errors on stderr):
 
 ```bash
@@ -375,20 +417,34 @@ chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
+Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
+
+Check a quotation with `chatty verify HANDLE --quote 'Level the base.' --corpus manuals --json`. For many quotations, use `--claims claims.jsonl` and supply one object per line, for example `{"handle":"file:manuals/gauge.pdf#p:2","quote":"Level the base."}`. Optional `value` and `unit` fields check the stated measurement within the quote. The report identifies exact and normalized matches with half-open character offsets into the original chunk. Verification runs offline on SQLite and exits 7 if any claim lacks support.
+
 `search papers` also takes `--year-from` and `--year-to`. Use them when the index contains publication years. Check `metadata_columns.papers` in the corpus status report. Older indexes without a `year` column return an empty result and a warning for year filters.
+
+With `--json`, invalid command arguments exit 2 and write an `invalid_argument` error to stderr. For example, `--mode exakt` reports the supplied value and the allowed modes. An unknown corpus, paper or passage exits 3 and includes `error.details.close_matches`. Inspect `error.remedies` for suggested option values, corpus names or passage identifiers before retrying.
+
+New named corpora default to `research`. Set it explicitly with `chatty corpus create NAME --mode research`, inspect it with `chatty corpus status NAME`, and use `chatty skill --mode research` for its paper workflow. Older corpora use the same default.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. This command is available in source builds after laptop suite 2026.12.3. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
-### Technical Note: Subprocess Isolation
+### Warm retrieval across commands
 
-Chatty runs litkit retrieval in a completely isolated subprocess using `subprocess.run(close_fds=True)`. This is required for compatibility with Textual's terminal I/O, which creates file descriptors that conflict with Python's multiprocessing.
+The first hybrid or semantic search starts a private local worker for the corpus.
+Paper search and passage retrieval reuse its embedding models. The worker exits
+after 60 seconds idle. An index change, a different corpus, or a different model
+environment starts a fresh retrieval context. Exact search reads SQLite directly.
 
-**What this means:**
-- Each query spawns a fresh Python subprocess for retrieval
-- The subprocess loads litkit, performs embedding + FAISS search, returns JSON results
-- First query takes ~30 seconds (model loading); subsequent queries spawn fresh subprocesses
-
-**Impact:** Slightly higher latency per query compared to in-process retrieval, but guarantees stability with Textual's asyncio-based UI. FAISS vector search remains the main bottleneck for large corpora.
+The worker uses authenticated loopback connections. Its private discovery
+directory is outside the corpus, including for read-only attachments. Requests
+and retrieved passages stay in memory. Set `CHATTY_RETRIEVAL_SERVICE=0` to use
+a fresh isolated child process for each command. Chatty also uses that path if
+the host cannot start the worker. On Windows, a corpus with its own model cache
+also uses a fresh process so it can be moved or deleted immediately after a
+query. A shared model cache keeps the usual warm behavior. Set
+`CHATTY_RETRIEVAL_SERVICE=1` to keep a corpus-local cache warm until the worker
+exits.
 
 **RAG Keyboard Shortcuts (v0.4+):**
 
@@ -397,6 +453,21 @@ Chatty runs litkit retrieval in a completely isolated subprocess using `subproce
 | `Ctrl+I` | Toggle inspect mode (preview context before LLM) |
 
 ---
+
+Use `chatty corpus index NAME --dry-run --json` to preview local documents placed
+in that corpus’s `sources` directory. Supply `--yes` to append them to the index.
+
+### Follow citations
+
+Use `chatty refs HANDLE --corpus NAME --json` on a paper or passage. Use
+`chatty cited-by HANDLE --corpus NAME --json` to find citing papers and their
+evidence handles. Export directed edges with `chatty corpus graph NAME --format csv`.
+To add identifiable missing papers, preview
+`chatty refs HANDLE --missing --fetch --max-papers 5 --corpus NAME --dry-run --json`
+and repeat with `--yes`. The collection reports ambiguous, unresolved, and over-budget references.
+
+All three read commands accept `--limit` and `--offset`. The bibliography state
+identifies older indexes or sources with missing reference data.
 
 ## Tips
 

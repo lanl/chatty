@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +23,7 @@ from chatty.cli_json import (
     EXIT_NOT_FOUND,
     EXIT_USAGE,
     StructuredCLIError,
+    close_names,
 )
 from chatty.rag.litkit_provider import database_path, missing_indices
 from chatty.rag.models import model_cache, required_models
@@ -39,6 +41,12 @@ CORPUS_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 RESERVED_CORPUS_NAMES = frozenset({".", "..", REGISTRY_FILE, CORPUS_MANIFEST_FILE})
 OPTIONAL_PAPER_COLUMNS: tuple[str, ...] = ("doi", "year", "authors", "journal")
 OPTIONAL_CHUNK_COLUMNS: tuple[str, ...] = ("section",)
+
+
+class CorpusMode(StrEnum):
+    """Defaults available when creating a named corpus."""
+
+    research = "research"
 
 
 class CorpusError(StructuredCLIError):
@@ -66,13 +74,21 @@ class CorpusNotFoundError(CorpusError):
         *,
         corpus: str | None = None,
         path: Path | None = None,
+        close_matches: list[str] | None = None,
     ) -> None:
         details: dict[str, Any] = {}
         if corpus is not None:
             details["corpus"] = corpus
         if path is not None:
             details["path"] = str(path)
-        super().__init__("not_found", message, exit_code=EXIT_NOT_FOUND, details=details)
+        details["close_matches"] = close_matches or []
+        super().__init__(
+            "not_found",
+            message,
+            exit_code=EXIT_NOT_FOUND,
+            details=details,
+            remedies=[{"kind": "use_name", "name": name} for name in close_matches or ()],
+        )
 
 
 class CorpusAlreadyExistsError(CorpusError):
@@ -138,21 +154,31 @@ def _mkdir_private(path: Path) -> None:
 
 @contextmanager
 def _registry_lock(corpora_dir: Path) -> Iterator[None]:
-    """Serialize registry.json read-modify-write operations on POSIX."""
+    """Serialize registry mutations on a persistent lock file shared by all writers."""
     _mkdir_private(corpora_dir)
-    if sys.platform == "win32":
-        yield
-        return
-    import fcntl
-
     lock_path = corpora_dir / REGISTRY_LOCK_FILE
-    with lock_path.open("a+", encoding="utf-8") as handle:
+    with lock_path.open("a+b") as handle:
         _chmod_private(lock_path, 0o600)
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        if sys.platform == "win32":
+            import msvcrt
+
+            # Windows byte-range locks can extend past EOF. Every writer locks
+            # byte zero of the same file, including when the file is empty.
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
@@ -201,6 +227,12 @@ def open_readonly_db(db_path: Path) -> sqlite3.Connection:
         return _connect_checked(f"{uri}&immutable=1")
 
 
+def check_retrieval_tables(conn: sqlite3.Connection) -> None:
+    """Read the columns required by passage retrieval, including legacy databases."""
+    conn.execute("SELECT id FROM papers LIMIT 1").fetchone()
+    conn.execute("SELECT id, paper_id, ord, text FROM chunks LIMIT 1").fetchone()
+
+
 @dataclass(frozen=True)
 class CorpusRecord:
     """Metadata describing a managed or attached named corpus."""
@@ -214,9 +246,12 @@ class CorpusRecord:
     created_at: str = ""
     provenance: dict[str, Any] = field(default_factory=dict)
 
+    mode: str = CorpusMode.research
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
+            "mode": self.mode,
             "path": str(self.path),
             "description": self.description,
             "managed": self.managed,
@@ -245,6 +280,8 @@ class CorpusStatus:
     metadata_columns: dict[str, list[str]]
     hf_cache: Path
     models_ready: bool
+    modes: dict[str, dict[str, Any]]
+    job: dict[str, Any]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -262,6 +299,8 @@ class CorpusStatus:
             "metadata_columns": self.metadata_columns,
             "hf_cache": str(self.hf_cache),
             "models_ready": self.models_ready,
+            "modes": self.modes,
+            "job": self.job or None,
         }
 
 
@@ -303,6 +342,13 @@ def _read_manifest(manifest_path: Path) -> dict[str, Any]:
     return raw
 
 
+def _manifest_mode(data: dict[str, Any], path: Path) -> str:
+    mode = data.get("mode", CorpusMode.research)
+    if not isinstance(mode, str) or not mode.strip():
+        raise CorpusCorruptError(f"Invalid corpus mode in {path}: {mode!r}.", path=path)
+    return mode
+
+
 def _parse_schema_version(data: dict[str, Any], path: Path) -> int:
     raw = data.get("schema_version", CORPUS_SCHEMA_VERSION)
     if isinstance(raw, bool):
@@ -338,15 +384,13 @@ def _inspect_sqlite(
         return False, 0, 0, 0, 0, {"papers": [], "chunks": []}
     try:
         with closing(open_readonly_db(db_path)) as conn:
+            check_retrieval_tables(conn)
             paper_cols = {
                 str(row[1]) for row in conn.execute("PRAGMA table_info(papers)").fetchall()
             }
             chunk_cols = {
                 str(row[1]) for row in conn.execute("PRAGMA table_info(chunks)").fetchall()
             }
-            if not paper_cols or not chunk_cols:
-                return False, 0, 0, 0, 0, {"papers": [], "chunks": []}
-
             if "in_index" in paper_cols:
                 p_row = conn.execute(
                     "SELECT count(*), COALESCE(sum(CASE WHEN in_index=1 THEN 1 ELSE 0 END), 0) "
@@ -432,6 +476,7 @@ class CorpusRegistry:
             )
         return CorpusRecord(
             name=entry.name,
+            mode=_manifest_mode(data, manifest_path),
             path=entry.resolve(),
             description=str(data.get("description") or ""),
             managed=True,
@@ -472,6 +517,7 @@ class CorpusRegistry:
         target = Path(raw_path).expanduser()
         return CorpusRecord(
             name=name,
+            mode=_manifest_mode(data, self.registry_path),
             path=target,
             description=str(data.get("description") or ""),
             managed=False,
@@ -483,14 +529,26 @@ class CorpusRegistry:
             else {},
         )
 
-    def list_corpora(self) -> list[CorpusRecord]:
+    def list_corpora(self, *, only: list[str] | None = None) -> list[CorpusRecord]:
         """Return all valid managed and attached corpora sorted by name."""
         records: dict[str, CorpusRecord] = {}
+        if only:
+            for name in only:
+                with suppress(CorpusNotFoundError, CorpusCorruptError):
+                    records[name] = self.get(name)
+            return sorted(records.values(), key=lambda r: r.name.lower())
         for name, data in self._load_attached().items():
             with suppress(CorpusCorruptError):
                 records[name] = self._attached_record(name, data)
         records.update(self._load_managed(skip_corrupt=True))
         return sorted(records.values(), key=lambda r: r.name.lower())
+
+    def _unknown_name(self, name: str) -> CorpusNotFoundError:
+        return CorpusNotFoundError(
+            f"Corpus {name!r} not found. Run `chatty corpus list` to see available corpora.",
+            corpus=name,
+            close_matches=close_names(name, (record.name for record in self.list_corpora())),
+        )
 
     def get(self, name: str) -> CorpusRecord:
         """Resolve a corpus by name directly without failing on unrelated corrupt corpora."""
@@ -505,10 +563,7 @@ class CorpusRegistry:
         attached = self._load_attached()
         if validated in attached:
             return self._attached_record(validated, attached[validated])
-        raise CorpusNotFoundError(
-            f"Corpus {validated!r} not found. Run `chatty corpus list` to see available corpora.",
-            corpus=validated,
-        )
+        raise self._unknown_name(validated)
 
     def _assert_not_duplicate(self, name: str) -> None:
         lower = name.lower()
@@ -520,39 +575,62 @@ class CorpusRegistry:
                 if entry.name.lower() == lower:
                     raise CorpusAlreadyExistsError(name)
 
+    def preview_create(self, name: str, description: str) -> dict[str, Any]:
+        validated = validate_corpus_name(name)
+        self._assert_not_duplicate(validated)
+        return {
+            "action": "create",
+            "corpus": validated,
+            "path": str(self.corpora_dir / validated),
+            "description": description,
+            "dry_run": True,
+        }
+
     def create(
         self,
         name: str,
         *,
         description: str = "",
+        mode: CorpusMode = CorpusMode.research,
         provenance: dict[str, Any] | None = None,
+        example: bool = False,
     ) -> CorpusRecord:
         """Create a new isolated local corpus under corpora_dir/<name>/."""
         validated = validate_corpus_name(name)
+        mode = CorpusMode(mode)
         with _registry_lock(self.corpora_dir):
             self._assert_not_duplicate(validated)
             corpus_dir = self.corpora_dir / validated
-            try:
-                corpus_dir.mkdir(mode=0o700, parents=False, exist_ok=False)
-            except FileExistsError as exc:
-                raise CorpusAlreadyExistsError(validated) from exc
-            _chmod_private(corpus_dir, 0o700)
-            for subdir in CORPUS_SUBDIRS:
-                _mkdir_private(corpus_dir / subdir)
-
             created_at = _utc_now_iso()
             prov = dict(provenance or {})
-            manifest = {
-                "schema_version": CORPUS_SCHEMA_VERSION,
-                "name": validated,
-                "description": description,
-                "read_only": False,
-                "created_at": created_at,
-                "provenance": prov,
-            }
-            _write_json_atomic(corpus_dir / CORPUS_MANIFEST_FILE, manifest)
+            with tempfile.TemporaryDirectory(dir=self.corpora_dir, prefix=".create-") as tmp:
+                staged = Path(tmp) / validated
+                staged.mkdir(mode=0o700)
+                for subdir in CORPUS_SUBDIRS:
+                    _mkdir_private(staged / subdir)
+                if example:
+                    from chatty.corpora.example import install_example_corpus
+
+                    prov.update(install_example_corpus(staged, corpus_dir.resolve()))
+                manifest = {
+                    "schema_version": CORPUS_SCHEMA_VERSION,
+                    "name": validated,
+                    "mode": mode.value,
+                    "description": description,
+                    "read_only": False,
+                    "created_at": created_at,
+                    "provenance": prov,
+                }
+                _write_json_atomic(staged / CORPUS_MANIFEST_FILE, manifest)
+                try:
+                    staged.rename(corpus_dir)
+                except OSError as exc:
+                    if corpus_dir.exists():
+                        raise CorpusAlreadyExistsError(validated) from exc
+                    raise
         return CorpusRecord(
             name=validated,
+            mode=mode.value,
             path=corpus_dir.resolve(),
             description=description,
             managed=True,
@@ -581,17 +659,20 @@ class CorpusRegistry:
             )
 
         # Inherit metadata from an existing corpus.json if present (strictly read-only).
+        inherited_mode: str = CorpusMode.research
         inherited_desc = ""
         inherited_prov: dict[str, Any] = {}
         inherited_read_only = False
         external_manifest = resolved / CORPUS_MANIFEST_FILE
         if external_manifest.is_file():
+            raw: dict[str, Any] = {}
             with suppress(CorpusCorruptError):
                 raw = _read_manifest(external_manifest)
-                inherited_desc = str(raw.get("description") or "")
-                inherited_read_only = bool(raw.get("read_only", False))
-                if isinstance(raw.get("provenance"), dict):
-                    inherited_prov = dict(raw["provenance"])
+            inherited_mode = _manifest_mode(raw, external_manifest)
+            inherited_desc = str(raw.get("description") or "")
+            inherited_read_only = bool(raw.get("read_only", False))
+            if isinstance(raw.get("provenance"), dict):
+                inherited_prov = dict(raw["provenance"])
 
         effective_desc = inherited_desc if description is None else description
         effective_read_only = read_only or inherited_read_only
@@ -601,6 +682,7 @@ class CorpusRegistry:
             "name": validated,
             "path": str(resolved),
             "description": effective_desc,
+            "mode": inherited_mode,
             "read_only": effective_read_only,
             "created_at": created_at,
             "provenance": inherited_prov,
@@ -632,6 +714,29 @@ class CorpusRegistry:
         )
         cache = hf_cache if hf_cache is not None else model_cache(record.path)
         ready = _models_ready(cache) if models_ready is None else models_ready
+        from chatty.rag.background import read_job
+
+        job = read_job(record.path)
+        exact = db_valid and bool(chunks_tot)
+        semantic = "ready" if exact and not missing and ready else "unavailable"
+        if (semantic != "ready" or job.get("exact_ready")) and job.get("state") in {
+            "importing",
+            "building",
+            "interrupted",
+            "failed",
+        }:
+            semantic = job["state"]
+        fallback = (
+            exact and job.get("exact_ready") and semantic in {"building", "failed", "interrupted"}
+        )
+        modes: dict[str, dict[str, Any]] = {
+            "exact": {"state": "ready" if exact else "unavailable"},
+            "semantic": {"state": semantic, "done": chunks_idx, "total": chunks_tot},
+            "hybrid": {
+                "state": "ready" if fallback else semantic,
+                "effective_mode": "exact" if fallback else "hybrid",
+            },
+        }
         return CorpusStatus(
             corpus=record,
             exists=exists,
@@ -647,22 +752,53 @@ class CorpusRegistry:
             metadata_columns=meta_cols,
             hf_cache=cache,
             models_ready=ready,
+            modes=modes,
+            job=job,
         )
 
     def status(self, name: str) -> CorpusStatus:
         """Inspect a named corpus strictly read-only."""
         return self.status_for_record(self.get(name))
 
+    @contextmanager
+    def collection_lock(self, name: str) -> Iterator[None]:
+        """Keep a collection and a deletion of the same name mutually exclusive."""
+        directory = self.corpora_dir / ".collection-locks"
+        _mkdir_private(directory)
+        path = directory / (validate_corpus_name(name).casefold() + ".lock")
+        with path.open("a+b") as lock:
+            if sys.platform == "win32":
+                import msvcrt
+
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                except OSError as exc:
+                    raise CorpusError(
+                        "collection_in_progress",
+                        f"Corpus {name!r} is in use.",
+                        exit_code=EXIT_CONFLICT,
+                    ) from exc
+            else:
+                import fcntl
+
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise CorpusError(
+                        "collection_in_progress",
+                        f"Corpus {name!r} is in use.",
+                        exit_code=EXIT_CONFLICT,
+                    ) from exc
+            yield
+
     def delete(self, name: str) -> dict[str, Any]:
         """Delete a managed corpus directory or detach an attached external corpus."""
         validated = validate_corpus_name(name)
         if not self.corpora_dir.is_dir():
-            raise CorpusNotFoundError(
-                f"Corpus {validated!r} not found. Run `chatty corpus list` to see available corpora.",
-                corpus=validated,
-            )
+            raise self._unknown_name(validated)
         candidate = self.corpora_dir / validated
-        with _registry_lock(self.corpora_dir):
+        with self.collection_lock(validated), _registry_lock(self.corpora_dir):
             attached = self._load_attached()
             if not (
                 not candidate.is_symlink()
@@ -680,10 +816,7 @@ class CorpusRegistry:
                         "detached": True,
                         "deleted_files": False,
                     }
-                raise CorpusNotFoundError(
-                    f"Corpus {validated!r} not found. Run `chatty corpus list` to see available corpora.",
-                    corpus=validated,
-                )
+                raise self._unknown_name(validated)
 
             # Allow deleting a managed corpus even if its corpus.json is corrupt,
             # but honor read_only: true whenever the manifest is readable.
@@ -700,6 +833,14 @@ class CorpusRegistry:
                     f"Refusing to delete corpus outside corpora_dir: {target}",
                     exit_code=EXIT_ERROR,
                     details={"corpus": validated, "path": str(target)},
+                )
+            from chatty.rag.background import read_job
+
+            if read_job(target).get("state") in {"importing", "building"}:
+                raise CorpusError(
+                    "index_in_progress",
+                    "Wait for the active index job before deleting this corpus.",
+                    exit_code=EXIT_CONFLICT,
                 )
             shutil.rmtree(target)
             return {

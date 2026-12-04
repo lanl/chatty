@@ -1,0 +1,1 @@
+{"elapsed_seconds":4.319362458074465,"job_id":"absent-freezing-raw-1","setup_seconds":0.5115104999858886,"termination":"completed","usage":{"input_tokens":976,"output_tokens":134,"provider_cost_usd":0,"provider_errors":0,"tool_calls":2,"tool_errors":0}}

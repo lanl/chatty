@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<article article-type="research-article">
+  <front>
+    <article-meta>
+      <article-id pub-id-type="pmcid">PMC900000104</article-id>
+      <article-id pub-id-type="doi">10.5555/chatty-fixture-balances</article-id>
+      <title-group>
+        <article-title>Calibrating the ballast balance</article-title>
+      </title-group>
+      <abstract>
+        <p>A calibration of a balance used for collecting ballast samples.</p>
+      </abstract>
+    </article-meta>
+  </front>
+  <body>
+    <sec>
+      <title>Results</title>
+      <p>The indicated mass increased by 2.4 g after the shroud was removed.</p>
+    </sec>
+  </body>
+</article>

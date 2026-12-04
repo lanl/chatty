@@ -70,17 +70,17 @@ The recipes are installed with Chatty, like `chatty-corpus`, so an agent on an a
 
 ## Feature gaps found by the recipes
 
-Several of these are already in open pull requests. Recipes name only commands available on `main`, and are updated as the pull requests merge.
+The table distinguishes commands available on `main` from work still needed for the recipes.
 
 | Gap | Repository | Recipe and reason | Status |
 |---|---|---|---|
 | Batch screening: run a model from an OpenAI-compatible endpoint, such as an open-weight model on a GPU node, over a list of candidate papers with written criteria | `chatty` | `census`: screening tens of thousands of abstracts is the costly step. A batch command keeps it out of the agent's own loop and off a commercial model. | Open; to be decided in its own ADR |
 | Export every match from exact and lexical search, not a capped top list | `chatty`, `litkit` | `census`: a census needs the full candidate list. Current commands return at most `--limit` results with no paging. | Open |
-| Find the papers that cite a given paper, and every passage that cites it | `chatty`, `litkit` | `census`: finds papers that cite a field's foundational work without using its keywords. `for-and-against`: shows how later papers received a key result. | In progress: `chatty cited-by` in #113 |
-| Show each passage's citations, resolved to the cited paper's identifiers and to its handle when that paper is in the corpus | `chatty`, `litkit` | `for-and-against`: tells a passage reporting its own result from one repeating another paper's, and lets the agent follow it. | Partly in progress: `chatty refs` for a passage in #113; `retrieve` output does not include citations |
-| Find papers that share many references with a given list | `chatty`, `litkit` | `reference-check`: finds closely related papers the manuscript does not cite. | Partly in progress: computable from `chatty corpus graph` in #113 |
+| Find the papers that cite a given paper, and every passage that cites it | `chatty`, `litkit` | `census`: finds papers that cite a field's foundational work without using its keywords. `for-and-against`: shows how later papers received a key result. | `chatty cited-by` is on `main` (#113, #125) |
+| Show each passage's citations, resolved to the cited paper's identifiers and to its handle when that paper is in the corpus | `chatty`, `litkit` | `for-and-against`: tells a passage reporting its own result from one repeating another paper's, and lets the agent follow it. | `chatty refs` is on `main` (#113, #125). Adding citations to `retrieve` output is still open. |
+| Find papers that share many references with a given list | `chatty`, `litkit` | `reference-check`: finds closely related papers the manuscript does not cite. | The overlap can be computed from `chatty corpus graph` on `main` (#113, #125). |
 | Resolve a list of references against authoritative records (Crossref, PubMed, Europe PMC), reporting field-by-field differences and retraction status | `text-fetch` | `reference-check`: verifying bibliographic details is the core of the recipe. | Open |
-| Build a topic corpus with one Chatty command | `chatty`, `text-fetch` | `build-corpus`: one budget across sources and citation expansion, with a preview. | In progress: `chatty corpus create --topic` in #108 |
+| Build a topic corpus with one Chatty command | `chatty`, `text-fetch` | `build-corpus`: one budget across sources and citation expansion, with a preview. | `chatty corpus create --topic` is on `main` (#108, #125) |
 | A LitKit release that includes the bibliography and citation-marker index | `litkit` | All three recipes: the index was merged after LitKit 0.4.0. | Open |
 | A PMC OA index | infrastructure | `census`: the demonstration runs over all of PMC OA, built with LitKit's multi-node SLURM build (ADR 0005). | Open |
 

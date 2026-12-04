@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
@@ -24,6 +26,103 @@ from chatty.corpora import CORPUS_MANIFEST_FILE, CORPUS_SUBDIRS, CorpusRegistry
 from chatty.rag.models import EmbeddingModel, HubModel, default_hf_cache, model_cache
 
 runner = CliRunner()
+
+
+def test_piped_corpus_json_round_trips_on_a_legacy_code_page() -> None:
+    description = "Température 25 °C"
+    cli = [sys.executable, "-m", "chatty.cli", "corpus"]
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    created = subprocess.run(
+        [*cli, "create", "demo", "--description", description, "--json"],
+        capture_output=True,
+        env=env,
+        check=True,
+    )
+    assert json.loads(created.stdout)["description"] == description
+    failed = subprocess.run(
+        [*cli, "status", "café", "--json"], capture_output=True, env=env, check=False
+    )
+    assert failed.returncode != 0 and "café" in json.loads(failed.stderr)["error"]["message"]
+
+
+def test_offline_example_has_attributed_sources_and_known_answers() -> None:
+    res = runner.invoke(app, ["corpus", "create", "demo", "--example", "--json"])
+    assert res.exit_code == 0, res.output
+    row = json.loads(res.stdout)
+    workspace = Path(row["path"])
+    manifest = json.loads((workspace / CORPUS_MANIFEST_FILE).read_text(encoding="utf-8"))
+    documents = manifest["provenance"]["documents"]
+    assert len(documents) == 4 and documents == row["provenance"]["documents"]
+    for document in documents:
+        assert (
+            document["attribution"]
+            and document["license"]
+            and document["source"].startswith("https://")
+        )
+        assert (workspace / "sources" / document["file"]).is_file()
+    for query, prefix, phrase in (
+        ('"numerical value and the unit symbol"', "file:nist-sp811.pdf#p:28", "a space is left"),
+        ('"a README file"', "pmcid:PMC5480810#chunk:", "README"),
+    ):
+        found = runner.invoke(
+            app, ["retrieve", query, "--corpus", "demo", "--mode", "exact", "--json"]
+        )
+        assert found.exit_code == 0, found.output
+        hit = json.loads(found.stdout)["results"][0]
+        assert hit["handle"].startswith(prefix) and phrase in hit["text"]
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        paths = [p for (p,) in db.execute("SELECT path FROM files")]
+        assert len(paths) == 4 and all(p.startswith(f"tar://{workspace}") for p in paths)
+
+
+def test_failed_example_creation_does_not_reserve_the_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.corpora import example
+
+    registry = CorpusRegistry(tmp_path)
+    monkeypatch.setattr(example, "EXAMPLE", tmp_path / "missing-package-data")
+    with pytest.raises(FileNotFoundError):
+        registry.create("retry", example=True)
+    assert not (tmp_path / "retry").exists()
+    assert registry.create("retry").name == "retry"
+
+
+def test_create_and_attach_cannot_claim_the_same_name(tmp_path: Path) -> None:
+    from chatty.corpora.registry import _registry_lock
+
+    external = tmp_path / "external"
+    external.mkdir()
+    root = tmp_path / "corpora"
+    code = """
+import sys
+from pathlib import Path
+from chatty.corpora.registry import CorpusAlreadyExistsError, CorpusRegistry
+print("starting", flush=True)
+try:
+    CorpusRegistry(Path(sys.argv[1])).attach("demo", Path(sys.argv[2]), read_only=True)
+except CorpusAlreadyExistsError:
+    sys.exit(0)
+sys.exit(1)
+"""
+    with _registry_lock(root):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code, str(root), str(external)],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert proc.stdout is not None and proc.stdout.readline().strip() == "starting"
+            with pytest.raises(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.3)
+            # The first writer publishes its directory while still holding the lock.
+            (root / "demo").mkdir()
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+    with proc:
+        assert proc.wait(timeout=15) == 0
 
 
 def _create_populated_workspace(workspace: Path, *, extended_schema: bool = True) -> None:
@@ -103,6 +202,46 @@ def _create_populated_workspace(workspace: Path, *, extended_schema: bool = True
                 """
             )
         conn.commit()
+
+
+def test_research_mode_survives_creation_and_legacy_reads(tmp_path: Path) -> None:
+    args = ["corpus", "create", "field-notes", "--mode", "research", "--json"]
+    created = runner.invoke(app, args)
+    assert created.exit_code == 0, created.output
+    data = json.loads(created.stdout)
+    manifest = Path(data["path"]) / CORPUS_MANIFEST_FILE
+    fields = json.loads(manifest.read_text())
+    assert data["mode"] == fields.pop("mode") == "research"
+    manifest.write_text(json.dumps(fields), encoding="utf-8")
+    before = manifest.read_bytes()
+    status = runner.invoke(app, ["corpus", "status", "field-notes", "--json"])
+    listing = runner.invoke(app, ["corpus", "list", "--json"])
+    assert json.loads(status.stdout)["mode"] == "research"
+    assert json.loads(listing.stdout)["corpora"][0]["mode"] == "research"
+    assert manifest.read_bytes() == before
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / CORPUS_MANIFEST_FILE).write_text('{"mode":"archival"}')
+    attached = runner.invoke(
+        app, ["corpus", "attach", "archive", "--path", str(external), "--read-only", "--json"]
+    )
+    assert json.loads(attached.stdout)["mode"] == "archival"
+    assert (
+        runner.invoke(app, ["corpus", "create", "invalid", "--mode", "unknown"]).exit_code
+        == EXIT_USAGE
+    )
+
+
+def test_attach_rejects_invalid_mode_without_registering(tmp_path: Path) -> None:
+    directory = tmp_path / "shared"
+    directory.mkdir()
+    manifest = directory / CORPUS_MANIFEST_FILE
+    manifest.write_text('{"mode":null,"read_only":true,"description":"shared"}')
+    original = manifest.read_bytes()
+    result = runner.invoke(app, ["corpus", "attach", "archive", "--path", str(directory), "--json"])
+    assert result.exit_code != 0 and json.loads(result.stderr)["error"]["code"] == "corrupt_corpus"
+    assert json.loads(runner.invoke(app, ["corpus", "list", "--json"]).stdout)["corpora"] == []
+    assert manifest.read_bytes() == original
 
 
 class TestSharedModelCache:

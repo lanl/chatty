@@ -1,0 +1,1 @@
+{"elapsed_seconds":7.104902457911521,"job_id":"collect-gauges-raw-3","setup_seconds":0.5538544589653611,"termination":"completed","usage":{"input_tokens":1247,"output_tokens":127,"provider_cost_usd":0,"provider_errors":0,"tool_calls":2,"tool_errors":0}}

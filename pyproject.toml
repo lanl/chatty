@@ -35,9 +35,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = ["mcp>=1.19,<2"]
 index = [
     "chatty[rag,litkit]",
-    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@v0.4.0",
+    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@19b288956ad408365f29c7d7db21773c828c880a",
     "filelock>=3.20.3",
 ]
 rag = [
@@ -45,7 +46,7 @@ rag = [
     "numpy<2",
 ]
 litkit = [
-    "litkit @ git+https://github.com/lanl/litkit.git@v0.4.0",
+    "litkit @ git+https://github.com/lanl/litkit.git@68eb5d51ad3729d961174bb660172e0a332945a0",
 ]
 
 [project.scripts]
@@ -129,6 +130,7 @@ show_error_codes = true
 module = [
     "tiktoken.*",
     "litkit.*",
+    "mcp.*",
     "text_fetch.*",
     "filelock.*",
     "huggingface_hub.*",

@@ -1,0 +1,1 @@
+{"elapsed_seconds":22.30565195903182,"job_id":"after-rain-raw-2","setup_seconds":0.811662457883358,"termination":"tool_budget","usage":{"input_tokens":8148,"output_tokens":653,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

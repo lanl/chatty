@@ -1,0 +1,1 @@
+{"elapsed_seconds":21.91833091713488,"job_id":"stand-temperature-suite-3","setup_seconds":1.233221957925707,"termination":"tool_budget","usage":{"input_tokens":9023,"output_tokens":713,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

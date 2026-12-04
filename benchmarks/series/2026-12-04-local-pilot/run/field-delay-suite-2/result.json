@@ -1,0 +1,1 @@
+{"elapsed_seconds":18.932070374954492,"job_id":"field-delay-suite-2","setup_seconds":0.7083966671489179,"termination":"tool_budget","usage":{"input_tokens":8918,"output_tokens":675,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

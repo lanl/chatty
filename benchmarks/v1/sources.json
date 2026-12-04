@@ -1,0 +1,84 @@
+[
+  {
+    "id": "trial",
+    "path": "benchmarks/v1/sources/trial.xml",
+    "sha256": "89f3ca4dd09cc439156ed67ce68a2d51ade0771eee04ac7120f36e666dce096b",
+    "license": "MIT",
+    "provenance": "Chatty benchmark fixture",
+    "aliases": [
+      "PMC900000101",
+      "10.5555/chatty-fixture-trial"
+    ],
+    "title": "Bench calibration of copper rain gauges",
+    "split": "pilot"
+  },
+  {
+    "id": "survey",
+    "path": "benchmarks/v1/sources/survey.xml",
+    "sha256": "a5e68bb9135c5db1513ce6adaa481902c9a12c32489ad51288180209bdcd1542",
+    "license": "MIT",
+    "provenance": "Chatty benchmark fixture",
+    "aliases": [
+      "PMC900000102",
+      "10.5555/chatty-fixture-survey"
+    ],
+    "title": "Review of rain gauge calibration",
+    "split": "pilot"
+  },
+  {
+    "id": "field",
+    "path": "benchmarks/v1/sources/field.xml",
+    "sha256": "7f17637a2b92c0fe6c8dc0aaf64ccf420d6fe847db629257a0bc2e3cb9e3c954",
+    "license": "MIT",
+    "provenance": "Chatty benchmark fixture",
+    "aliases": [
+      "PMC900000103",
+      "10.5555/chatty-fixture-field"
+    ],
+    "title": "Field performance of the Rowan rain gauge",
+    "split": "pilot"
+  },
+  {
+    "id": "balances",
+    "path": "benchmarks/v1/sources/balances.xml",
+    "sha256": "bdac6808cf46b3ecc8382628436bc8060e6916b8d3b9134b221a8944951d367b",
+    "license": "MIT",
+    "provenance": "Chatty benchmark fixture",
+    "aliases": [
+      "PMC900000104",
+      "10.5555/chatty-fixture-balances"
+    ],
+    "title": "Calibrating the ballast balance",
+    "split": "pilot"
+  },
+  {
+    "id": "service",
+    "path": "benchmarks/v1/sources/service.md",
+    "sha256": "c3f475e953726b2148b4c23031e031e3eb0dbd67a6194c50d1e8dfea85f56cfe",
+    "license": "MIT",
+    "provenance": "Chatty benchmark fixture",
+    "split": "pilot"
+  },
+  {
+    "id": "manual",
+    "path": "benchmarks/v1/sources/field-recorder.pdf",
+    "sha256": "8d45abc6853afa98226ee29efddeed18d8af24cf311942ac13488bf772da0377",
+    "license": "MIT",
+    "provenance": "Chatty benchmark fixture",
+    "split": "pilot"
+  },
+  {
+    "id": "best-practices",
+    "path": "src/chatty/examples/research/PMC3886731.xml",
+    "sha256": "a8e9400676b94bad7dd70d9329afb1976156ae51713e392a2b2b02fa4520e944",
+    "license": "CC BY",
+    "attribution": "Greg Wilson, D A Aruliah, C Titus Brown, Neil P Chue Hong, Matt Davis, Richard T Guy, Steven H D Haddock, Kathryn D Huff, Ian M Mitchell, Mark D Plumbley, Ben Waugh, Ethan P White, Paul Wilson",
+    "provenance": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3886731/",
+    "aliases": [
+      "PMC3886731",
+      "10.1371/journal.pbio.1001745",
+      "PMID:24415924"
+    ],
+    "split": "pilot"
+  }
+]

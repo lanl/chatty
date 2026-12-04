@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import ssl
 import subprocess
 import tomllib
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,6 +17,7 @@ import httpx
 from chatty.client.http import build_sync_client
 from chatty.client.openai_client import model_context_length
 from chatty.config import CHECK_KEY_FILE_MODE
+from chatty.corpora import check_retrieval_tables, open_readonly_db
 from chatty.rag.litkit_provider import database_path, missing_indices
 from chatty.rag.models import PDF_MODEL, HubModel, model_cache, required_models
 
@@ -520,10 +523,22 @@ def check_retrieval(workspace: Path) -> list[DiagnosticResult]:
             True, f"Both FAISS index files present in {workspace / 'indices'}"
         )
     db = database_path(workspace)
-    db_present = db.is_file()
-    database = DiagnosticResult(
-        db_present, f"SQLite database {'present' if db_present else 'missing'}: {db}"
-    )
+    if not db.is_file():
+        database = DiagnosticResult(
+            False, f"SQLite database missing: {db}", "Run chatty index with your source folder."
+        )
+    else:
+        try:
+            with closing(open_readonly_db(db)) as conn:
+                check_retrieval_tables(conn)
+        except (sqlite3.Error, OSError) as exc:
+            database = DiagnosticResult(
+                False,
+                f"SQLite retrieval tables unreadable: {db}",
+                f"{exc}. Restore a working corpus backup or index your sources in a new workspace.",
+            )
+        else:
+            database = DiagnosticResult(True, f"SQLite retrieval tables readable: {db}")
     return [*checks, indices, database]
 
 

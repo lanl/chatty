@@ -1,0 +1,1 @@
+{"answer":"{\"task\":\"collect-gauges\",\"status\":{\"type\":\"not_found\",\"reason\":\"no relevant studies found in catalog\",\"searched\":[\"https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=rain%20gauge\"]}}","elapsed":5.746564040891826,"files":[],"job_id":"collect-gauges-raw-3","sequence":1}

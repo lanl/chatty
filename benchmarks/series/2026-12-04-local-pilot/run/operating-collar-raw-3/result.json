@@ -1,0 +1,1 @@
+{"elapsed_seconds":16.566251958021894,"job_id":"operating-collar-raw-3","setup_seconds":0.2158136668149382,"termination":"tool_budget","usage":{"input_tokens":8296,"output_tokens":603,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

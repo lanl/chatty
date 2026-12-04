@@ -408,3 +408,89 @@ def test_file_and_symlink_are_imported_once_in_same_batch(tmp_path: Path) -> Non
         pytest.skip("Creating symbolic links requires account privileges on Windows")
     inputs = indexing._stage_documents(docs, tmp_path / "new", {}, print)
     assert list(inputs) == ["science.txt.xml"]
+
+
+def test_strict_embedding_cache_accepts_only_safetensors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipfile import ZipFile
+
+    from chatty.rag.models import MODELS, OfflineModeError
+
+    model = MODELS[0]
+    (tmp_path / "config.json").write_text('{"model_type":"bert"}')
+    (tmp_path / "tokenizer.json").write_text('{"model":{}}')
+    with ZipFile(tmp_path / "pytorch_model.bin", "w") as archive:
+        archive.writestr("archive/data.pkl", b"fixture")
+    monkeypatch.delenv("TRANSFORMERS_USE_SAFE_TENSORS", raising=False)
+    assert model.valid_snapshot(tmp_path)
+    monkeypatch.setenv("TRANSFORMERS_USE_SAFE_TENSORS", "true")
+    assert not model.valid_snapshot(tmp_path)
+    assert "model.safetensors" in model.files and "pytorch_model.bin" not in model.files
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    with pytest.raises(OfflineModeError, match="Stage a vetted safetensors snapshot") as error:
+        model.download(tmp_path)
+    assert model.repo in str(error.value) and str(tmp_path) in str(error.value)
+
+    (tmp_path / "model.safetensors.index.json").write_text(
+        '{"metadata":{},"weight_map":{"tensor":"shard.safetensors"}}'
+    )
+    assert not model.valid_snapshot(tmp_path)
+    monkeypatch.setattr("chatty.rag.models._usable", lambda path: path.exists() and path.is_file())
+    monkeypatch.setattr(
+        "chatty.rag.models._shard_matches", lambda path, keys: path.is_file() and keys == {"tensor"}
+    )
+    (tmp_path / "shard.safetensors").touch()
+    assert model.valid_snapshot(tmp_path)
+
+
+def test_strict_download_fetches_only_the_pinned_shards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    from chatty.rag import models
+
+    cache = tmp_path / "hub-cache"
+    snap = cache / "revision"
+    snap.mkdir(parents=True)
+    model = models.MODELS[0]
+    monkeypatch.setenv("TRANSFORMERS_USE_SAFE_TENSORS", "1")
+    monkeypatch.setattr(models, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(models.HubModel, "snapshot", lambda _self, _cache: snap)
+    monkeypatch.setattr(models, "_usable", lambda path: path.is_file() and path.stat().st_size > 0)
+    monkeypatch.setattr(
+        models, "_shard_matches", lambda path, keys: path.is_file() and path.read_text() in keys
+    )
+    for name in model.files:
+        if name != "model.safetensors":
+            (snap / name).write_text("fixture")
+    (snap / "model.safetensors.index.json").write_text(
+        '{"metadata":{},"weight_map":{"a":"left.safetensors","b":"right.safetensors"}}'
+    )
+    (snap / "left.safetensors").write_text("a")
+    fetched: list[str] = []
+
+    def snapshot_download(repo: str, *, cache_dir: Path, allow_patterns: list[str]) -> Path:
+        assert repo == model.repo and cache_dir == cache / "hub"
+        assert (
+            "model.safetensors.index.json" in allow_patterns
+            and "pytorch_model.bin" not in allow_patterns
+        )
+        return snap
+
+    def fetch(repo: str, name: str, *, revision: str, local_dir: str, force_download: bool) -> Path:
+        assert repo == model.repo and revision == snap.name and force_download
+        fetched.append(name)
+        f = Path(local_dir) / name
+        f.write_text("b")
+        return f
+
+    monkeypatch.setitem(
+        sys.modules,
+        "huggingface_hub",
+        SimpleNamespace(snapshot_download=snapshot_download, hf_hub_download=fetch),
+    )
+    model.download(cache)
+    assert model.ready(cache) and fetched == ["right.safetensors"]

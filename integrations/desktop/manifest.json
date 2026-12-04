@@ -1,0 +1,26 @@
+{
+  "manifest_version": "0.3",
+  "name": "chatty-corpus",
+  "display_name": "Chatty corpora",
+  "version": "0.1.0",
+  "description": "Search named local corpora and open cited passages in a desktop chat.",
+  "author": {"name": "Chatty contributors"},
+  "homepage": "https://github.com/lanl/chatty",
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "server.cjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server.cjs", "${user_config.executable}"]
+    }
+  },
+  "user_config": {
+    "executable": {
+      "type": "file",
+      "title": "Chatty executable",
+      "description": "Select the chatty or chatty.exe executable from the environment with the MCP extra installed.",
+      "required": true
+    }
+  }
+}

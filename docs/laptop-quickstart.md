@@ -4,6 +4,8 @@ The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-a
 
 ## Index and search
 
+With a source build after laptop suite 2026.12.3, run `chatty corpus create demo --example --json` for an offline first search. The wheel includes three open-access computing papers, an excerpt from the NIST guide to SI units, the original source attribution and a prepared index. Run `chatty retrieve '"numerical value and the unit symbol"' --corpus demo --mode exact --json`. On physical page 28, NIST directs the reader to put a space between the numerical value and its unit symbol. A second query, `chatty retrieve '"a README file"' --corpus demo --mode exact --json`, finds the project documentation advice in *Good enough practices in scientific computing*. Exact mode needs no embedding models. Semantic and hybrid modes use the same index once the models are cached.
+
 Run `chatty index "/path/to/your folder"` for your own PDFs, Markdown or UTF-8 text files. To try the bundled three-document example, run these two commands from any directory:
 
 ```sh
@@ -35,6 +37,20 @@ api_key_file = "~/.config/chatty/api-key"
 ```
 
 Store the key on its own line in that file. On Linux or macOS, run `chmod 600 ~/.config/chatty/api-key`. To use `OPENAI_API_KEY` instead, omit `api_key_file`. Run `chatty chat` and ask the same question.
+
+## Use a named corpus in Claude Desktop
+
+Install the desktop integration from a checkout with `uv sync --locked --python 3.12 --extra mcp --extra index`. Create and index a named corpus with the same Chatty installation. This integration is available in source builds after laptop suite 2026.12.3.
+
+Download and open the [Chatty desktop extension](../integrations/chatty.mcpb?raw=1) in Claude Desktop. Select the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage.
+
+For a client that accepts an MCP configuration file, use an absolute command path. This example limits the server to the corpus named `manuals`.
+
+```json
+{"mcpServers":{"chatty":{"command":"/absolute/path/to/.venv/bin/chatty","args":["mcp","--corpus","manuals"]}}}
+```
+
+Repeat `--corpus` to allow more names. Each call has a 120-second time limit, adjustable with `--timeout`. An administrator can add `--allow-writes` to expose creation, collection, missing-reference acquisition, indexing of documents under the corpus’s own sources directory, and deletion. The write tools preview by default and take a boolean confirmation to apply.
 
 ## Advanced / Custom Pipelines
 
