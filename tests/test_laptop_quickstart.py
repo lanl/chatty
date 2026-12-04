@@ -33,9 +33,15 @@ def test_workspace_selection_and_example(tmp_path: Path, monkeypatch: pytest.Mon
 
     for _ in range(2):
         assert runner.invoke(app, ["workspace", "--example"]).exit_code == 0
-    documents = tmp_path / "chosen/example/documents"
-    assert (documents / "manuals/gauge.pdf").read_bytes().startswith(b"%PDF")
-    assert (documents / "cedar.md").is_file() and (documents / "logbook.txt").is_file()
+    documents = tmp_path / "chosen/example/los-alamos"
+    pdfs = set(documents.glob("*.pdf"))
+    assert {p.name for p in pdfs} == {
+        "gosling-los-alamos-excerpt.pdf",
+        "truslow-project-y-excerpt.pdf",
+    }
+    assert all(p.read_bytes().startswith(b"%PDF") for p in pdfs)
+    manifest = json.loads((documents / "manifest.json").read_bytes())
+    assert {doc["file"] for doc in manifest} == {p.name for p in pdfs}
     article = tmp_path / "chosen/example/articles/rain-gauge.xml"
     assert "seventeen millimeters" in article.read_text()
     article.write_text("my edits")

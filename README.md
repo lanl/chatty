@@ -34,7 +34,9 @@ Open a fresh terminal (or run the `export PATH` command printed by the Linux or 
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
 The 2026.12.3 installer above supplies Chatty 0.5.0, text-fetch 0.4.0 and LitKit 0.4.0.
 
-Your first corpus search needs no API key. `chatty index --example` builds a searchable sample,
+The current source build includes 101 pages of Los Alamos and Manhattan Project history, including original scans from Edith C. Truslow’s report. Try `chatty corpus create demo --example` and
+`chatty retrieve '"Black Beauties"' --corpus demo --mode exact` to find Gosling’s account of wartime kitchens offline.
+`chatty index --example` builds the index from the bundled PDFs and uses Tesseract to read the scan,
 and `chatty index YOUR_FOLDER` imports your own documents. Follow the
 [laptop quickstart](docs/laptop-quickstart.md).
 

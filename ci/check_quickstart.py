@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import xml.etree.ElementTree as ET
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -72,31 +73,52 @@ def check(workspace: Path, *, advanced: bool = False) -> None:
     sys.stdout.flush()
     result.check_returncode()
     if advanced:
-        archive_path = workspace / "example/tars/sample.tar.gz"
+        archives = list((workspace / "example/tars").glob("*.tar.gz"))
+        assert len(archives) == 2
         assert "allenai/specter2_base: missing or incomplete" in output
         assert "sentence-transformers/all-mpnet-base-v2: missing or incomplete" in output
         assert "All checks passed." in output
     else:
-        (archive_path,) = (workspace / "tars/chatty").glob("batch-*/documents.tar")
-        assert "3 new source documents" in output
+        archives = list((workspace / "tars/chatty").glob("batch-*/documents.tar"))
+        assert len(archives) == 1
+        assert "2 new source documents" in output
         assert "searchable passages" in output
-    with tarfile.open(archive_path) as archive:
-        assert set(archive.getnames()) == {
-            "cedar.md.xml",
-            "logbook.txt.xml",
-            "manuals/gauge.pdf.xml",
-        }
+    assert "70 OCR pages via tesseract" in output, output
+    members = []
+    for path in archives:
+        with tarfile.open(path) as archive:
+            members.extend(archive.getnames())
+            for member in archive:
+                if member.name == "truslow-project-y-excerpt.pdf.xml":
+                    stream = archive.extractfile(member)
+                    assert stream is not None
+                    with stream:
+                        pages = ET.parse(stream).findall(".//sec[@sec-type='page']")
+                    assert [p.get("id") for p in pages] == [f"page-{n}" for n in range(1, 71)]
+    assert sorted(members) == [
+        "gosling-los-alamos-excerpt.pdf.xml",
+        "truslow-project-y-excerpt.pdf.xml",
+    ]
     assert (workspace / "indices/papers.faiss").is_file(), workspace
     assert (workspace / "indices/chunks.faiss").is_file(), workspace
     assert re.search(
-        r"^Rain gauge setup · manuals/gauge\.pdf, p\. 2 \[chunk \d+\]\r?\nLevel the base\.\r?$",
+        r"gosling-los-alamos-excerpt\.pdf, p\. 26 \[chunk \d+\]\r?\n[^\r\n]*used hotplates instead",
         output,
         re.MULTILINE,
     ), output
+    retrieved = subprocess.check_output(
+        ["chatty", "retrieve", '"ice skating pond"', "--mode", "exact", "--json"],
+        cwd=cwd,
+        env=env,
+        timeout=60,
+    )
+    hit = json.loads(retrieved)["results"][0]
+    assert hit["handle"] == "file:truslow-project-y-excerpt.pdf#p:59", hit
+    assert "Camps Hamilton and May" in hit["text"], hit
 
     if not advanced:
         # Append a file that sorts before all the previous inputs and retry.
-        # The first three paper IDs and PDF citation must survive both builds.
+        # The two history PDFs must keep their paper IDs across both builds.
         database = workspace / "sqlite/litkit.sqlite3"
 
         def paper_ids() -> dict[str, int]:
@@ -104,7 +126,7 @@ def check(workspace: Path, *, advanced: bool = False) -> None:
                 return dict(db.execute("SELECT source_path, id FROM papers ORDER BY id"))
 
         before = paper_ids()
-        documents = workspace / "example/documents"
+        documents = workspace / "example/los-alamos"
         (documents / "a-new.txt").write_text(
             "The blue observatory opens at sunset.", encoding="utf-8"
         )
@@ -120,7 +142,7 @@ def check(workspace: Path, *, advanced: bool = False) -> None:
             assert update.returncode == 0, (update.stdout, update.stderr)
             assert f"{expected} new source document" in update.stdout, update.stdout
             after = paper_ids()
-            assert set(after) == {*before, "a-new.txt"} and len(after) == 4, after
+            assert set(after) == {*before, "a-new.txt"} and len(after) == 3, after
             assert all(after[name] == rowid for name, rowid in before.items())
 
 

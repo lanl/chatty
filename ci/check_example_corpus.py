@@ -28,24 +28,40 @@ def check(root: Path) -> None:
         return result
 
     corpus = run(cold, "corpus", "create", "demo", "--example")
-    assert len(corpus["provenance"]["documents"]) == 4
-    for mode, env in (("exact", cold), ("semantic", offline)):
-        hits = run(
-            env,
-            "retrieve",
-            "numerical value and the unit symbol",
-            "--corpus",
-            "demo",
-            "--mode",
-            mode,
-            "--limit",
-            "10",
-        )["results"]
-        assert any(
-            hit["handle"] == "file:nist-sp811.pdf#p:28" and "a space is left" in hit["text"]
-            for hit in hits
-        ), mode
+    documents = corpus["provenance"]["documents"]
+    assert len(documents) == 2
+    for name, page, phrase, question, expected_text in (
+        (
+            "gosling-los-alamos-excerpt.pdf",
+            26,
+            "Black Beauties",
+            "What were the Black Beauties in Los Alamos kitchens?",
+            "hotplates",
+        ),
+        (
+            "truslow-project-y-excerpt.pdf",
+            59,
+            "ice skating pond",
+            "What sports facilities and outlying campsites did the Ranch School provide for skiing, skating and camping?",
+            "Camps Hamilton and May",
+        ),
+    ):
+        assert (Path(corpus["path"]) / "sources" / name).read_bytes().startswith(b"%PDF")
+        handle = f"file:{name}#p:{page}"
+        for mode, env, query in (("exact", cold, phrase), ("semantic", offline, question)):
+            hits = run(env, "retrieve", query, "--corpus", "demo", "--mode", mode, "--limit", "10")[
+                "results"
+            ]
+            matches = [hit["text"] for hit in hits if hit["handle"] == handle]
+            assert any(expected_text in text for text in matches), (mode, handle, matches)
+        verified = run(cold, "verify", handle, "--quote", expected_text, "--corpus", "demo")
+        assert verified["ok"], verified
     assert not (root / "empty-model-cache").exists()
+    workspace = Path(corpus["path"])
+    for source in (str(workspace / "sources"), "--example"):
+        update = run(offline, "index", source, "--corpus", "demo", "--update")
+        assert update["added"] == 0 and update["papers"] == len(documents), update
+    assert len(list((workspace / "tars/chatty").glob("batch-*"))) == 1
 
 
 if __name__ == "__main__":

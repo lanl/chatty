@@ -196,6 +196,7 @@ def start(
     *,
     pdf_backend: str | None,
     ocr_engine: str | None,
+    ocr: str | None = None,
     update: bool,
     jats: bool = False,
 ) -> dict[str, Any]:
@@ -207,6 +208,7 @@ def start(
             "workspace": str(workspace),
             "pdf_backend": pdf_backend,
             "ocr_engine": ocr_engine,
+            "ocr": ocr,
             "update": update,
             "jats": jats,
             "job_id": job_id,
@@ -253,6 +255,7 @@ def main(options: dict[str, Any]) -> None:
             workspace,
             pdf_backend=options["pdf_backend"],
             ocr_engine=options["ocr_engine"],
+            ocr=options.get("ocr"),
             update=options["update"],
             jats=options.get("jats", False),
             report=lambda _message: None,

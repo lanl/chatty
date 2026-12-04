@@ -30,14 +30,17 @@ from chatty.rag.models import (
     prepare_models,
 )
 
+HISTORY_EXAMPLE = Path("example/los-alamos")
+EXAMPLE_SCAN = "truslow-project-y-excerpt.pdf"
+
 
 def install_example(workspace: Path) -> Path:
     examples = Path(__file__).resolve().parents[1] / "examples"
-    documents = examples / "documents"
+    documents = examples / HISTORY_EXAMPLE.name
     files = [(examples / "rain-gauge.xml", Path("articles/rain-gauge.xml"))]
-    files.extend(
-        (file, file.relative_to(examples)) for file in documents.rglob("*") if file.is_file()
-    )
+    files.extend((file, file.relative_to(examples)) for file in documents.glob("*.pdf"))
+    manifest = documents / "manifest.json"
+    files.append((manifest, manifest.relative_to(examples)))
     for file, relative in files:
         target = workspace / "example" / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -48,7 +51,7 @@ def install_example(workspace: Path) -> Path:
         except FileExistsError:
             if target.read_bytes() != content:
                 raise OSError(f"Existing example has different content: {target}") from None
-    return workspace / "example/documents"
+    return workspace / HISTORY_EXAMPLE
 
 
 def _command(name: str) -> str:
@@ -73,20 +76,22 @@ def _file_digest(path: Path) -> str:
 
 def _published_example(workspace: Path, source: Path) -> dict[str, str]:
     """Recognize the bundled files indexed by the published standalone quickstart."""
-    documents = workspace / "example/documents"
     db_path = database_path(workspace)
-    if (
-        not (source.is_relative_to(documents) or documents.is_relative_to(source))
-        or not db_path.is_file()
-    ):
+    if not db_path.is_file():
         return {}
-    prefix = f"tar://{workspace / 'example/tars/sample.tar.gz'}!/"
-    examples = Path(__file__).resolve().parents[1] / "examples/documents"
+    examples = Path(__file__).resolve().parents[1] / "examples"
     known = {}
-    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
-        for bundled in examples.rglob("*"):
-            if bundled.is_file():
-                relative = bundled.relative_to(examples)
+    # Older quickstarts installed the rain-gauge samples under documents.
+    for folder in ("documents", HISTORY_EXAMPLE.name):
+        documents = workspace / "example" / folder
+        if not (source.is_relative_to(documents) or documents.is_relative_to(source)):
+            continue
+        bundled_dir = examples / folder
+        with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+            for bundled in _documents(bundled_dir):
+                relative = bundled.relative_to(bundled_dir)
+                archive = "sample.tar.gz" if folder == "documents" else bundled.stem + ".tar.gz"
+                prefix = f"tar://{workspace / 'example/tars' / archive}!/"
                 indexed = db.execute(
                     "SELECT 1 FROM files JOIN papers ON papers.id=files.paper_id "
                     "WHERE files.path=? AND papers.in_index=1",
@@ -161,6 +166,61 @@ def _stage_documents(
     return inputs
 
 
+def _import_local(
+    source: Path,
+    archive: Path,
+    importer: str,
+    options: list[str],
+    env: dict[str, str],
+    report: Callable[[str], None],
+) -> None:
+    run = subprocess.run(
+        [importer, "corpus", "import", str(source), "--out", str(archive), *options],
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+    )
+    if run.stdout.strip():
+        report(run.stdout.strip().replace(f" into {archive}", ""))
+    if run.returncode:
+        tail = (run.stderr or "").strip()[-2000:]
+        raise RuntimeError(f"Document import failed: {tail}")
+    for line in (run.stderr or "").splitlines():
+        if line.strip():
+            report(line.rstrip())
+
+
+def import_history_example(
+    staged: Path,
+    archive: Path,
+    importer: str,
+    options: list[str],
+    env: dict[str, str],
+    report: Callable[[str], None],
+) -> None:
+    """OCR the legacy scan in a disposable input folder, keeping native digital text."""
+    with TemporaryDirectory(dir=staged.parent) as tmp:
+        scan = (staged / EXAMPLE_SCAN).rename(Path(tmp) / EXAMPLE_SCAN)
+        scan_options = [*options, "--ocr", "force"]
+        if "--ocr-engine" not in options:
+            scan_options.extend(("--ocr-engine", "tesseract"))
+        if not any(_documents(staged)):
+            _import_local(scan, archive, importer, scan_options, env, report)
+            return
+        _import_local(staged, archive, importer, options, env, report)
+        scan_archive = Path(tmp) / "scan.tar"
+        _import_local(scan, scan_archive, importer, scan_options, env, report)
+        with tarfile.open(scan_archive, "r:") as source, tarfile.open(archive, "a:") as target:
+            if source.getnames() != [scan.name + ".xml"]:
+                raise ValueError(f"Expected one OCR record for {scan.name}")
+            member = source.getmembers()[0]
+            stream = source.extractfile(member)
+            if stream is None:
+                raise ValueError(f"Missing OCR text for {scan.name}")
+            with stream:
+                target.addfile(member, stream)
+
+
 def _index_counts(workspace: Path) -> tuple[int, int]:
     uri = database_path(workspace).as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
@@ -175,6 +235,9 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
     from litkit.embeddings.devices import detect_device
 
     device = str(detect_device())
+    if device == "mps":
+        # LitKit's default of 64 long passages exhausts GPU memory on smaller Macs.
+        command = [*command, "--chunk-embed-bs", "8"]
     if sys.platform == "darwin":
         # The macOS PyTorch and FAISS wheels load separate OpenMP runtimes.
         # Higher inherited thread counts can segfault on both MPS and CPU.
@@ -236,6 +299,7 @@ def index_documents(
     *,
     pdf_backend: str | None,
     ocr_engine: str | None,
+    ocr: str | None = None,
     update: bool,
     report: Callable[[str], None],
     job: BackgroundJob | None = None,
@@ -257,7 +321,17 @@ def index_documents(
         raise RuntimeError(
             "Install the indexing tools from this checkout with uv sync --locked --python 3.12 --extra index."
         ) from exc
-    backend = get_pdf_backend(cli_value=pdf_backend, config=load_config())
+    config = load_config()
+    backend = get_pdf_backend(cli_value=pdf_backend, config=config)
+    history_example = source == workspace / HISTORY_EXAMPLE and backend == "fast"
+    if history_example:
+        from text_fetch.config import get_setting
+
+        # An unset mode enables the per-document defaults in the bundled demo.
+        ocr = (get_setting("ocr.mode", cli_value=ocr, config=config) or "").strip().lower() or None
+        ocr_engine = (
+            get_setting("ocr.engine", cli_value=ocr_engine, config=config) or ""
+        ).strip().lower() or None
     rich = backend == "docling"
     directory = workspace / "tars" / "chatty"
     directory.mkdir(parents=True, exist_ok=True)
@@ -327,38 +401,24 @@ def index_documents(
                     for name in sorted(inputs):
                         archive.add(staged / name, arcname=name, recursive=False)
             else:
-                command = [
-                    importer,
-                    "corpus",
-                    "import",
-                    str(staged),
-                    "--out",
-                    str(converted),
-                    "--pdf-backend",
-                    backend,
-                ]
+                options = ["--pdf-backend", backend]
                 if ocr_engine:
-                    command.extend(("--ocr-engine", ocr_engine))
+                    options.extend(("--ocr-engine", ocr_engine))
+                if ocr:
+                    options.extend(("--ocr", ocr))
                 if rich and (job is None or needs_pdf_model):
                     env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
-                    command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
+                    options.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
                 report(f"Importing documents from {source}...")
-                run = subprocess.run(
-                    command,
-                    env=env,
-                    capture_output=True,
-                    encoding="utf-8",
-                )
-                if run.stdout.strip():
-                    report(run.stdout.strip().replace(f" into {converted}", ""))
-                if run.returncode:
-                    err_tail = (run.stderr or "").strip()
-                    detail = f": {err_tail[-2000:]}" if err_tail else ""
-                    raise RuntimeError(f"Document import failed{detail}")
-                # text-fetch reports skipped and failed files and skipped OCR pages on stderr.
-                for line in (run.stderr or "").splitlines():
-                    if line.strip():
-                        report(line.rstrip())
+                if (
+                    history_example
+                    and ocr is None
+                    and ocr_engine != "off"
+                    and (staged / EXAMPLE_SCAN).is_file()
+                ):
+                    import_history_example(staged, converted, importer, options, env, report)
+                else:
+                    _import_local(staged, converted, importer, options, env, report)
             # Keep only successful imports. A failed PDF can be fixed and retried.
             with tarfile.open(converted, "r:") as archive:
                 try:

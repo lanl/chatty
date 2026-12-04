@@ -9,7 +9,7 @@ For the installed suite, use the Chatty commands below with `--json`. They resol
 
 ## Choose a corpus
 
-For an offline first session, run `chatty corpus create demo --example --json`. The four bundled documents have source and license records in `corpus.json`. Use `chatty retrieve '"numerical value and the unit symbol"' --mode exact --corpus demo --json` to find the NIST spacing rule at `file:nist-sp811.pdf#p:28`. Search for `"a README file"` to find Wilson and colleagues' advice in PMC5480810.
+For an offline first session, run `chatty corpus create demo --example --json`. Search Gosling’s account of Los Alamos housing with `chatty retrieve '"Black Beauties"' --mode exact --corpus demo --json`, or search Truslow’s account of recreation for `"ice skating pond"`. The passages are on physical pages 26 and 59 of the respective bundled PDFs. The Truslow passages were recovered from the page images with OCR. The corpus manifest maps each excerpt page to the original report and its printed page number.
 
 ```bash
 chatty corpus list --json
@@ -88,19 +88,17 @@ The doctor command writes its report to stdout even when `ok` is false. Its diag
 
 ## Local document examples
 
-Retrieve a distinctive instruction and expand it using the returned handle and chunk ordinal. In the laptop quickstart's `manuals/gauge.pdf`, “Level the base.” is on physical page 2.
+Retrieve the historical passage about household stoves, then expand it using the handle and chunk ordinal returned by retrieval.
 
 ```bash
-chatty retrieve "level the base" --corpus field-manuals --mode exact --limit 3 --max-chars 2000 --json
-chatty context file:manuals/gauge.pdf#p:2 1 --window 1 --corpus field-manuals --json
+chatty retrieve '"Black Beauties"' --corpus demo --mode exact --limit 3 --json
+chatty context 'file:gosling-los-alamos-excerpt.pdf#p:26' 28 --window 1 --corpus demo --json
 ```
 
-Copy `file:manuals/gauge.pdf#p:2` from the matching passage so the reader can open the cited page. PDFs can have page numbers even when their headings were not indexed.
-
-Before reporting a quotation, check it at the cited location. Prefer the saved `evidence_handle` for citations that must survive reindexing. This example checks the physical page directly.
+The page handle `file:gosling-los-alamos-excerpt.pdf#p:26` opens physical page 26 of the bundled Gosling excerpt. That is physical page 77 of the original report. For a citation that must survive reindexing, keep the returned `evidence_handle`.
 
 ```bash
-chatty verify 'file:manuals/gauge.pdf#p:2' --quote 'Level the base.' --corpus field-manuals --json
+chatty verify 'file:gosling-los-alamos-excerpt.pdf#p:26' --quote 'used hotplates instead' --corpus demo --json
 ```
 
 For a Markdown policy, inspect the heading that sets the prerequisites or exceptions. For example, if the corpus also contains `field-policy.md` with an `## Installation` heading, read that section and cite its returned `#chunk:` handle. Omit the section filter to discover headings in `paper.available_sections`.

@@ -1,19 +1,33 @@
 # Index a folder and retrieve your first passage
 
-The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) supplies the indexing and retrieval commands below, starting with laptop suite 2026.12.3. To work from a checkout instead, install the indexing tools with Python 3.12 and uv (`uv sync --locked --python 3.12 --extra index`), then activate the environment (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`). Earlier suites lack `chatty index`. For those, follow [Advanced / Custom Pipelines](#advanced--custom-pipelines).
+The Los Alamos demo is available from the current source checkout. Install the indexing tools with Python 3.12 and uv (`uv sync --locked --python 3.12 --extra index`), then activate the environment (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`).
+
+The published laptop suite 2026.12.3 includes the earlier rain-gauge demo. If you used that installer, follow its [versioned quickstart](https://github.com/lanl/chatty/blob/3612d5be0421546940b5701525a4d8cb9f212e5a/docs/laptop-quickstart.md).
 
 ## Index and search
 
-With a source build after laptop suite 2026.12.3, run `chatty corpus create demo --example --json` for an offline first search. The wheel includes three open-access computing papers, an excerpt from the NIST guide to SI units, the original source attribution and a prepared index. Run `chatty retrieve '"numerical value and the unit symbol"' --corpus demo --mode exact --json`. On physical page 28, NIST directs the reader to put a space between the numerical value and its unit symbol. A second query, `chatty retrieve '"a README file"' --corpus demo --mode exact --json`, finds the project documentation advice in *Good enough practices in scientific computing*. Exact mode needs no embedding models. Semantic and hybrid modes use the same index once the models are cached.
+F. G. Gosling’s 31-page selection follows the Einstein letter, daily life at Oak Ridge, Hanford and Los Alamos, and the transition to the civilian Atomic Energy Commission. Edith C. Truslow’s 70-page selection covers land acquisition, the town’s housing and services, schools, recreation, and personnel. The PDFs preserve the selected pages in original order. The manifest lists each section and maps the physical pages of each selection to the original PDF and printed page.
 
-Run `chatty index "/path/to/your folder"` for your own PDFs, Markdown or UTF-8 text files. To try the bundled three-document example, run these two commands from any directory:
+### Search the prepared demo offline
+
+Run `chatty corpus create demo --example`. It installs the PDFs and a searchable index. You can explore the collection without downloading models or installing an OCR engine.
+
+| Search | What to look for |
+| --- | --- |
+| `chatty retrieve '"Black Beauties"' --corpus demo --mode exact` | Why residents used hotplates in their kitchens. Gosling selection p. 26, original PDF p. 77. |
+| `chatty retrieve '"ice skating pond"' --corpus demo --mode exact` | Two campsites that came with the Ranch School. Truslow selection p. 59, original PDF p. 105. |
+| `chatty retrieve '"Pee Wee PX"' --corpus demo --mode exact` | What the town’s smaller post exchange sold. Truslow selection p. 43, original PDF p. 87. |
+
+### Build the demo and try OCR
+
+Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
 
 ```sh
 chatty index --example
-chatty retrieve "How do I level the base?"
+chatty retrieve "What were the Black Beauties in Los Alamos kitchens?"
 ```
 
-Look for **Rain gauge setup**, **manuals/gauge.pdf, p. 2**, and the passage “Level the base.” Open the second physical page of the PDF to check the citation. Retrieval works without an API key.
+Open page 26 of `gosling-los-alamos-excerpt.pdf` in the workspace’s `example/los-alamos` directory to compare the passage with the caption. For your own scan with an unreliable text layer, run `chatty index YOUR_SCAN.pdf --pdf-backend fast --ocr force --ocr-engine tesseract` in a fresh workspace.
 
 For the corresponding JSON commands and citation workflow, run `chatty skill` in a source build after laptop suite 2026.12.3. To save the installed guide, run `chatty skill --out PATH` with your agent's destination filename. For suite 2026.12.3, use its [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
@@ -54,7 +68,7 @@ Repeat `--corpus` to allow more names. Each call has a 120-second time limit, ad
 
 ## Advanced / Custom Pipelines
 
-The standalone commands below work with laptop suite 2026.11.4 or later (2026.12.2 on Linux) and with the source installation above. They build the same example in a fresh workspace. Use them to customize the importer, archive layout or LitKit indexing parameters.
+The standalone commands below build the history example in a fresh workspace. They embed both papers and passages on the CPU, eight passages at a time to limit memory use. Use them to customize the importer, archive layout or LitKit indexing parameters.
 
 **Linux or macOS**
 
@@ -81,10 +95,11 @@ $env:LITKIT_FORCE_DEVICE = 'cpu'
 ```sh
 chatty models
 chatty models --download
-text-fetch corpus import "$workspace/example/documents" --out "$workspace/example/tars/sample.tar.gz"
-litkit --build-only --faiss-writer --tar-dir "$workspace/example/tars" --papers-index flat --chunks-index flat
+text-fetch corpus import "$workspace/example/los-alamos/gosling-los-alamos-excerpt.pdf" --pdf-backend fast --ocr off --out "$workspace/example/tars/gosling-los-alamos-excerpt.tar.gz"
+text-fetch corpus import "$workspace/example/los-alamos/truslow-project-y-excerpt.pdf" --pdf-backend fast --ocr force --ocr-engine tesseract --out "$workspace/example/tars/truslow-project-y-excerpt.tar.gz"
+litkit --build-only --faiss-writer --tar-dir "$workspace/example/tars" --papers-index flat --chunks-index flat --embed-devices cpu --chunk-embed-bs 8
 chatty doctor --retrieval
-chatty retrieve "How do I level the base?"
+chatty retrieve "What were the Black Beauties in Los Alamos kitchens?"
 ```
 
 Replace the sample input with your document folder. Scanned PDF pages need an OCR engine: Apple Vision on macOS 14 or later, or a local Tesseract installation. Suites before 2026.12.3 import only PDFs with a searchable text layer. For native JATS, use `text-fetch tarball create --xml-dir YOUR_XML_FOLDER --out YOUR_ARCHIVE.tar.gz` and pass its containing directory to LitKit.

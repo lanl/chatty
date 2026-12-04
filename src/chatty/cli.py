@@ -95,6 +95,12 @@ class PdfBackend(str, Enum):
     grobid = "grobid"
 
 
+class OcrMode(str, Enum):
+    auto = "auto"
+    force = "force"
+    off = "off"
+
+
 class OcrEngine(str, Enum):
     auto = "auto"
     vision = "vision"
@@ -448,7 +454,7 @@ def corpus_create(
         bool,
         typer.Option(
             "--example",
-            help="Install four openly available documents with a ready-to-search index.",
+            help="Install two public-domain Los Alamos history excerpts and their search index.",
         ),
     ] = False,
     as_json: Annotated[
@@ -1367,7 +1373,7 @@ def workspace(
         bool,
         typer.Option(
             "--example",
-            help="Copy the sample corpus into example/documents and the JATS article into example/articles.",
+            help="Copy the history PDFs into example/los-alamos and the JATS sample into example/articles.",
         ),
     ] = False,
     corpus: Annotated[
@@ -1449,7 +1455,9 @@ def corpus_index_sources(
 @app.command()
 def index(
     source: Annotated[Path | None, typer.Argument(help="Folder or document to index.")] = None,
-    example: Annotated[bool, typer.Option(help="Index the bundled sample documents.")] = False,
+    example: Annotated[
+        bool, typer.Option(help="Index the bundled Los Alamos history PDFs.")
+    ] = False,
     corpus: Annotated[
         str | None,
         typer.Option("--corpus", help="Named corpus to index into.", envvar="CHATTY_CORPUS"),
@@ -1458,6 +1466,12 @@ def index(
         bool, typer.Option(help="Use Granite-Docling for equations, tables and scans.")
     ] = False,
     pdf_backend: Annotated[PdfBackend | None, typer.Option(help="PDF converter.")] = None,
+    ocr: Annotated[
+        OcrMode | None,
+        typer.Option(
+            help="Fast PDF OCR mode. Use force to read the images even when a text layer exists."
+        ),
+    ] = None,
     ocr_engine: Annotated[
         OcrEngine | None, typer.Option(help="OCR engine for scanned pages.")
     ] = None,
@@ -1491,6 +1505,21 @@ def index(
                 },
             )
         raise typer.BadParameter("Supply a document source or --example, exactly once.")
+    if example and pdf_backend is None and not rich:
+        pdf_backend = PdfBackend.fast
+    if ocr == OcrMode.force:
+        if (
+            rich
+            or pdf_backend in (PdfBackend.docling, PdfBackend.grobid)
+            or ocr_engine == OcrEngine.off
+        ):
+            emit_error(
+                "invalid_argument",
+                "Forced OCR requires the fast PDF backend and an enabled OCR engine.",
+                as_json=as_json,
+                exit_code=EXIT_USAGE,
+            )
+        pdf_backend = PdfBackend.fast
     if rich and pdf_backend is not None and pdf_backend != PdfBackend.docling:
         if as_json:
             emit_error(
@@ -1525,6 +1554,8 @@ def index(
                 options.append("--rich")
             if pdf_backend:
                 options.extend(("--pdf-backend", pdf_backend.value))
+            if ocr:
+                options.extend(("--ocr", ocr.value))
             if ocr_engine:
                 options.extend(("--ocr-engine", ocr_engine.value))
             if update:
@@ -1591,6 +1622,7 @@ def index(
                 path,
                 target_workspace,
                 pdf_backend="docling" if rich else (pdf_backend.value if pdf_backend else None),
+                ocr=ocr.value if ocr else None,
                 ocr_engine=ocr_engine.value if ocr_engine else None,
                 update=update,
             )
@@ -1611,6 +1643,7 @@ def index(
             path,
             target_workspace,
             pdf_backend="docling" if rich else (pdf_backend.value if pdf_backend else None),
+            ocr=ocr.value if ocr else None,
             ocr_engine=ocr_engine.value if ocr_engine else None,
             update=update,
             report=reporter,
