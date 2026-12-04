@@ -62,3 +62,5 @@ Publish counts per task and arm over all three planned repetitions, plus pooled 
 Time to first verified answer is elapsed time to the earliest submitted record that satisfies the complete task on independent grading. Report the number reaching this endpoint, their median and range, and the number with no verified answer before the deadline. Keep timed-out jobs in the completion denominator. Report setup time, elapsed time, billed tokens, actual spend and provider/tool errors by arm. With three repetitions, show individual paired results and label the pilot descriptive.
 
 Archive the manifest, sources or redistributable acquisition recipe, prompts, answer logs, transcripts, grader decisions and report with suite version and run date. Link suite defects to a reproducer and owning repository. Publish subsequent releases and held-out results as separate series. The MCP arm and large-corpus extension need their own frozen manifests.
+
+The pilot task pack, held-out split and source validation command are documented in the benchmark fixtures. [Benchmark fixtures](../benchmarks/README.md)
