@@ -909,6 +909,32 @@ class TestHandleSessionLoad:
             # No crash
 
 
+@pytest.mark.parametrize("context_length", [None, 8192])
+async def test_context_window_result_after_shutdown(
+    mock_config_with_sources: ConfigWithSources,
+    monkeypatch: pytest.MonkeyPatch,
+    context_length: int | None,
+) -> None:
+    from chatty.ui.workers import fetch_context_window
+
+    app = ChatApp(config_with_sources=mock_config_with_sources)
+    app.config.context_window = 4096
+    requested, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed_models(_model: str) -> int | None:
+        requested.set()
+        await release.wait()
+        return context_length
+
+    async with app.run_test():
+        assert app.client is not None
+        monkeypatch.setattr(app.client, "get_model_context_length", delayed_models)
+        lookup = asyncio.create_task(fetch_context_window(app))
+        await requested.wait()
+    release.set()
+    await lookup
+
+
 class TestQueryFileLoading:
     """Tests for query_file loading on startup."""
 
