@@ -30,13 +30,25 @@ def check(root: Path) -> None:
     corpus = run(cold, "corpus", "create", "demo", "--example")
     documents = corpus["provenance"]["documents"]
     assert len(documents) == 2
-    for name, query, expected_text in (
-        ("gosling-los-alamos-excerpt.pdf", "Black Beauties", "hotplates"),
-        ("truslow-project-y-excerpt.pdf", "ice skating pond", "Camps Hamilton and May"),
+    for name, page, phrase, question, expected_text in (
+        (
+            "gosling-los-alamos-excerpt.pdf",
+            26,
+            "Black Beauties",
+            "What were the Black Beauties in Los Alamos kitchens?",
+            "hotplates",
+        ),
+        (
+            "truslow-project-y-excerpt.pdf",
+            59,
+            "ice skating pond",
+            "What sports facilities and outlying campsites did the Ranch School provide for skiing, skating and camping?",
+            "Camps Hamilton and May",
+        ),
     ):
         assert (Path(corpus["path"]) / "sources" / name).read_bytes().startswith(b"%PDF")
-        handle = f"file:{name}#p:3"
-        for mode, env in (("exact", cold), ("semantic", offline)):
+        handle = f"file:{name}#p:{page}"
+        for mode, env, query in (("exact", cold, phrase), ("semantic", offline, question)):
             hits = run(env, "retrieve", query, "--corpus", "demo", "--mode", mode, "--limit", "10")[
                 "results"
             ]

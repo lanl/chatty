@@ -9,7 +9,7 @@ For the installed suite, use the Chatty commands below with `--json`. They resol
 
 ## Choose a corpus
 
-For an offline first session, run `chatty corpus create demo --example --json`. Search Gosling’s account of Los Alamos housing with `chatty retrieve '"Black Beauties"' --mode exact --corpus demo --json`, or search Truslow’s account of recreation for `"ice skating pond"`. Both passages are on physical page 3 of their respective bundled PDFs. The corpus manifest maps each excerpt page to the original report and its printed page number.
+For an offline first session, run `chatty corpus create demo --example --json`. Search Gosling’s account of Los Alamos housing with `chatty retrieve '"Black Beauties"' --mode exact --corpus demo --json`, or search Truslow’s account of recreation for `"ice skating pond"`. The passages are on physical pages 26 and 59 of the respective bundled PDFs. The Truslow passages were recovered from the page images with OCR. The corpus manifest maps each excerpt page to the original report and its printed page number.
 
 ```bash
 chatty corpus list --json
@@ -92,13 +92,13 @@ Retrieve the historical passage about household stoves, then expand it using the
 
 ```bash
 chatty retrieve '"Black Beauties"' --corpus demo --mode exact --limit 3 --json
-chatty context 'file:gosling-los-alamos-excerpt.pdf#p:3' 2 --window 1 --corpus demo --json
+chatty context 'file:gosling-los-alamos-excerpt.pdf#p:26' 28 --window 1 --corpus demo --json
 ```
 
-The page handle `file:gosling-los-alamos-excerpt.pdf#p:3` opens the third physical page of the bundled Gosling excerpt. That is physical page 77 of the original report. For a citation that must survive reindexing, keep the returned `evidence_handle`.
+The page handle `file:gosling-los-alamos-excerpt.pdf#p:26` opens physical page 26 of the bundled Gosling excerpt. That is physical page 77 of the original report. For a citation that must survive reindexing, keep the returned `evidence_handle`.
 
 ```bash
-chatty verify 'file:gosling-los-alamos-excerpt.pdf#p:3' --quote 'used hotplates instead' --corpus demo --json
+chatty verify 'file:gosling-los-alamos-excerpt.pdf#p:26' --quote 'used hotplates instead' --corpus demo --json
 ```
 
 For a Markdown policy, inspect the heading that sets the prerequisites or exceptions. For example, if the corpus also contains `field-policy.md` with an `## Installation` heading, read that section and cite its returned `#chunk:` handle. Omit the section filter to discover headings in `paper.available_sections`.

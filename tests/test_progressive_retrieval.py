@@ -1044,7 +1044,7 @@ def test_agent_skill_example(args: list[str]) -> None:
     assert res.exit_code == (1 if args[0] == "doctor" else 0), (res.stdout, res.stderr)
     data = json.loads(res.stdout)
     paper = "pmcid:PMC1234567"
-    page = "file:gosling-los-alamos-excerpt.pdf#p:3"
+    page = "file:gosling-los-alamos-excerpt.pdf#p:26"
     match args:
         case ["corpus", "list", *_]:
             assert {c["name"] for c in data["corpora"]} == {"kras-signaling", "field-manuals"}

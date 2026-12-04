@@ -2,9 +2,11 @@
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sysconfig
+import tarfile
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +18,7 @@ from chatty.corpora.example import (
     INDEX_FILES,
     relocate_example_database,
 )
+from chatty.rag.indexing import import_history_example
 
 
 def main() -> None:
@@ -34,20 +37,30 @@ def main() -> None:
             "LITKIT_INCLUDE_TABLES": "1",
             "LITKIT_FORCE_DEVICE": "cpu",
         }
-        subprocess.run(
-            [
-                scripts / f"text-fetch{suffix}",
-                "corpus",
-                "import",
-                EXAMPLE,
-                "--pdf-backend",
-                "fast",
-                "--out",
-                archive,
-            ],
-            env=env,
-            check=True,
+        staged = workspace / "documents"
+        staged.mkdir()
+        for doc in documents:
+            shutil.copyfile(EXAMPLE / doc["file"], staged / doc["file"])
+        converted = workspace / "converted.tar"
+        import_history_example(
+            staged,
+            converted,
+            str(scripts / f"text-fetch{suffix}"),
+            ["--pdf-backend", "fast", "--ocr-engine", "tesseract"],
+            env,
+            print,
         )
+        # LitKit records member mtimes in SQLite. Give the shipped JATS stable
+        # headers and member order before indexing it.
+        with tarfile.open(converted, "r:") as source, tarfile.open(archive, "w:") as target:
+            for name in sorted(source.getnames()):
+                member = source.getmember(name)
+                text = source.extractfile(member)
+                assert text is not None
+                header = tarfile.TarInfo(name)
+                header.size = member.size
+                with text:
+                    target.addfile(header, text)
         subprocess.run(
             [
                 litkit,

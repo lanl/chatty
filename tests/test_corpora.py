@@ -7,6 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import tarfile
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
@@ -62,8 +63,16 @@ def test_offline_example_has_attributed_sources_and_known_answers() -> None:
         )
         assert (workspace / "sources" / document["file"]).is_file()
     for query, name, page, original, phrase in (
-        ('"Black Beauties"', "gosling-los-alamos-excerpt.pdf", 3, 77, "hotplates"),
-        ('"ice skating pond"', "truslow-project-y-excerpt.pdf", 3, 105, "Camps Hamilton and May"),
+        ('"Black Beauties"', "gosling-los-alamos-excerpt.pdf", 26, 77, "hotplates"),
+        ('"ice skating pond"', "truslow-project-y-excerpt.pdf", 59, 105, "Camps Hamilton and May"),
+        ('"Pee Wee PX"', "truslow-project-y-excerpt.pdf", 43, 87, "September 1945"),
+        (
+            '"civilian Atomic Energy Commission"',
+            "gosling-los-alamos-excerpt.pdf",
+            31,
+            112,
+            "wartime mission",
+        ),
     ):
         found = runner.invoke(
             app, ["retrieve", query, "--corpus", "demo", "--mode", "exact", "--json"]
@@ -76,6 +85,10 @@ def test_offline_example_has_attributed_sources_and_known_answers() -> None:
     with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
         paths = [p for (p,) in db.execute("SELECT path FROM files")]
         assert len(paths) == 2 and all(p.startswith(f"tar://{workspace}") for p in paths)
+        assert db.execute("SELECT DISTINCT mtime FROM files").fetchall() == [(0,)]
+    (archive,) = (workspace / "tars/chatty").glob("batch-*/documents.tar")
+    with tarfile.open(archive) as sources:
+        assert all(member.mtime == 0 and not member.pax_headers for member in sources)
 
 
 def test_failed_example_creation_does_not_reserve_the_name(

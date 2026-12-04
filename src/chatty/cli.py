@@ -95,6 +95,12 @@ class PdfBackend(str, Enum):
     grobid = "grobid"
 
 
+class OcrMode(str, Enum):
+    auto = "auto"
+    force = "force"
+    off = "off"
+
+
 class OcrEngine(str, Enum):
     auto = "auto"
     vision = "vision"
@@ -1460,6 +1466,12 @@ def index(
         bool, typer.Option(help="Use Granite-Docling for equations, tables and scans.")
     ] = False,
     pdf_backend: Annotated[PdfBackend | None, typer.Option(help="PDF converter.")] = None,
+    ocr: Annotated[
+        OcrMode | None,
+        typer.Option(
+            help="Fast PDF OCR mode. Use force to read the images even when a text layer exists."
+        ),
+    ] = None,
     ocr_engine: Annotated[
         OcrEngine | None, typer.Option(help="OCR engine for scanned pages.")
     ] = None,
@@ -1494,7 +1506,19 @@ def index(
             )
         raise typer.BadParameter("Supply a document source or --example, exactly once.")
     if example and pdf_backend is None and not rich:
-        # These PDFs have searchable text layers, including the refreshed historical scan.
+        pdf_backend = PdfBackend.fast
+    if ocr == OcrMode.force:
+        if (
+            rich
+            or pdf_backend in (PdfBackend.docling, PdfBackend.grobid)
+            or ocr_engine == OcrEngine.off
+        ):
+            emit_error(
+                "invalid_argument",
+                "Forced OCR requires the fast PDF backend and an enabled OCR engine.",
+                as_json=as_json,
+                exit_code=EXIT_USAGE,
+            )
         pdf_backend = PdfBackend.fast
     if rich and pdf_backend is not None and pdf_backend != PdfBackend.docling:
         if as_json:
@@ -1530,6 +1554,8 @@ def index(
                 options.append("--rich")
             if pdf_backend:
                 options.extend(("--pdf-backend", pdf_backend.value))
+            if ocr:
+                options.extend(("--ocr", ocr.value))
             if ocr_engine:
                 options.extend(("--ocr-engine", ocr_engine.value))
             if update:
@@ -1596,6 +1622,7 @@ def index(
                 path,
                 target_workspace,
                 pdf_backend="docling" if rich else (pdf_backend.value if pdf_backend else None),
+                ocr=ocr.value if ocr else None,
                 ocr_engine=ocr_engine.value if ocr_engine else None,
                 update=update,
             )
@@ -1616,6 +1643,7 @@ def index(
             path,
             target_workspace,
             pdf_backend="docling" if rich else (pdf_backend.value if pdf_backend else None),
+            ocr=ocr.value if ocr else None,
             ocr_engine=ocr_engine.value if ocr_engine else None,
             update=update,
             report=reporter,

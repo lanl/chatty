@@ -32,6 +32,10 @@ runner = CliRunner()
         ["dir", "--rich", "--pdf-backend", "fast"],
         ["dir", "--pdf-backend", "unknown"],
         ["dir", "--ocr-engine", "invalid"],
+        ["dir", "--ocr", "invalid"],
+        ["dir", "--ocr", "force", "--ocr-engine", "off"],
+        ["dir", "--ocr", "force", "--rich"],
+        ["dir", "--ocr", "force", "--pdf-backend", "grobid"],
     ],
 )
 def test_index_rejects_conflicting_or_unknown_arguments(args: list[str]) -> None:
@@ -52,6 +56,26 @@ def test_example_pdf_backend(
     assert build.call_args.kwargs["pdf_backend"] == expected
 
 
+@pytest.mark.parametrize("background", [False, True])
+def test_forced_ocr_reaches_local_index_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, background: bool
+) -> None:
+    scan = tmp_path / "archive scan.pdf"
+    scan.touch()
+    worker = Mock(return_value={"papers": 1, "chunks": 2, "added": 1})
+    monkeypatch.setattr(
+        "chatty.rag.background.start" if background else "chatty.cli.index_documents", worker
+    )
+    options = ["--background"] if background else []
+    result = runner.invoke(
+        app, ["index", str(scan), "--ocr", "force", "--ocr-engine", "tesseract", *options, "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    assert worker.call_args.kwargs["ocr"] == "force"
+    assert worker.call_args.kwargs["ocr_engine"] == "tesseract"
+    assert worker.call_args.kwargs["pdf_backend"] == "fast"
+
+
 def test_index_missing_importer_has_install_instructions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -67,6 +91,77 @@ def write_archive(path: Path, documents: dict[str, bytes]) -> None:
             member = tarfile.TarInfo(name)
             member.size = len(data)
             archive.addfile(member, io.BytesIO(data))
+
+
+@pytest.mark.parametrize("scan_only", [False, True])
+def test_history_import_forces_only_the_legacy_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan_only: bool
+) -> None:
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    (staged / indexing.EXAMPLE_SCAN).write_bytes(b"original scan")
+    if not scan_only:
+        (staged / "notes").mkdir()
+        (staged / "notes/gosling.pdf").write_bytes(b"digital PDF")
+
+    def convert(command: list[str], **_: object) -> SimpleNamespace:
+        source = Path(command[3])
+        if source.is_file():
+            assert source.name == indexing.EXAMPLE_SCAN and source.read_bytes() == b"original scan"
+            assert command[command.index("--ocr") + 1] == "force"
+            assert command[command.index("--ocr-engine") + 1] == "tesseract"
+            records = {source.name + ".xml": b"recognized page"}
+        else:
+            assert source == staged and not (staged / indexing.EXAMPLE_SCAN).exists()
+            assert "--ocr" not in command
+            records = {"notes/gosling.pdf.xml": b"native text"}
+        write_archive(Path(command[command.index("--out") + 1]), records)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("chatty.rag.indexing.subprocess.run", convert)
+    archive = tmp_path / "combined.tar"
+    indexing.import_history_example(
+        staged, archive, "text-fetch", ["--pdf-backend", "fast"], {}, print
+    )
+    with tarfile.open(archive) as combined:
+        expected = [indexing.EXAMPLE_SCAN + ".xml"]
+        if not scan_only:
+            expected.insert(0, "notes/gosling.pdf.xml")
+        assert combined.getnames() == expected
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "options"),
+    [
+        ("ocr.mode", "off", ["--ocr", "off"]),
+        ("ocr.engine", "off", ["--ocr-engine", "off"]),
+        ("ocr.engine", "vision", ["--ocr-engine", "vision", "--ocr", "force"]),
+    ],
+)
+def test_demo_respects_importer_ocr_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str, value: str, options: list[str]
+) -> None:
+    source = tmp_path / indexing.HISTORY_EXAMPLE
+    source.mkdir(parents=True)
+    (source / indexing.EXAMPLE_SCAN).touch()
+    monkeypatch.setitem(
+        sys.modules,
+        "text_fetch.config",
+        SimpleNamespace(
+            load_config=lambda: {setting: value},
+            get_pdf_backend=Mock(return_value="fast"),
+            get_setting=lambda key, cli_value, config: cli_value or config.get(key),
+        ),
+    )
+    monkeypatch.setattr(indexing, "_command", lambda name: name)
+    monkeypatch.setattr(indexing, "prepare_models", Mock(return_value=()))
+    convert = Mock(side_effect=RuntimeError("reached converter"))
+    monkeypatch.setattr(indexing, "_import_local", convert)
+    with pytest.raises(RuntimeError, match="reached converter"):
+        indexing.index_documents(
+            source, tmp_path, pdf_backend="fast", ocr_engine=None, update=False, report=print
+        )
+    assert convert.call_args.args[3] == ["--pdf-backend", "fast", *options]
 
 
 def test_append_skips_same_source_through_parent_and_subfolder(tmp_path: Path) -> None:
@@ -115,7 +210,8 @@ def test_published_quickstart_already_indexed_example(
             "CREATE TABLE files(path TEXT, paper_id); CREATE TABLE papers(id, in_index);"
             "INSERT INTO papers VALUES(1,1);"
         )
-        archive = workspace / "example/tars/sample.tar.gz"
+        name = "sample.tar.gz" if folder == "documents" else Path(existing).stem + ".tar.gz"
+        archive = workspace / "example/tars" / name
         db.execute("INSERT INTO files VALUES(?,1)", (f"tar://{archive}!/{existing}.xml",))
         db.commit()
     known = indexing._published_example(workspace, documents)

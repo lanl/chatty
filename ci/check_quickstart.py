@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import xml.etree.ElementTree as ET
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -72,26 +73,48 @@ def check(workspace: Path, *, advanced: bool = False) -> None:
     sys.stdout.flush()
     result.check_returncode()
     if advanced:
-        archive_path = workspace / "example/tars/sample.tar.gz"
+        archives = list((workspace / "example/tars").glob("*.tar.gz"))
+        assert len(archives) == 2
         assert "allenai/specter2_base: missing or incomplete" in output
         assert "sentence-transformers/all-mpnet-base-v2: missing or incomplete" in output
         assert "All checks passed." in output
     else:
-        (archive_path,) = (workspace / "tars/chatty").glob("batch-*/documents.tar")
+        archives = list((workspace / "tars/chatty").glob("batch-*/documents.tar"))
+        assert len(archives) == 1
         assert "2 new source documents" in output
         assert "searchable passages" in output
-    with tarfile.open(archive_path) as archive:
-        assert set(archive.getnames()) == {
-            "gosling-los-alamos-excerpt.pdf.xml",
-            "truslow-project-y-excerpt.pdf.xml",
-        }
+    assert "70 OCR pages via tesseract" in output, output
+    members = []
+    for path in archives:
+        with tarfile.open(path) as archive:
+            members.extend(archive.getnames())
+            for member in archive:
+                if member.name == "truslow-project-y-excerpt.pdf.xml":
+                    stream = archive.extractfile(member)
+                    assert stream is not None
+                    with stream:
+                        pages = ET.parse(stream).findall(".//sec[@sec-type='page']")
+                    assert [p.get("id") for p in pages] == [f"page-{n}" for n in range(1, 71)]
+    assert sorted(members) == [
+        "gosling-los-alamos-excerpt.pdf.xml",
+        "truslow-project-y-excerpt.pdf.xml",
+    ]
     assert (workspace / "indices/papers.faiss").is_file(), workspace
     assert (workspace / "indices/chunks.faiss").is_file(), workspace
     assert re.search(
-        r"gosling-los-alamos-excerpt\.pdf, p\. 3 \[chunk \d+\]\r?\n[^\r\n]*used hotplates instead",
+        r"gosling-los-alamos-excerpt\.pdf, p\. 26 \[chunk \d+\]\r?\n[^\r\n]*used hotplates instead",
         output,
         re.MULTILINE,
     ), output
+    retrieved = subprocess.check_output(
+        ["chatty", "retrieve", '"ice skating pond"', "--mode", "exact", "--json"],
+        cwd=cwd,
+        env=env,
+        timeout=60,
+    )
+    hit = json.loads(retrieved)["results"][0]
+    assert hit["handle"] == "file:truslow-project-y-excerpt.pdf#p:59", hit
+    assert "Camps Hamilton and May" in hit["text"], hit
 
     if not advanced:
         # Append a file that sorts before all the previous inputs and retry.

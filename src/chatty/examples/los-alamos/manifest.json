@@ -8,19 +8,39 @@
     "source": "https://www.osti.gov/biblio/1330716",
     "original_file": "gosling-manhattan-project-making-atomic-bomb.pdf",
     "original_sha256": "491a64ebaccdb87433f529d09382aad89b56ec22428e4b34cdfafe6b39fa929b",
-    "original_pdf_pages": [
-      74,
-      75,
-      77,
-      78
-    ],
-    "printed_pages": [
-      64,
-      65,
-      67,
-      68
-    ],
-    "license": "Public domain in the United States"
+    "original_pdf_pages": [9, 10, 46, 47, 50, 51, 52, 53, 54, 55, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 74, 75, 76, 77, 78, 109, 110, 111, 112],
+    "printed_pages": ["vii", "viii", 36, 37, 40, 41, 42, 43, 44, 45, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 64, 65, 66, 67, 68, 99, 100, 101, 102],
+    "license": "Public domain in the United States",
+    "sections": [
+      {
+        "title": "Introduction: The Einstein Letter",
+        "original_pdf_pages": [9, 10]
+      },
+      {
+        "title": "Oak Ridge photo gallery",
+        "original_pdf_pages": [46, 47]
+      },
+      {
+        "title": "Oak Ridge community life",
+        "original_pdf_pages": [50, 55]
+      },
+      {
+        "title": "Oak Ridge after the war",
+        "original_pdf_pages": [59, 61]
+      },
+      {
+        "title": "Hanford and Richland community life",
+        "original_pdf_pages": [62, 70]
+      },
+      {
+        "title": "Los Alamos community life",
+        "original_pdf_pages": [74, 78]
+      },
+      {
+        "title": "Part VI: The Manhattan District in Peacetime",
+        "original_pdf_pages": [109, 112]
+      }
+    ]
   },
   {
     "file": "truslow-project-y-excerpt.pdf",
@@ -31,19 +51,35 @@
     "source": "https://www.osti.gov/biblio/4555247",
     "original_file": "LANLMDHNonscientificAspects.pdf",
     "original_sha256": "e4fd7ed89d4df81eb15cf752ea546aa4404e5b30a0d2a2eaf547f4440f41b734",
-    "original_pdf_pages": [
-      51,
-      77,
-      105,
-      106
-    ],
-    "printed_pages": [
-      41,
-      67,
-      95,
-      96
-    ],
-    "transcription": "The page images have a refreshed OCR text layer.",
-    "license": "Public domain in the United States"
+    "original_pdf_pages": [8, 17, 18, 19, 20, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116],
+    "printed_pages": ["vi", 7, 8, 9, 10, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106],
+    "transcription": "Original scanned page images and legacy text layer. The prepared index uses Tesseract OCR on the images.",
+    "license": "Public domain in the United States",
+    "sections": [
+      {
+        "title": "Foreword",
+        "original_pdf_pages": [8, 8]
+      },
+      {
+        "title": "II. Land Acquisition",
+        "original_pdf_pages": [17, 19]
+      },
+      {
+        "title": "III. Design and Engineering",
+        "original_pdf_pages": [20, 20]
+      },
+      {
+        "title": "V. Community Administration and Operation: housing, services and supplies",
+        "original_pdf_pages": [50, 102]
+      },
+      {
+        "title": "V. Community Administration and Operation: recreation, transportation and town affairs",
+        "original_pdf_pages": [105, 111]
+      },
+      {
+        "title": "VI. Military Organization and Personnel",
+        "original_pdf_pages": [112, 116]
+      }
+    ]
   }
 ]

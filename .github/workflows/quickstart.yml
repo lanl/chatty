@@ -35,6 +35,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - name: Install Tesseract for the historical scan (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+      - name: Install Tesseract for the historical scan (macOS)
+        if: runner.os == 'macOS'
+        run: command -v tesseract || brew install tesseract
+      - name: Install Tesseract for the historical scan (Windows)
+        if: runner.os == 'Windows'
+        run: choco install tesseract --yes --no-progress
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           version: "0.13.9"

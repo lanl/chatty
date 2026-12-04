@@ -6,18 +6,28 @@ The published laptop suite 2026.12.3 includes the earlier rain-gauge demo. If yo
 
 ## Index and search
 
-The demo includes four pages from each of two public-domain histories of Los Alamos. F. G. Gosling’s photo gallery shows what new residents found in their kitchens. Edith C. Truslow’s district history describes the Ranch School facilities that residents used for recreation.
+F. G. Gosling’s 31-page selection follows the Einstein letter, daily life at Oak Ridge, Hanford and Los Alamos, and the transition to the civilian Atomic Energy Commission. Edith C. Truslow’s 70-page selection covers land acquisition, the town’s housing and services, schools, recreation, and personnel. The PDFs preserve the selected pages in original order. The manifest lists each section and maps the physical pages of each selection to the original PDF and printed page.
 
-For a first search on a machine without downloaded models, run `chatty corpus create demo --example --json`. It installs a prepared index and both PDF excerpts. Try `chatty retrieve '"Black Beauties"' --corpus demo --mode exact --json`. Gosling records that many residents used hotplates in place of their old stoves. In Truslow, `chatty retrieve '"ice skating pond"' --corpus demo --mode exact --json` finds a list of activities that also included tennis, skiing, and camping. Both passages are on physical page 3 of their respective **excerpt PDFs**. In the originals they are PDF pages 77 and 105, or printed pages 67 and 95. Each corpus manifest records the original report, author, source link, and page mapping.
+### Search the prepared demo offline
 
-To build the index yourself from the bundled PDFs, run these commands from any directory. For your own PDFs, Markdown, or text files, use `chatty index "/path/to/your folder"`.
+Run `chatty corpus create demo --example`. It installs the PDFs and a searchable index. You can explore the collection without downloading models or installing an OCR engine.
+
+| Search | What to look for |
+| --- | --- |
+| `chatty retrieve '"Black Beauties"' --corpus demo --mode exact` | Why residents used hotplates in their kitchens. Gosling selection p. 26, original PDF p. 77. |
+| `chatty retrieve '"ice skating pond"' --corpus demo --mode exact` | Two campsites that came with the Ranch School. Truslow selection p. 59, original PDF p. 105. |
+| `chatty retrieve '"Pee Wee PX"' --corpus demo --mode exact` | What the town’s smaller post exchange sold. Truslow selection p. 43, original PDF p. 87. |
+
+### Build the demo and try OCR
+
+Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
 
 ```sh
 chatty index --example
 chatty retrieve "What were the Black Beauties in Los Alamos kitchens?"
 ```
 
-Look for `gosling-los-alamos-excerpt.pdf, p. 3`. Open the third physical page of that PDF in the workspace’s `example/los-alamos` directory to check the quotation against the photograph and caption. The adjacent `manifest.json` gives the original page numbers for both excerpts.
+Open page 26 of `gosling-los-alamos-excerpt.pdf` in the workspace’s `example/los-alamos` directory to compare the passage with the caption. For your own scan with an unreliable text layer, run `chatty index YOUR_SCAN.pdf --pdf-backend fast --ocr force --ocr-engine tesseract` in a fresh workspace.
 
 For the corresponding JSON commands and citation workflow, run `chatty skill` in a source build after laptop suite 2026.12.3. To save the installed guide, run `chatty skill --out PATH` with your agent's destination filename. For suite 2026.12.3, use its [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
@@ -85,7 +95,8 @@ $env:LITKIT_FORCE_DEVICE = 'cpu'
 ```sh
 chatty models
 chatty models --download
-text-fetch corpus import "$workspace/example/los-alamos" --pdf-backend fast --out "$workspace/example/tars/sample.tar.gz"
+text-fetch corpus import "$workspace/example/los-alamos/gosling-los-alamos-excerpt.pdf" --pdf-backend fast --ocr off --out "$workspace/example/tars/gosling-los-alamos-excerpt.tar.gz"
+text-fetch corpus import "$workspace/example/los-alamos/truslow-project-y-excerpt.pdf" --pdf-backend fast --ocr force --ocr-engine tesseract --out "$workspace/example/tars/truslow-project-y-excerpt.tar.gz"
 litkit --build-only --faiss-writer --tar-dir "$workspace/example/tars" --papers-index flat --chunks-index flat
 chatty doctor --retrieval
 chatty retrieve "What were the Black Beauties in Los Alamos kitchens?"
