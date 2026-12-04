@@ -4,6 +4,8 @@ The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-a
 
 ## Index and search
 
+With a source build after laptop suite 2026.12.3, run `chatty corpus create demo --example --json` for an offline first search. The wheel includes three open-access computing papers, an excerpt from the NIST guide to SI units, the original source attribution and a prepared index. Run `chatty retrieve '"numerical value and the unit symbol"' --corpus demo --mode exact --json`. On physical page 28, NIST directs the reader to put a space between the numerical value and its unit symbol. A second query, `chatty retrieve '"a README file"' --corpus demo --mode exact --json`, finds the project documentation advice in *Good enough practices in scientific computing*. Exact mode needs no embedding models. Semantic and hybrid modes use the same index once the models are cached.
+
 Run `chatty index "/path/to/your folder"` for your own PDFs, Markdown or UTF-8 text files. To try the bundled three-document example, run these two commands from any directory:
 
 ```sh

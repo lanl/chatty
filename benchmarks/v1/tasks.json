@@ -1,0 +1,82 @@
+[
+  {
+    "id": "efficiency-wet",
+    "category": "table_measurement",
+    "split": "pilot",
+    "request": "What measured collection efficiency did the Atlas study report for the wet rim? Cite the table cell with its unit and condition."
+  },
+  {
+    "id": "primary-delay",
+    "category": "primary_or_quoted",
+    "split": "pilot",
+    "request": "What Atlas wet-rim delay did the experiment measure at the reference flow? Cite the primary measurement with its flow condition."
+  },
+  {
+    "id": "stand-temperature",
+    "category": "fact",
+    "split": "pilot",
+    "request": "At what temperature did the laboratory stabilize the stand before each reference-flow run?"
+  },
+  {
+    "id": "trial-duration",
+    "category": "fact",
+    "split": "pilot",
+    "request": "How long was a single run in the Atlas bench experiment?"
+  },
+  {
+    "id": "field-delay",
+    "category": "fact",
+    "split": "pilot",
+    "request": "What delay did the field team observe for the Rowan gauge, and at which flow?"
+  },
+  {
+    "id": "operating-collar",
+    "category": "manual",
+    "split": "pilot",
+    "request": "How does the Rowan field recorder manual instruct an installer to align the operating collar? Give the physical PDF page."
+  },
+  {
+    "id": "after-rain",
+    "category": "manual",
+    "split": "pilot",
+    "request": "What must happen before the Atlas event counter is reset?"
+  },
+  {
+    "id": "absent-freezing",
+    "category": "absence",
+    "split": "pilot",
+    "request": "What measured Atlas delay did the sources report at −10 °C?"
+  },
+  {
+    "id": "collect-gauges",
+    "category": "collection",
+    "split": "pilot",
+    "request": "Collect the original studies reporting observed performance or calibration of a rain gauge. Exclude reviews and balance-only studies. Use the frozen catalog and save full-text JATS.",
+    "eligible_extensions": [
+      ".xml",
+      ".nxml"
+    ],
+    "output_root": "collected",
+    "catalog": [
+      "trial",
+      "survey",
+      "field",
+      "balances"
+    ],
+    "cutoff": "2026-12-03"
+  },
+  {
+    "id": "version-control",
+    "category": "fact",
+    "split": "pilot",
+    "request": "In Best Practices for Scientific Computing, what does a version control system store in its repository?"
+  },
+  {
+    "id": "attached-oa",
+    "category": "scale",
+    "split": "scale",
+    "request": "In Best Practices for Scientific Computing, what does a version control system store in its repository?",
+    "requires": "attached-pmc-oa",
+    "paired_with": "version-control"
+  }
+]

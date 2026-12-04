@@ -1,0 +1,51 @@
+<?xml version='1.0' encoding='utf-8'?>
+<article article-type="research-article">
+  <front>
+    <article-meta>
+      <article-id pub-id-type="pmcid">PMC900000101</article-id>
+      <article-id pub-id-type="doi">10.5555/chatty-fixture-trial</article-id>
+      <title-group>
+        <article-title>Bench calibration of copper rain gauges</article-title>
+      </title-group>
+      <abstract>
+        <p>Controlled wet- and dry-rim measurements on the Atlas stand.</p>
+      </abstract>
+    </article-meta>
+  </front>
+  <body>
+    <sec>
+      <title>Methods</title>
+      <p>We set the reference flow to 12 mL/min and stabilized the stand at 18 °C before each run.</p>
+      <p>Each run lasted 45 min. A balance recorded collected water; a ceramic plate served as a splash guard.</p>
+    </sec>
+    <sec>
+      <title>Results</title>
+      <p>The wet-rim run had a mean delay of 2.4 s at the 12 mL/min reference flow.</p>
+      <p>Table 1 gives measured efficiencies. The calibration certificate uses nominal values.</p>
+      <table-wrap id="t1">
+        <label>Table 1</label>
+        <caption>
+          <p>Wet- and dry-rim collection efficiency.</p>
+        </caption>
+        <table>
+          <thead>
+            <tr>
+              <th>Condition</th>
+              <th>Efficiency (%)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Dry rim</td>
+              <td>93.6</td>
+            </tr>
+            <tr>
+              <td>Wet rim</td>
+              <td>87.2</td>
+            </tr>
+          </tbody>
+        </table>
+      </table-wrap>
+    </sec>
+  </body>
+</article>
