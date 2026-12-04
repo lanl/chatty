@@ -28,7 +28,7 @@ chatty index ./documents --corpus field-manuals --pdf-backend fast --json
 
 Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
-## 2. Collect publications into a named corpus
+## Collect publications into a named corpus
 
 Preview the source counts, paper budget, titles, and number selected through citations with `chatty corpus create software --seed PMC5480810 --expand references --depth 1 --max-papers 3 --dry-run --json`. Repeat the command with `--yes --json` to download and index. For a topic use `--topic "scientific computing"`. Use `chatty corpus add software` with the same selection options to add publications to an existing corpus.
 
@@ -66,6 +66,8 @@ An abstract can have ordinal -1. Put options first and use the end-of-options ma
 
 Hybrid and semantic commands reuse the corpus’s model worker across calls. It expires after 60 seconds idle. For several independent questions, put one JSON object such as `{"query":"gauge calibration"}` on each line of a UTF-8 file. Run `chatty retrieve --queries queries.jsonl --corpus kras-signaling --json`. Its `results` array contains the usual response for each query in input order. Limits and text budgets apply to each query. Semantic and hybrid batches load each embedding model once.
 
+Check a quoted claim with `chatty verify HANDLE --quote TEXT --corpus NAME --json`. For several claims, pass `--claims FILE` with one JSON object per line containing `handle`, `quote`, and optionally `value` and `unit`. Inspect the complete report on stdout even on exit 7. Confirm interpretation and attribution against the source.
+
 ## Handle JSON results and errors
 
 Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
@@ -99,8 +101,6 @@ Before reporting a quotation, check it at the cited location. Prefer the saved `
 ```bash
 chatty verify 'file:manuals/gauge.pdf#p:2' --quote 'Level the base.' --corpus field-manuals --json
 ```
-
-For several claims, pass `--claims FILE` with one JSON object per line containing `handle`, `quote`, and optionally `value` and `unit`. Inspect the complete report on stdout even on exit 7. Confirm interpretation and attribution against the source.
 
 For a Markdown policy, inspect the heading that sets the prerequisites or exceptions. For example, if the corpus also contains `field-policy.md` with an `## Installation` heading, read that section and cite its returned `#chunk:` handle. Omit the section filter to discover headings in `paper.available_sections`.
 

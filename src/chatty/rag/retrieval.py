@@ -136,15 +136,15 @@ class ResourceNotFoundError(RetrievalError):
         self,
         message: str,
         *,
-        details: dict[str, Any],
-        matches: list[str],
-        remedies: list[dict[str, Any]],
+        details: dict[str, Any] | None = None,
+        matches: list[str] | None = None,
+        remedies: list[dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(
             "not_found",
             message,
             exit_code=EXIT_NOT_FOUND,
-            details={**details, "close_matches": matches},
+            details={**(details or {}), "close_matches": matches or []},
             remedies=remedies,
         )
 

@@ -824,7 +824,7 @@ def retrieve(
             "Supply one query or a --queries JSONL file.",
             as_json=as_json,
             exit_code=EXIT_USAGE,
-            details={"option": "QUERY", "value": query},
+            details={"option": "query", "value": query},
         )
     config = _load_config_safe(as_json=as_json).config
     effective_limit = limit if limit is not None else config.rag_top_chunks
