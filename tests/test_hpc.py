@@ -81,7 +81,7 @@ def test_submit_preview_status_and_scratch_cleanup(
     job = json.loads(submit.stdout)["job_id"]
     script = tmp_path / "CAPTURE"
     assert script.read_text() == plan["script"]
-    assert subprocess.run(["bash", str(script)]).returncode == 19
+    assert subprocess.run(["/bin/bash", str(script)]).returncode == 19
     assert not list(scratch.iterdir()) and int((tmp_path / "MASK").read_text().strip(), 8) == 0o77
     args = (tmp_path / "ARGS").read_text().splitlines()
     assert "--set-env=CUDA_VISIBLE_DEVICES=0,2" in args
@@ -89,6 +89,11 @@ def test_submit_preview_status_and_scratch_cleanup(
     assert args[args.index("index") + 1 :] == [str(source), "--rich", "--update", "--json"]
     assert (
         "--set-env=HF_HUB_OFFLINE=1" in args and "--set-env=TRANSFORMERS_USE_SAFE_TENSORS=1" in args
+    )
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
+    assert subprocess.run(["/bin/bash", str(script)]).returncode == 19
+    assert not any(
+        "CUDA_VISIBLE_DEVICES" in arg for arg in (tmp_path / "ARGS").read_text().splitlines()
     )
     status_args = ["job", "status", job, "--json"]
     assert json.loads(cli.invoke(app, status_args).stdout)["state"] == "RUNNING"
