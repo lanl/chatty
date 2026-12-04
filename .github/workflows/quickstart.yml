@@ -10,10 +10,8 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
       - 'release/sources.json'
-      - 'ci/check_quickstart.py'
-      - 'ci/check_cluster_collection.py'
-      - 'ci/check_index_tables.py'
-      - 'ci/check_example_corpus.py'
+      - 'ci/check_*.py'
+      - 'tests/test_background_lifecycle.py'
       - '.github/workflows/quickstart.yml'
 
 permissions:

@@ -121,7 +121,7 @@ def _seed_corpus(
     return workspace
 
 
-def test_committed_text_is_searchable_during_local_vector_build() -> None:
+def test_committed_text_is_searchable_during_local_vector_build(tmp_path: Path) -> None:
     workspace = _seed_corpus("building", with_faiss=False)
     with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
         db.executescript("UPDATE chunks SET in_index=0; UPDATE papers SET in_index=0;")
@@ -148,6 +148,17 @@ def test_committed_text_is_searchable_during_local_vector_build() -> None:
         and hits["effective_mode"] == "exact"
         and hits["results"][0]["chunk_id"] == 300
     )
+    queries = tmp_path / "queries.jsonl"
+    queries.write_text(
+        '{"query":"Calibrate flow cell"}\n{"query":"absent-term"}\n', encoding="utf-8"
+    )
+    batch = runner.invoke(app, ["retrieve", "--queries", str(queries), "--mode", "hybrid", *flags])
+    first, second = json.loads(batch.stdout)["results"]
+    assert first == hits and second["effective_mode"] == "exact" and second["warnings"]
+    assert second["results"] == []
+    handle = first["results"][0]["evidence_handle"]
+    verified = runner.invoke(app, ["verify", handle, "--quote", "Calibrate flow cell", *flags])
+    assert verified.exit_code == 0 and json.loads(verified.stdout)["ok"]
     papers = runner.invoke(app, ["search", "papers", "guidelines", "--mode", "hybrid", *flags])
     assert papers.exit_code == 0 and json.loads(papers.stdout)["papers"]
     semantic = runner.invoke(app, ["retrieve", "flow cell", "--mode", "semantic", *flags])
