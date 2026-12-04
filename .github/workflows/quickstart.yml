@@ -11,6 +11,7 @@ on:
       - 'uv.lock'
       - 'release/sources.json'
       - 'ci/check_quickstart.py'
+      - 'ci/check_cluster_collection.py'
       - 'ci/check_index_tables.py'
       - '.github/workflows/quickstart.yml'
 
@@ -74,6 +75,9 @@ jobs:
           python tests/test_background_lifecycle.py
       - name: Resume a bounded literature collection against a local catalog
         run: python ci/check_collection.py
+      - name: Dispatch a saved JATS collection through a held scheduler job
+        if: runner.os == 'Linux'
+        run: python ci/check_cluster_collection.py
       - uses: actions/upload-artifact@v7
         if: matrix.platform == 'macos-arm64'
         with:

@@ -641,13 +641,26 @@ def collect(
     request = replace(
         request, seeds=tuple(dict.fromkeys(normalize_pmcid(seed) for seed in request.seeds))
     )
+    from chatty.hpc import collection_submission, collection_ticket, profile
+
+    site = profile()
     operation = request.fingerprint
+    planned_workspace = registry.corpora_dir / name
 
     def describe(data: dict[str, Any]) -> dict[str, Any]:
         return {
             "corpus": name,
             "max_papers": request.max_papers,
             "operation": operation,
+            **(
+                {
+                    "index_plan": collection_submission(
+                        site, planned_workspace, operation, dry_run=True
+                    )
+                }
+                if dry_run and site.executor == "slurm"
+                else {}
+            ),
             "dry_run": dry_run,
             **(
                 {"reference_summary": data["reference_summary"]}
@@ -669,6 +682,8 @@ def collect(
             if not create:
                 raise
             record = None
+        if record:
+            planned_workspace = record.path
         if record and not record.path.is_dir():
             raise CorpusNotFoundError(
                 f"The directory for {name!r} is missing: {record.path}",
@@ -728,6 +743,29 @@ def collect(
         path = source_dir / "plans" / f"{operation}.json"
         data = json.loads(path.read_bytes()) if path.exists() else {}
         known = _indexed(workspace)
+        previous = read_job(workspace)
+        ticket = collection_ticket(workspace) if site.executor == "slurm" else {}
+        held_retry = bool(
+            ticket and not ticket.get("released") and ticket.get("operation") == operation
+        )
+        active = previous.get("state") in {"importing", "building"}
+        if active and not dry_run and previous.get("executor") == "slurm" and not held_retry:
+            if previous.get("operation") == operation and data:
+                status = registry.status(name)
+                return {
+                    **describe(data),
+                    "downloaded": 0,
+                    "papers": status.papers_total,
+                    "modes": status.modes,
+                    "workspace": str(workspace),
+                    "index_job": previous,
+                }
+            raise StructuredCLIError(
+                "index_in_progress",
+                "Wait for the active cluster index job.",
+                exit_code=5,
+                details={"job_id": previous.get("job_id")},
+            )
         if not data or (data.get("complete") and not create):
             data = plan(request, known, listing)
             data.update(request=asdict(request), complete=False, run_id=uuid.uuid4().hex)
@@ -763,22 +801,34 @@ def collect(
                 report(f"Collecting {position}/{len(pending)}: {paper['id']}")
                 _acquire(workspace, paper)
         previous = read_job(workspace)
-        resume_vectors = previous.get("exact_ready") and previous.get("state") in {
-            "failed",
-            "interrupted",
-        }
-        if ((data["papers"] and not data["complete"]) or resume_vectors) and any(
+        resume_vectors = (
+            previous.get("exact_ready") or previous.get("executor") == "slurm"
+        ) and previous.get("state") in {"failed", "interrupted"}
+        index_job = None
+        if ((data["papers"] and not data["complete"]) or held_retry or resume_vectors) and any(
             (source_dir / "valid").glob("*.xml")
         ):
             report("Indexing validated JATS articles.")
-            start(
-                source_dir / "valid",
-                workspace,
-                pdf_backend=None,
-                ocr_engine=None,
-                update=True,
-                jats=True,
-            )
+            if site.executor == "slurm":
+                if (
+                    previous.get("state") in {"importing", "building"}
+                    and previous.get("executor") == "local"
+                ):
+                    raise StructuredCLIError(
+                        "index_in_progress",
+                        "Wait for the local index job before submitting to SLURM.",
+                        exit_code=5,
+                    )
+                index_job = collection_submission(site, workspace, operation, dry_run=False)
+            else:
+                start(
+                    source_dir / "valid",
+                    workspace,
+                    pdf_backend=None,
+                    ocr_engine=None,
+                    update=True,
+                    jats=True,
+                )
         if not data["complete"]:
             data["complete"] = True
             _write_json_atomic(source_dir / "history" / f"{data['run_id']}.json", data)
@@ -786,6 +836,7 @@ def collect(
         status = registry.status(name)
         return {
             **describe(data),
+            **({"index_job": index_job} if index_job else {}),
             "downloaded": len(pending),
             "papers": status.papers_total,
             "modes": status.modes,
