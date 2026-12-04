@@ -336,6 +336,15 @@ def corpus_status(
         f"{' (read-only)' if st.corpus.read_only else ''}"
     )
     typer.echo(f"  Index ready: {'yes' if st.index_ready else 'no'}")
+    for mode, info in st.modes.items():
+        typer.echo(
+            f"  {mode}: {info['state']}"
+            + (
+                " (exact fallback)"
+                if mode == "hybrid" and info.get("effective_mode") == "exact"
+                else ""
+            )
+        )
     typer.echo(
         f"  Database:    {'present' if st.database_present else 'missing'} ({st.database_path})"
     )
@@ -827,6 +836,12 @@ def index(
         OcrEngine | None, typer.Option(help="OCR engine for scanned pages.")
     ] = None,
     update: Annotated[bool, typer.Option(help="Append documents to the existing index.")] = False,
+    background: Annotated[
+        bool,
+        typer.Option(
+            "--background", help="Return after exact search is ready while vectors build locally."
+        ),
+    ] = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -864,6 +879,29 @@ def index(
         path = (
             install_example(target_workspace) if source is None else source.expanduser().resolve()
         )
+        if background:
+            from chatty.rag.background import start
+
+            job = start(
+                path,
+                target_workspace,
+                pdf_backend="docling" if rich else (pdf_backend.value if pdf_backend else None),
+                ocr_engine=ocr_engine.value if ocr_engine else None,
+                update=update,
+            )
+            if as_json:
+                emit_json(
+                    {
+                        "corpus": record.name if record else corpus,
+                        "workspace": str(target_workspace),
+                        **job,
+                    }
+                )
+            else:
+                typer.echo(
+                    f"Exact search is ready in {target_workspace}. Vector job {job['job_id']} is {job['state']}."
+                )
+            return
         summary = index_documents(
             path,
             target_workspace,

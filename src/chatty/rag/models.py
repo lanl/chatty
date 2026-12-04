@@ -232,8 +232,11 @@ def required_models(with_pdf: bool) -> tuple[HubModel, ...]:
 
 
 def prepare_models(workspace: Path | None = None, *, with_pdf: bool) -> Iterator[str]:
-    cache = model_cache(workspace)
-    for model in required_models(with_pdf):
+    yield from prepare_assets(model_cache(workspace), required_models(with_pdf))
+
+
+def prepare_assets(cache: Path, models: tuple[HubModel, ...]) -> Iterator[str]:
+    for model in models:
         try:
             if not model.ready(cache):
                 yield f"Preparing {model.repo} (~{model.download_mb} MB)..."

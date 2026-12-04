@@ -12,12 +12,16 @@ import sys
 import sysconfig
 import tarfile
 from collections.abc import Callable, Iterator
-from contextlib import closing
+from contextlib import AbstractContextManager, closing, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from chatty.rag.background import BackgroundJob
 
 from chatty.rag.litkit_provider import database_path, missing_indices
-from chatty.rag.models import PDF_MODEL, model_cache, prepare_models
+from chatty.rag.models import PDF_MODEL, model_cache, prepare_assets, prepare_models
 
 
 def install_example(workspace: Path) -> Path:
@@ -175,6 +179,16 @@ def _build(command: list[str], env: dict[str, str], report: Callable[[str], None
             report(f"LitKit could not finish on {selected.upper()}. Retrying on CPU.")
 
 
+def _check_job(workspace: Path, job: BackgroundJob | None) -> AbstractContextManager[None]:
+    from chatty.rag.background import read_job
+
+    if read_job(workspace).get("state") in {"building", "importing"}:
+        raise RuntimeError(
+            f"Another chatty index is running in {workspace}. Retry when it finishes."
+        )
+    return job.track() if job else nullcontext()
+
+
 def index_documents(
     source: Path,
     workspace: Path,
@@ -183,6 +197,7 @@ def index_documents(
     ocr_engine: str | None,
     update: bool,
     report: Callable[[str], None],
+    job: BackgroundJob | None = None,
 ) -> dict[str, int]:
     importer, litkit = _command("text-fetch"), _command("litkit")
     from filelock import FileLock, Timeout
@@ -210,7 +225,7 @@ def index_documents(
         raise RuntimeError(
             f"Another chatty index is running in {workspace}. Retry when it finishes."
         ) from exc
-    with lock, TemporaryDirectory(dir=directory) as staging:
+    with lock, _check_job(workspace, job), TemporaryDirectory(dir=directory) as staging:
         batches = sorted(directory.glob("batch-*"))
         known = _published_example(workspace, source)
         for batch in batches:
@@ -225,8 +240,13 @@ def index_documents(
         staging_path = Path(staging)
         staged = staging_path / "documents"
         inputs = _stage_documents(source, staged, known, report)
-        for message in prepare_models(workspace, with_pdf=rich):
-            report(message)
+        needs_pdf_model = rich and any(name.lower().endswith(".pdf.xml") for name in inputs)
+        if job is None:
+            for message in prepare_models(workspace, with_pdf=rich):
+                report(message)
+        elif needs_pdf_model:
+            for message in prepare_assets(cache, (PDF_MODEL,)):
+                report(message)
         # Both tools must use the same model cache and workspace as Chatty. All
         # requested downloads are complete before the document converters start.
         env = {
@@ -256,7 +276,7 @@ def index_documents(
             ]
             if ocr_engine:
                 command.extend(("--ocr-engine", ocr_engine))
-            if rich:
+            if rich and (job is None or needs_pdf_model):
                 env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
                 command.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
             report(f"Importing documents from {source}...")
@@ -319,12 +339,46 @@ def index_documents(
         if batches:
             # Keep extracted table cells searchable in local builds. LitKit bounds their size.
             env.setdefault("LITKIT_INCLUDE_TABLES", "1")
+            if job is not None:
+                ingest = subprocess.run(
+                    [sys.executable, "-m", "chatty.rag.text_ingest", str(workspace), str(manifest)],
+                    env=env,
+                    capture_output=True,
+                )
+                if ingest.returncode:
+                    raise RuntimeError(
+                        f"Text import failed: {ingest.stderr[-2000:].decode('utf-8', 'replace')}"
+                    )
+                job.ready(added)
+                for message in prepare_models(workspace, with_pdf=False):
+                    report(message)
+                if "--update" not in build:
+                    build.append("--update")
             _build(build, env, report)
+        elif job is not None:
+            job.ready(added)
         if missing_indices(workspace):
             raise RuntimeError("LitKit finished without both search indices.")
         papers, chunks = _index_counts(workspace)
         if not papers or not chunks:
             raise RuntimeError("The index contains no searchable passages.")
+        if job is None and (workspace / "job_status.json").is_file():
+            from chatty.corpora.registry import _write_json_atomic
+            from chatty.rag.background import read_job
+
+            previous = read_job(workspace)
+            if previous:
+                previous.update(
+                    state="complete",
+                    exact_ready=True,
+                    total=chunks,
+                    done=chunks,
+                    papers=papers,
+                    chunks=chunks,
+                    added=added,
+                )
+                previous.pop("message", None)
+                _write_json_atomic(workspace / "job_status.json", previous)
         report(
             f"Index in {workspace}: {papers} document{'s' if papers != 1 else ''}, "
             f"{chunks} searchable passage{'s' if chunks != 1 else ''} "

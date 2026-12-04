@@ -68,6 +68,10 @@ jobs:
         run: python ci/check_quickstart.py
       - name: Retrieve a table cell and its physical page from a local build
         run: python ci/check_index_tables.py
+      - name: Search committed text offline and resume a background vector build
+        run: |
+          python ci/check_background_index.py
+          python tests/test_background_lifecycle.py
       - uses: actions/upload-artifact@v7
         if: matrix.platform == 'macos-arm64'
         with:
