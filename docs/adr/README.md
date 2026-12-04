@@ -14,3 +14,4 @@ Each ADR lists the affected repositories (`lanl/chatty`, `lanl/text-fetch`, `lan
 | [0006](0006-agent-readiness-named-corpora-cli-and-executors.md) | AI-Agent Readiness, Named Corpora, Structured CLI, and Execution Backends | Proposed | `chatty`, `litkit`, `text-fetch` |
 | [0007](0007-progressive-retrieval.md) | Progressive retrieval in the Chatty suite | Proposed | `chatty`, `litkit` |
 | [0008](0008-corpus-modes.md) | Corpus modes and research guidance | Proposed | `chatty` |
+| [0009](0009-chatty-recipes-job-library.md) | Chatty Recipes, a Library of Agent Job Guides | Proposed | `chatty`, `litkit`, `text-fetch` |

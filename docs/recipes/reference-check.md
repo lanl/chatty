@@ -1,0 +1,54 @@
+# Reference check
+
+**Job:** before submission, verify every reference in a manuscript: it exists, its bibliographic details are correct, and it is relevant to the sentence that cites it.
+
+**Needs the suite because:** it requires the full text of cited papers, a checkable citation for every relevance verdict, the citation graph (for suggestions), and local processing for unpublished manuscripts.
+
+## Ask the user
+
+- The manuscript (PDF, LaTeX or Word), and its `.bib` file if there is one.
+- The citation style.
+- Whether the manuscript may be sent to an external LLM endpoint, or must stay local.
+- Optional: whether to suggest references.
+
+## Route
+
+1. **Extract** the references and the sentences that cite each one.
+2. **Verify** each reference against authoritative records (Crossref, PubMed, Europe PMC). Compare every field: authors, title, year, journal, volume, pages, DOI. Check retraction status.
+3. **Fetch** the open-access full text of the cited papers into a corpus. For suggestions, add a topic corpus on the manuscript's subject (see [build-corpus](build-corpus.md)).
+4. **Check relevance:** for each citing sentence, find the passage in the cited paper that supports it.
+5. **Suggest** (optional):
+   - **Replacement:** a cited paper does not support its sentence, and another paper in the corpus does.
+   - **Citation needed:** a sentence makes a factual claim without a citation, and a paper in the corpus supports it.
+   - **Possibly missed:** a paper shares many references with the manuscript but is not cited. It is often closely related work a reviewer will ask about.
+
+## Deliverable
+
+One row per reference:
+
+- **Status:** verified, corrected (with each wrong field shown), or not found.
+- **Relevance:** supported (with a handle), not supported, or abstract only when the full text is not open access.
+
+Suggestions, if requested, follow in a separate section, each with a handle and its own verification status.
+
+## Done when
+
+- Every reference marked verified cites an authoritative record ID.
+- Every relevance verdict has a handle or a stated reason why there is none.
+- Every suggested reference has passed the same verification as the author's references.
+
+## Pitfalls
+
+- Legitimate variants in bibliographic details: online-first year and issue year, article numbers instead of pages, abbreviated and full journal names, name spellings and initials. Flag a difference as an error only when no authoritative record supports the author's version.
+- One reference cited in several places for different reasons. Judge each citing sentence on its own, and accept every legitimate purpose: support for a claim, a method or software used, a data source, background or a review, an example ("e.g."), a contrasting view ("in contrast to"), or credit for an idea. A group citation ("[3–7]") can support a sentence together, without each paper supporting all of it.
+- Preprint and published versions of the same paper.
+- Books, software and datasets without DOIs.
+- Different papers with the same title.
+- Treating "not found" as fabricated. The reference may just be obscure; flag it for the author.
+- Suggesting a reference from memory instead of from the corpus. Never do this: it is how fabricated references get into papers.
+- Mixing suggestions into the check. Keep the verification result separate so the author can act on it alone.
+
+## Needs
+
+- A text-fetch command that resolves a list of references against authoritative records and reports field-by-field differences and retraction status.
+- A LitKit query for papers that share references with a given list, and a LitKit release with the bibliography index.
