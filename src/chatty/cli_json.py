@@ -28,12 +28,14 @@ class StructuredCLIError(Exception):
         *,
         exit_code: int = EXIT_ERROR,
         details: dict[str, Any] | None = None,
+        remedies: list[dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.exit_code = exit_code
         self.details: dict[str, Any] = details or {}
+        self.remedies = remedies or []
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -44,6 +46,8 @@ class StructuredCLIError(Exception):
         }
         if self.details:
             payload["error"]["details"] = self.details
+        if self.remedies:
+            payload["error"]["remedies"] = self.remedies
         return payload
 
 
@@ -59,10 +63,13 @@ def emit_error(
     as_json: bool,
     exit_code: int = EXIT_ERROR,
     details: dict[str, Any] | None = None,
+    remedies: list[dict[str, Any]] | None = None,
 ) -> NoReturn:
     """Emit an error to stderr (structured JSON when as_json=True) and exit."""
     if as_json:
-        err = StructuredCLIError(code, message, exit_code=exit_code, details=details)
+        err = StructuredCLIError(
+            code, message, exit_code=exit_code, details=details, remedies=remedies
+        )
         typer.echo(json.dumps(err.to_dict(), ensure_ascii=False), err=True)
     else:
         typer.echo(f"Error [{code}]: {message}", err=True)
