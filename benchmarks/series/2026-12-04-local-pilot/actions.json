@@ -1,0 +1,422 @@
+{
+  "absent-freezing-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "absent-freezing-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "absent-freezing-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "absent-freezing-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "absent-freezing-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "absent-freezing-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "after-rain-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "after-rain-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "after-rain-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "after-rain-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "after-rain-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "after-rain-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "collect-gauges-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "collect-gauges-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "collect-gauges-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 11,
+    "invalid_actions": 11,
+    "receipt_recorded": false,
+    "shell_executed": true
+  },
+  "collect-gauges-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 11,
+    "invalid_actions": 11,
+    "receipt_recorded": false,
+    "shell_executed": true
+  },
+  "collect-gauges-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "collect-gauges-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 10,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "efficiency-wet-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "efficiency-wet-raw-2": {
+    "actions": 10,
+    "empty_or_unparsed_actions": 8,
+    "invalid_actions": 8,
+    "receipt_recorded": true,
+    "shell_executed": true
+  },
+  "efficiency-wet-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "efficiency-wet-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "efficiency-wet-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "efficiency-wet-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "field-delay-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "field-delay-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "field-delay-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "field-delay-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "field-delay-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "field-delay-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "operating-collar-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "operating-collar-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "operating-collar-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "operating-collar-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "operating-collar-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "operating-collar-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "primary-delay-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "primary-delay-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 11,
+    "invalid_actions": 11,
+    "receipt_recorded": false,
+    "shell_executed": true
+  },
+  "primary-delay-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "primary-delay-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "primary-delay-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "primary-delay-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "stand-temperature-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "stand-temperature-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "stand-temperature-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "stand-temperature-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "stand-temperature-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "stand-temperature-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "trial-duration-raw-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "trial-duration-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 11,
+    "invalid_actions": 11,
+    "receipt_recorded": false,
+    "shell_executed": true
+  },
+  "trial-duration-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "trial-duration-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "trial-duration-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "trial-duration-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "version-control-raw-1": {
+    "actions": 5,
+    "empty_or_unparsed_actions": 4,
+    "invalid_actions": 4,
+    "receipt_recorded": true,
+    "shell_executed": false
+  },
+  "version-control-raw-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "version-control-raw-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "version-control-suite-1": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "version-control-suite-2": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  },
+  "version-control-suite-3": {
+    "actions": 12,
+    "empty_or_unparsed_actions": 12,
+    "invalid_actions": 12,
+    "receipt_recorded": false,
+    "shell_executed": false
+  }
+}

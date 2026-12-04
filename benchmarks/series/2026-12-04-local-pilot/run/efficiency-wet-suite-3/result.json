@@ -1,0 +1,1 @@
+{"elapsed_seconds":23.388450166909024,"job_id":"efficiency-wet-suite-3","setup_seconds":0.9771342910826206,"termination":"tool_budget","usage":{"input_tokens":9392,"output_tokens":745,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}
