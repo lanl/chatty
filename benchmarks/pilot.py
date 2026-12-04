@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
+from answer_protocol import CURRENT_VERSION, EXAMPLE, protocol_version
 from lab import (
     EFETCH,
     HERE,
@@ -75,6 +76,10 @@ NATIVE_TOOLS = [
 
 def native(spec: Record) -> bool:
     return bool(spec.get("tool_protocol", "json-text") == "native-functions")
+
+
+def answer_instructions(version: int) -> str:
+    return FORMAT if version == 1 else FORMAT + "\n" + EXAMPLE
 
 
 def canonical(data: Any) -> bytes:
@@ -159,8 +164,11 @@ def freeze(
     ):
         raise ValueError("Missing frozen SQLite or FAISS index")
     jobs = matrix(tasks, spec["seed"])
+    version = protocol_version(spec, default=CURRENT_VERSION)
+    instructions = answer_instructions(version)
     return {
         **spec,
+        "answer_protocol": version,
         "jobs": jobs,
         "maximum_provider_cost_usd": len(jobs)
         * (
@@ -182,18 +190,20 @@ def freeze(
                 "evidence.py",
                 "passage_map.py",
                 "build_pilot_index.py",
+                "answer_protocol.py",
+                "score.py",
             )
         },
         "protocol_sha256": digest(HERE.parent / "docs/agent-benchmark-v1.md"),
         "prompt_sha256": hashlib.sha256(
-            canonical([NATIVE_SYSTEM, FORMAT, NATIVE_TOOLS])
+            canonical([NATIVE_SYSTEM, instructions, NATIVE_TOOLS])
             if native(spec)
-            else (SYSTEM + FORMAT).encode()
+            else (SYSTEM + instructions).encode()
         ).hexdigest(),
     }
 
 
-def prompt(task: Record, arm: str, sources: Record) -> str:
+def prompt(task: Record, arm: str, sources: Record, version: int = 1) -> str:
     collection = task["category"] == "collection"
     if collection:
         catalog = {k: sources[k]["aliases"] for k in task["catalog"]}
@@ -204,7 +214,7 @@ def prompt(task: Record, arm: str, sources: Record) -> str:
         )
     if arm == "suite":
         material += " The released chatty, litkit and text-fetch commands are installed. Read the installed guide at /work/SKILL.md. For retrieval you may also use a suite passage locator with handle."
-    return "\n".join((task["id"], task["request"], material, FORMAT))
+    return "\n".join((task["id"], task["request"], material, answer_instructions(version)))
 
 
 def model_call(
@@ -288,7 +298,7 @@ def run_job(
     deadline = start + budgets["seconds"]
     messages: list[Record] = [
         {"role": "system", "content": NATIVE_SYSTEM if native(manifest) else SYSTEM},
-        {"role": "user", "content": prompt(task, job["arm"], sources)},
+        {"role": "user", "content": prompt(task, job["arm"], sources, protocol_version(manifest))},
     ]
     usage = {
         "input_tokens": 0,
