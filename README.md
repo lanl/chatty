@@ -14,18 +14,20 @@ requirements file, and every wheel before exposing the three commands. A standar
 user account and internet access are sufficient on a standard desktop installation.
 Minimal Linux installations also need curl, CA certificates, tar, gzip, Perl and the standard GNU utilities.
 
+On a Linux NFS home with remote locking enabled, lifecycle commands use a private writable lock file inside the suite prefix. Uninstall leaves `.chatty-suite-coordination/lifecycle` in place so a reinstall from another client uses the same lock. The coordination directory and file are restricted to the installing user.
+
 **Linux x86_64 or arm64** (glibc 2.34 or later) **and macOS 14 or later on Apple Silicon**
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.ps1)))
 ```
 
 Open a fresh terminal (or run the `export PATH` command printed by the Linux or macOS installer; on Windows, close all Windows Terminal windows first).
@@ -51,12 +53,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3392120556b21122cff3ff16c193bac6e33cda03/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/ca9b9f3ffa1d1fcb623a02c8d2bc3e29ad9ad11b/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
