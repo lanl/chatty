@@ -1,0 +1,36 @@
+<?xml version='1.0' encoding='utf-8'?>
+<article article-type="review-article">
+  <front>
+    <article-meta>
+      <article-id pub-id-type="pmcid">PMC900000102</article-id>
+      <article-id pub-id-type="doi">10.5555/chatty-fixture-survey</article-id>
+      <title-group>
+        <article-title>Review of rain gauge calibration</article-title>
+      </title-group>
+      <abstract>
+        <p>A review of Atlas and Rowan field equipment.</p>
+      </abstract>
+    </article-meta>
+  </front>
+  <body>
+    <sec>
+      <title>Findings</title>
+      <p>The Atlas wet-rim collection delay was 2.4 s at the 12 mL/min reference flow, as reported by the bench study <xref ref-type="bibr" rid="R1">[1]</xref>
+      </p>
+    </sec>
+    <sec>
+      <title>Discussion</title>
+      <p>The Rowan vendor lists a nominal delay of 2.8 s. Neither figure describes performance under freezing conditions.</p>
+    </sec>
+  </body>
+  <back>
+    <ref-list>
+      <ref id="R1">
+        <element-citation>
+          <article-title>Bench calibration of copper rain gauges</article-title>
+          <pub-id pub-id-type="pmcid">PMC900000101</pub-id>
+        </element-citation>
+      </ref>
+    </ref-list>
+  </back>
+</article>

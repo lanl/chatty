@@ -227,6 +227,24 @@ EOF
             "$root"/runtimes/suite.*/commands/"$cmd") return 0 ;;
             "$root/bin/$cmd") return 0 ;;
             "$legacy_root/bin/$cmd"|"$legacy_root"/runtimes/suite.*/commands/"$cmd") [ "$os_name" = Darwin ] && return 0 ;;
+            /*/current/"$cmd")
+                # A Linux client can mount the same NFS export at several paths
+                # with different device numbers. The locked prefix publishes a
+                # fresh cookie so copies of an installation cannot claim its links.
+                other=${target%/current/"$cmd"}
+                marker=.chatty-suite-coordination/lifecycle
+                [ "$os_name" = Linux ] && [ -f "$root/$marker" ] &&
+                    [ ! -L "$other/$marker" ] && [ ! -L "$other/.chatty-suite-coordination" ] &&
+                    [ -f "$other/$marker" ] && perl -e '
+                        my ($root, $other, $marker) = @ARGV;
+                        my @a = stat($root); my @b = stat($other);
+                        exit 1 unless @a && @b && $a[1] == $b[1];
+                        open my $a, "<", "$root/$marker" or exit 1;
+                        open my $b, "<", "$other/$marker" or exit 1;
+                        my $id = <$a> // "";
+                        exit !($id =~ /\AChatty Suite NFS v1 [0-9a-f]{32}\n\z/ && $id eq (<$b> // ""));
+                    ' "$root" "$other" "$marker" && return 0
+                ;;
         esac
         return 1
     }
@@ -400,26 +418,74 @@ end
         exit 0
     fi
 
-    # An inherited open directory descriptor holds the kernel lock even after Perl
+    # An inherited open descriptor holds the kernel lock even after Perl
     # exits. The kernel releases it on process exit, including an interrupted install.
-    lock_directory() {
+    lock_descriptor() {
         perl -MFcntl=:flock -e '
             unless (flock(STDIN, LOCK_EX | LOCK_NB)) {
                 die "Another Chatty Suite operation is in progress at $ARGV[0]. Retry after it finishes.\n" if $!{EWOULDBLOCK} || $!{EAGAIN};
                 die "Cannot lock suite home $ARGV[0]: $!. Try a --prefix on a local filesystem.\n";
             }
             my @held = stat(STDIN);
-            my @path = stat($ARGV[0]);
+            my @path = stat($ARGV[1]);
             die "Suite home changed. Retry the operation.\n" unless @path && $held[0] == $path[0] && $held[1] == $path[1];
-        ' "$1"
+        ' "$1" "$2"
     }
 
     lock_existing_homes() {
-        exec 9<"$root"
-        lock_directory "$root" <&9
+        fs_type=
+        if [ "$os_name" = Linux ]; then
+            fs_type=$(stat -f -c %T -- "$root" 2>/dev/null || :)
+        fi
+        case "$fs_type" in
+        nfs|nfs4)
+            # Keep this private coordination directory across uninstall. Every
+            # mount alias and every client opens the same inode on reinstall.
+            guard="$root/.chatty-suite-coordination"
+            lock_file="$guard/lifecycle"
+            if [ "$action" != install ] && [ ! -f "$lock_file" ] && ! owned_home "$root"; then
+                echo "No suite files at $root."
+                exit 0
+            fi
+            perl -MFcntl=:DEFAULT,:mode -MFile::Temp=tempdir -e '
+                my ($dir, $file, $root) = @ARGV;
+                unless (lstat($dir)) {
+                    # Publish a complete, identifiable guard, including on concurrent first install.
+                    my $stage = tempdir(".chatty-lock.XXXXXXXX", DIR => $root, CLEANUP => 1);
+                    open my $new, ">", "$stage/lifecycle" or die $!;
+                    chmod 0600, "$stage/lifecycle" or die $!;
+                    print {$new} "Chatty Suite NFS v1 ", "0" x 32, "\n" or die $!;
+                    close $new or die $!;
+                    rename($stage, $dir) or $!{EEXIST} || $!{ENOTEMPTY} or die $!;
+                }
+                my @d = lstat($dir);
+                die "Unsafe suite lock directory: $dir\n"
+                    unless @d && S_ISDIR($d[2]) && $d[4] == $> && ($d[2] & 0777) == 0700;
+                sysopen(my $lock, $file, O_RDWR|O_NOFOLLOW|O_NONBLOCK)
+                    or die "Cannot open suite lock at $file: $!\n";
+                my @f = stat($lock);
+                die "Unsafe suite lock file: $file\n" unless @f && S_ISREG($f[2])
+                    && $f[3] == 1 && $f[4] == $> && ($f[2] & 0777) == 0600;
+                my $id = <$lock> // "";
+                die "Unrecognized suite lock file: $file\n"
+                    unless $id =~ /\AChatty Suite NFS v1 [0-9a-f]{32}\n\z/ && eof($lock);
+            ' "$guard" "$lock_file" "$root"
+            exec 9<>"$lock_file"
+            lock_descriptor "$root" "$lock_file" <&9
+            perl -e '
+                open my $random, "<", "/dev/urandom" or die $!;
+                read($random, my $bytes, 16) == 16 or die "Cannot generate suite lock identity\n";
+                print "Chatty Suite NFS v1 ", unpack("H*", $bytes), "\n" or die $!;
+            ' >&9
+            ;;
+        *)
+            exec 9<"$root"
+            lock_descriptor "$root" "$root" <&9
+            ;;
+        esac
         if [ "$os_name" = Darwin ] && owned_home "$legacy_root" && ! [ "$root" -ef "$legacy_root" ]; then
             exec 8<"$legacy_root"
-            lock_directory "$legacy_root" <&8
+            lock_descriptor "$legacy_root" "$legacy_root" <&8
         fi
     }
 
@@ -479,6 +545,7 @@ end
         fi
         removed_links=0
         skipped_links=0
+        shared_path=0
         for name in $suite_commands; do
             link="$bin_dir/$name"
             if is_owned_cmd_link "$link" "$name"; then
@@ -487,12 +554,17 @@ end
             elif [ -e "$link" ] || [ -L "$link" ]; then
                 echo "Preserved unrelated file: $link"
                 skipped_links=$((skipped_links + 1))
+                other_link=$(readlink "$link" 2>/dev/null || :)
+                case "$other_link" in
+                    /*/current/"$name") owned_home "${other_link%/current/"$name"}" && shared_path=1 ;;
+                esac
             fi
         done
 
         zdotdir=$(resolve_zdotdir)
         stripped_rc=""
         for rc in "$zdotdir/.zshrc" "$HOME/.zshrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" "$HOME/.bashrc"; do
+            [ "$shared_path" = 0 ] || break
             [ -f "$rc" ] || continue
             case "
 $stripped_rc
@@ -506,7 +578,7 @@ $rc
 }$rc"
             fi
         done
-        if edit_fish_block ""; then
+        if [ "$shared_path" = 0 ] && edit_fish_block ""; then
             stripped_rc="${stripped_rc:+$stripped_rc
 }$fish_conf"
         fi

@@ -1,0 +1,1 @@
+{"elapsed_seconds":10.21494908304885,"job_id":"efficiency-wet-raw-3","setup_seconds":0.5350438340101391,"termination":"completed","usage":{"input_tokens":1798,"output_tokens":320,"provider_cost_usd":0,"provider_errors":0,"tool_calls":3,"tool_errors":1}}

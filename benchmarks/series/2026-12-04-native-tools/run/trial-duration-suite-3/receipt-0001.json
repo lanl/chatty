@@ -1,0 +1,1 @@
+{"answer":"{\"task\":\"trial-duration\",\"status\":{\"claims\":[{\"statement\":\"Each run lasted 45 min.\",\"source\":\"trial.xml\",\"quote\":\"Each run lasted 45 min.\",\"locator\":{\"xml_section\":[\"Methods\"],\"paragraph\":2}]}}, \"done\":true}","elapsed":5.674774833023548,"files":[],"job_id":"trial-duration-suite-3","sequence":1}

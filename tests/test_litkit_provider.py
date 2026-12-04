@@ -1330,12 +1330,12 @@ class TestLitkitProviderMultiQuery:
             def shortlist_papers(query, k, *, embedder=None):
                 assert embedder == "paper" or embedder is None
                 record("shortlist")
-                return [100] if query == "original query" else [200]
+                return [100] if query == "original query" else ([200, 200] if query == "duplicate" else [200])
 
             def search_chunks_constrained(query, paper_ids, k, *, embedder=None):
                 assert embedder == "chunk" or embedder is None
                 record(f"search {query} {paper_ids}")
-                return ([99, 8, 5, 3, 7] if query == "original query" else [3, 6, 8]), {}
+                return ([99, 8, 5, 3, 7] if query == "original query" else [3, 6, 8, 6]), {}
 
             def get_chunks(conn, ids):
                 return [dict(id=i, text=str(i), title="Paper") for i in ids if i != 99]
@@ -1359,6 +1359,19 @@ class TestLitkitProviderMultiQuery:
         assert events.count("chunk") == 1
         assert f"search original query {reuse or [100]}" in events
         assert f"search variant query {reuse or [200]}" in events
+
+        if reuse is None:
+            grouped = provider.retrieve_batch_with_shortlists(
+                ["duplicate", "original query", "variant query"]
+            )
+            assert [ids for _, ids in grouped] == [[200], [100], [200]]
+            assert [[c.chunk_id for c in hits] for hits, _ in grouped] == [
+                [3, 6, 8],
+                [8, 5, 3, 7],
+                [3, 6, 8],
+            ]
+            batch_events = (package / "events").read_text().splitlines()[len(events) :]
+            assert batch_events.count("paper") == batch_events.count("chunk") == 1
 
     @pytest.mark.asyncio
     async def test_multi_query_retrieve_fallback_on_error(self, provider: Any) -> None:

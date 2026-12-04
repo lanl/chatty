@@ -121,13 +121,266 @@ def _seed_corpus(
     return workspace
 
 
+def test_committed_text_is_searchable_during_local_vector_build(tmp_path: Path) -> None:
+    workspace = _seed_corpus("building", with_faiss=False)
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.executescript("UPDATE chunks SET in_index=0; UPDATE papers SET in_index=0;")
+    (workspace / "job_status.json").write_text(
+        json.dumps(
+            {
+                "executor": "local",
+                "job_id": "test",
+                "state": "building",
+                "exact_ready": True,
+            }
+        )
+    )
+    flags = ["--corpus", "building", "--json"]
+    status = json.loads(runner.invoke(app, ["corpus", "status", "building", "--json"]).stdout)
+    assert status["modes"]["exact"]["state"] == "ready"
+    assert status["modes"]["semantic"] == {"state": "building", "done": 0, "total": 7}
+    assert status["modes"]["hybrid"]["effective_mode"] == "exact"
+    result = runner.invoke(app, ["retrieve", "Calibrate flow cell", "--mode", "hybrid", *flags])
+    assert result.exit_code == 0, result.output
+    hits = json.loads(result.stdout)
+    assert (
+        hits["warnings"]
+        and hits["effective_mode"] == "exact"
+        and hits["results"][0]["chunk_id"] == 300
+    )
+    queries = tmp_path / "queries.jsonl"
+    queries.write_text(
+        '{"query":"Calibrate flow cell"}\n{"query":"absent-term"}\n', encoding="utf-8"
+    )
+    batch = runner.invoke(app, ["retrieve", "--queries", str(queries), "--mode", "hybrid", *flags])
+    first, second = json.loads(batch.stdout)["results"]
+    assert first == hits and second["effective_mode"] == "exact" and second["warnings"]
+    assert second["results"] == []
+    handle = first["results"][0]["evidence_handle"]
+    verified = runner.invoke(app, ["verify", handle, "--quote", "Calibrate flow cell", *flags])
+    assert verified.exit_code == 0 and json.loads(verified.stdout)["ok"]
+    papers = runner.invoke(app, ["search", "papers", "guidelines", "--mode", "hybrid", *flags])
+    assert papers.exit_code == 0 and json.loads(papers.stdout)["papers"]
+    semantic = runner.invoke(app, ["retrieve", "flow cell", "--mode", "semantic", *flags])
+    assert semantic.exit_code == 4
+
+
+def test_verify_quotes_and_measurements_against_a_saved_citation(tmp_path: Path) -> None:
+    workspace = _seed_corpus("gauges", with_faiss=False)
+    source = "Résumé. The setting was −12.5\n  +/- 0.3 µm. The cable is 15 mm long."
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (source,))
+        db.commit()
+    hit = json.loads(
+        runner.invoke(
+            app, ["retrieve", "setting", "--mode", "exact", "--corpus", "gauges", "--json"]
+        ).stdout
+    )["results"][0]
+    handle = hit["evidence_handle"]
+    records = [
+        {"handle": handle, "quote": "The setting was −12.5"},
+        {"handle": handle, "quote": "-12.5 ± 0.3 μm", "value": "0.3", "unit": "µm"},
+        {"handle": handle, "quote": "5 mm"},
+        {"handle": handle, "quote": "12.5", "value": "12.5"},
+        {"handle": handle, "quote": "The cable is 15 mm long.", "value": 15, "unit": "m"},
+        {"handle": handle, "quote": "99 mm"},
+        {"handle": "file:manuals/assay.pdf#p:7", "quote": "The cable is 15 mm long."},
+    ]
+    claims = tmp_path / "claims.jsonl"
+    claims.write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
+    result = runner.invoke(app, ["verify", "--claims", str(claims), "--corpus", "gauges", "--json"])
+    assert result.exit_code == 7 and not result.stderr, result.output
+    report = json.loads(result.stdout)
+    assert report["code"] == "claim_not_supported" and not report["ok"]
+    rows = report["claims"]
+    assert [r["supported"] for r in rows] == [True, True, False, False, False, False, False]
+    assert rows[0]["quote_match"] == "exact" and rows[1]["quote_match"] == "normalized"
+    i, j = rows[1]["span"]
+    assert source[i:j] == "−12.5\n  +/- 0.3 µm" and rows[1]["chunk_id"] == 300
+    assert rows[4]["measurement_in_quote"] is False
+    assert rows[5]["missing_numbers"] == ["99"] and rows[6]["handle_status"] == "not_found"
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET ord=42 WHERE id=300")
+        db.commit()
+    stale = runner.invoke(
+        app, ["verify", handle, "--quote", "The cable", "--corpus", "gauges", "--json"]
+    )
+    assert stale.exit_code == 7
+    item = json.loads(stale.stdout)["claims"][0]
+    assert (
+        item["handle_status"] == "stale_handle" and item["error"]["remedies"][0]["handle"] != handle
+    )
+
+
+def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> None:
+    workspace = _seed_corpus("units")
+    source = (
+        "Drift was − 12 V. Pressure was 3 × 10⁻⁴ Pa. Speed was 15 m·s⁻¹ or 15 m / s. "
+        "At 20 °C, the mass was 1 250 kg. The rod was 3/4 m by 1,5 mm. "
+        "Supply 12V. One  padded phrase  here."
+    )
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (source,))
+        db.commit()
+    claims = tmp_path / "claims.jsonl"
+    records: list[dict[str, Any]] = [
+        {"quote": quote} for quote in ("12 V", "10⁻⁴ Pa", "250 kg", "4 m", "5 mm")
+    ] + [
+        {"quote": source, "value": "12", "unit": " V "},  # also appears legitimately in 12V
+        {"quote": "Drift was − 12 V.", "value": 12, "unit": "V"},
+        {"quote": source, "value": 15, "unit": "m"},
+        {"quote": source, "value": 20, "unit": "°"},
+        {"quote": "Supply 12V.", "value": 12},
+        {"quote": "Supply 12V.", "unit": "V"},
+        {"quote": "  padded phrase  "},
+    ]
+    claims.write_text("\n".join(json.dumps({"handle": "paper:3#chunk:0", **r}) for r in records))
+    response = runner.invoke(
+        app, ["verify", "--claims", str(claims), "--corpus", "units", "--json"]
+    )
+    assert response.exit_code == 7, response.output
+    rows = json.loads(response.stdout)["claims"]
+    assert [r["supported"] for r in rows] == [False] * 5 + [
+        True,
+        False,
+        False,
+        False,
+        True,
+        True,
+        True,
+    ]
+    i, j = rows[-1]["span"]
+    assert rows[-1]["quote_match"] == "exact" and source[i:j] == "  padded phrase  "
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "value", "unit", "supported"),
+    [
+        ("Supply 12V.", "12V", "1", "2V", False),
+        ("Set the gauge.", "Set the gauge.", "Set", "the", False),
+        ("Display: 1.2.3 V.", "1.2.3 V", "1.2.3", "V", False),
+        ("Speed was 15 m / s.", "15 m ", "15", "m", False),
+        ("Rate was 15 %/min.", "Rate was 15 %/min.", "15", "%", False),
+        ("Depth was 15 ± 2 µm.", "15 ± 2 µm", "15", "µm", True),
+    ],
+)
+def test_verify_measurements_require_complete_tokens(
+    text: str, quote: str, value: str, unit: str, supported: bool
+) -> None:
+    workspace = _seed_corpus("limits")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (text,))
+        db.commit()
+    response = runner.invoke(
+        app,
+        [
+            "verify",
+            "paper:3#chunk:0",
+            "--quote",
+            quote,
+            "--value",
+            value,
+            "--unit",
+            unit,
+            "--corpus",
+            "limits",
+            "--json",
+        ],
+    )
+    assert response.exit_code == (0 if supported else 7)
+    assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
+def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> None:
+    _seed_corpus("gauges", with_faiss=False)
+    path = tmp_path / "bad.jsonl"
+    path.write_text('\n{"quote":"no handle"}', encoding="utf-8")
+    bad = runner.invoke(app, ["verify", "--claims", str(path), "--corpus", "gauges", "--json"])
+    assert bad.exit_code == 2 and "line 2" in json.loads(bad.stderr)["error"]["message"]
+    for handle in (
+        "paper:3",
+        "paper:9999999999999999999999#chunk:0",
+        "paper:3#chunk:0~bad",
+        "file:manuals/assay.pdf#p:999#chunk:0",
+    ):
+        result = runner.invoke(
+            app,
+            ["verify", handle, "--quote", "Calibrate flow cell", "--corpus", "gauges", "--json"],
+        )
+        assert result.exit_code == 7 and not json.loads(result.stdout)["ok"]
+
+
+def test_batch_exact_keeps_independent_results_order_and_budgets(tmp_path: Path) -> None:
+    _seed_corpus("batch")
+    queries = ["SH2", "nonexistent-token", "SH2", "Calibrate"]
+    query_file = tmp_path / "queries.jsonl"
+    query_file.write_text("\n".join(json.dumps({"query": q}) for q in queries), encoding="utf-8")
+    flags = ["--mode", "exact", "--corpus", "batch", "--max-chars", "20", "--json"]
+    expected = [json.loads(runner.invoke(app, ["retrieve", q, *flags]).stdout) for q in queries]
+    batch = runner.invoke(app, ["retrieve", "--queries", str(query_file), *flags])
+    assert batch.exit_code == 0, batch.output
+    assert json.loads(batch.stdout)["results"] == expected
+    query_file.write_text('{"query":"ok"}\n{"query":0}\n', encoding="utf-8")
+    invalid = runner.invoke(app, ["retrieve", "--queries", str(query_file), *flags])
+    assert invalid.exit_code == 2 and invalid.stdout == ""
+    assert json.loads(invalid.stderr)["error"]["details"]["line"] == 2
+    query_file.write_text(r'{"query":"\ud800"}', encoding="utf-8")
+    invalid = runner.invoke(app, ["retrieve", "--queries", str(query_file), *flags])
+    assert invalid.exit_code == 2 and json.loads(invalid.stderr)["error"]["details"]["line"] == 1
+    both = runner.invoke(app, ["retrieve", "query", "--queries", str(query_file), *flags])
+    assert both.exit_code == 2 and json.loads(both.stderr)["error"]["code"] == "invalid_argument"
+
+    from chatty.rag.retrieval import retrieve_passage_batch
+
+    for mode in ("exact", "semantic", "hybrid"):
+        assert retrieve_passage_batch(tmp_path, [], mode=mode) == []
+
+
 class TestCitationHandles:
     """Verify stable citation handle formatting rules."""
+
+    def test_saved_passage_detects_changed_moved_and_missing_text(self) -> None:
+        workspace = _seed_corpus("revision")
+        flags = ["--corpus", "revision", "--json"]
+        hit = runner.invoke(app, ["retrieve", "SH2", "--mode", "exact", "--max-chars", "7", *flags])
+        [row] = json.loads(hit.stdout)["results"]
+        saved = row["evidence_handle"]
+        assert saved.startswith("evidence:v1:" + row["handle"] + "~") and row["text_truncated"]
+        result = runner.invoke(app, ["context", saved, "0", "--window", "0", *flags])
+        [center] = json.loads(result.stdout)["chunks"]
+        assert center["evidence_handle"] == saved and "45 nM" in center["text"]
+        mismatch = runner.invoke(app, ["context", saved, "1", *flags])
+        assert (
+            mismatch.exit_code == 2
+            and json.loads(mismatch.stderr)["error"]["code"] == "invalid_argument"
+        )
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute("UPDATE chunks SET ord=8 WHERE id=200")
+            db.execute(
+                "INSERT INTO chunks(id,paper_id,ord,text) VALUES (201,2,0,'new measurement')"
+            )
+            db.commit()
+        stale = runner.invoke(app, ["paper", saved, *flags])
+        error = json.loads(stale.stderr)["error"]
+        assert stale.exit_code == 5 and error["code"] == "stale_handle"
+        [remedy] = error["remedies"]
+        assert remedy == {"kind": "use_handle", "handle": saved.replace("#chunk:0~", "#chunk:8~")}
+        result = runner.invoke(app, ["context", remedy["handle"], "8", "--window", "0", *flags])
+        assert json.loads(result.stdout)["chunks"][0]["text"] == center["text"]
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute("DELETE FROM chunks WHERE id=200")
+            db.commit()
+        missing = runner.invoke(app, ["context", saved, "0", *flags])
+        error = json.loads(missing.stderr)["error"]
+        assert (
+            missing.exit_code == 5 and error["code"] == "stale_handle" and "remedies" not in error
+        )
 
     def test_citation_handle_precedence_and_fragments(self) -> None:
         assert paper_handle(1, pmcid="PMC123", pmid="456") == "pmcid:PMC123"
         assert paper_handle(1, pmid="456", doi="10.1/x") == "pmid:456"
-        assert paper_handle(1, doi="10.1/x", source_path="a.pdf") == "doi:10.1/x"
+        assert paper_handle(1, doi="10.1/x", source_path="a.pdf") == "file:a.pdf"
+        assert paper_handle(1, doi="10.1/x", doc_id="record") == "paper:1"
         assert paper_handle(1, source_path="manuals/paper.pdf") == "file:manuals/paper.pdf"
         assert paper_handle(7) == "paper:7"
 
@@ -135,11 +388,178 @@ class TestCitationHandles:
         assert chunk_handle(3, 0, source_path="paper.pdf", page=6) == "file:paper.pdf#p:6"
         assert chunk_handle(3, 2, source_path="notes.md", page=None) == "file:notes.md#chunk:2"
 
+    def test_duplicate_doi_cannot_point_a_citation_to_another_record(self) -> None:
+        path = _seed_corpus("duplicate-doi")
+        with closing(sqlite3.connect(path / "sqlite/litkit.sqlite3")) as db:
+            db.execute(
+                "UPDATE papers SET pmcid=NULL, pmid=NULL, source_path=NULL, doi='10.1234/same' WHERE id IN (1,2)"
+            )
+            db.commit()
+        flags = ["--corpus", "duplicate-doi", "--json"]
+        hit = runner.invoke(app, ["retrieve", "SH2", "--mode", "exact", *flags])
+        passage = json.loads(hit.stdout)["results"][0]
+        assert passage["handle"] == "paper:2#chunk:0"
+        read = runner.invoke(app, ["paper", passage["handle"], *flags])
+        assert json.loads(read.stdout)["paper"]["paper_id"] == passage["paper_id"] == 2
+        ambiguous = runner.invoke(app, ["paper", "doi:10.1234/same#chunk:0", *flags])
+        assert ambiguous.exit_code == 5
+        error = json.loads(ambiguous.stderr)["error"]
+        assert error["code"] == "ambiguous_identifier" and set(error["details"]["candidates"]) == {
+            "paper:1",
+            "paper:2",
+        }
+
+    def test_duplicate_full_paths_use_distinct_handles_and_keep_source_metadata(self) -> None:
+        workspace = _seed_corpus("duplicate-file")
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute(
+                "UPDATE papers SET pmcid=NULL, pmid=NULL, source_path='same.pdf' WHERE id IN (1,2)"
+            )
+            db.execute("UPDATE chunks SET page=2 WHERE paper_id IN (1,2)")
+            db.commit()
+        flags = ["--corpus", "duplicate-file", "--json"]
+
+        def read(*args: str) -> dict[str, Any]:
+            result = runner.invoke(app, [*args, *flags])
+            assert result.exit_code == 0, result.output
+            payload = json.loads(result.stdout)
+            assert isinstance(payload, dict)
+            return payload
+
+        [hit] = read("retrieve", "SH2", "--mode", "exact", "--limit", "1")["results"]
+        assert (hit["handle"], hit["source_path"], hit["page"]) == (
+            "paper:2#chunk:0",
+            "same.pdf",
+            2,
+        )
+        paper = read("paper", hit["handle"])
+        assert (
+            paper["paper"]["handle"] == "paper:2" and paper["chunks"][0]["handle"] == hit["handle"]
+        )
+        ctx = read("context", hit["handle"], "0", "--window", "0")
+        assert ctx["paper"]["handle"] == "paper:2" and ctx["chunks"][0]["text"] == hit["text"]
+        papers = read("search", "papers", "same.pdf", "--mode", "exact")["papers"]
+        assert {p["handle"] for p in papers if p["source_path"] == "same.pdf"} == {
+            "paper:1",
+            "paper:2",
+        }
+
+        saved = hit["evidence_handle"]
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+            db.execute("UPDATE papers SET doc_id='replacement' WHERE id=2")
+            db.commit()
+        changed = runner.invoke(app, ["paper", saved, *flags])
+        assert (
+            changed.exit_code == 5 and json.loads(changed.stderr)["error"]["code"] == "stale_handle"
+        )
+
     def test_table_detection(self) -> None:
         assert is_table_chunk("Table 2", "Some values") is True
         assert is_table_chunk(None, "| A | B |\n| --- | --- |\n| 1 | 2 |") is True
         assert is_table_chunk("Results", "Table 1: Summary of rate constants") is True
         assert is_table_chunk("Methods", "Plain methods paragraph without tables.") is False
+
+
+class TestActionableErrors:
+    @pytest.mark.parametrize("option", [["--mode", "exakt"], ["--mode=exakt"]])
+    def test_parser_errors_with_json(self, option: list[str]) -> None:
+        result = runner.invoke(app, ["retrieve", "test", *option, "--json"])
+        assert result.exit_code == EXIT_USAGE
+        assert result.stdout == ""
+        error = json.loads(result.stderr)["error"]
+        assert error["code"] == "invalid_argument"
+        assert error["details"] == {
+            "option": "--mode",
+            "value": "exakt",
+            "allowed_values": ["hybrid", "semantic", "exact"],
+        }
+        assert error["remedies"] == [{"kind": "use_value", "option": "--mode", "value": "exact"}]
+        plain = runner.invoke(app, ["retrieve", "test", *option])
+        assert plain.exit_code == EXIT_USAGE and not plain.stderr.lstrip().startswith("{")
+
+    def test_nested_and_positional_usage_errors(self) -> None:
+        nested = runner.invoke(app, ["search", "papers", "test", "--limt", "2", "--json"])
+        assert nested.exit_code == EXIT_USAGE
+        assert json.loads(nested.stderr)["error"]["details"]["option"] == "--limt"
+        positional = runner.invoke(app, ["context", "test", "two", "--json"])
+        assert positional.exit_code == EXIT_USAGE
+        assert json.loads(positional.stderr)["error"]["details"]["value"] == "two"
+        literal = runner.invoke(app, ["context", "test", "--", "--json"])
+        assert literal.exit_code == EXIT_USAGE and not literal.stderr.lstrip().startswith("{")
+
+    def test_missing_argument_and_conflicting_options(self) -> None:
+        result = runner.invoke(app, ["retrieve", "--json"])
+        assert result.exit_code == EXIT_USAGE
+        assert json.loads(result.stderr)["error"]["details"] == {"option": "query", "value": None}
+        conflict = runner.invoke(
+            app, ["index", "docs", "--rich", "--pdf-backend", "fast", "--json"]
+        )
+        assert conflict.exit_code == EXIT_USAGE
+        assert json.loads(conflict.stderr)["error"]["remedies"][0]["value"] == "docling"
+        limit = runner.invoke(app, ["retrieve", "query", "--limit", "-1", "--json"])
+        assert json.loads(limit.stderr)["error"]["details"]["minimum"] == 1
+
+    def test_json_flag_as_data_and_command_corrections(self) -> None:
+        plain = runner.invoke(app, ["corpus", "create", "foo", "--description", "--json", "--oops"])
+        assert plain.exit_code == EXIT_USAGE and not plain.stderr.lstrip().startswith("{")
+        group = runner.invoke(app, ["corpus", "statuz", "foo", "--json"])
+        assert {"kind": "use_command", "command": "status"} in json.loads(group.stderr)["error"][
+            "remedies"
+        ]
+        missing_value = runner.invoke(app, ["retrieve", "test", "--json", "--mode"])
+        assert json.loads(missing_value.stderr)["error"]["details"] == {
+            "option": "--mode",
+            "value": None,
+            "allowed_values": ["hybrid", "semantic", "exact"],
+        }
+
+    @pytest.mark.parametrize("tail", [["--limt", "3", "--mode"], ["--json=0"]])
+    def test_multiple_bad_options_keep_requested_json(self, tail: list[str]) -> None:
+        result = runner.invoke(app, ["retrieve", "q", "--json", *tail])
+        assert (
+            result.exit_code == EXIT_USAGE
+            and json.loads(result.stderr)["error"]["code"] == "invalid_argument"
+        )
+
+    def test_page_handle_retry_and_extreme_chunk_ordinals(self) -> None:
+        workspace = _seed_corpus("manual")
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+            conn.execute(
+                "INSERT INTO chunks (id, paper_id, ord, text) VALUES (301, 3, -1, 'abstract')"
+            )
+            conn.commit()
+        flags = ["--corpus", "manual", "--json"]
+        for identifier in ("paper:٣", "３"):
+            legacy = runner.invoke(app, ["paper", identifier, *flags])
+            assert json.loads(legacy.stdout)["paper"]["paper_id"] == 3
+        maximum = runner.invoke(app, ["context", "file:manuals/assay.pdf", str(2**63 - 1), *flags])
+        error = json.loads(maximum.stderr)["error"]
+        assert error["details"]["close_matches"] == ["file:manuals/assay.pdf#p:6"]
+        assert error["remedies"] == [
+            {"kind": "use_chunk", "paper": "file:manuals/assay.pdf#p:6", "chunk_ord": 0}
+        ]
+        huge = runner.invoke(app, ["context", "file:manuals/assay.pdf", str(2**63), *flags])
+        assert (
+            huge.exit_code == EXIT_USAGE
+            and json.loads(huge.stderr)["error"]["code"] == "invalid_argument"
+        )
+
+    def test_not_found_suggestions_work_in_a_retry(self) -> None:
+        _seed_corpus("kras-signaling")
+        result = runner.invoke(app, ["corpus", "status", "kras", "--json"])
+        error = json.loads(result.stderr)["error"]
+        assert error["details"]["close_matches"] == ["kras-signaling"]
+        assert error["remedies"] == [{"kind": "use_name", "name": "kras-signaling"}]
+        flags = ["--corpus", "kras-signaling", "--json"]
+        missing = runner.invoke(app, ["paper", "pmcid:PMC1234568", *flags])
+        err = json.loads(missing.stderr)["error"]
+        assert "pmcid:PMC1234567" in err["details"]["close_matches"]
+        handle = err["remedies"][0]["handle"]
+        assert runner.invoke(app, ["paper", handle, *flags]).exit_code == 0
+        chunk = runner.invoke(app, ["context", handle, "7", *flags])
+        remedy = json.loads(chunk.stderr)["error"]["remedies"][0]
+        retry = runner.invoke(app, ["context", remedy["paper"], str(remedy["chunk_ord"]), *flags])
+        assert retry.exit_code == 0 and json.loads(retry.stdout)["center_ord"] == 4
 
 
 class TestSearchPapersCLI:
@@ -430,6 +850,31 @@ class TestRetrieveCLI:
 class TestContextAndPaperCLI:
     """Test `chatty context` and `chatty paper` progressive drill-down commands."""
 
+    def test_abstract_ordinal_round_trips_through_context(self) -> None:
+        workspace = _seed_corpus("abstract")
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+            conn.execute("UPDATE chunks SET ord=-1 WHERE id=100")
+            conn.commit()
+        result = runner.invoke(
+            app,
+            [
+                "context",
+                "--corpus",
+                "abstract",
+                "--window",
+                "0",
+                "--max-chars",
+                "500",
+                "--json",
+                "--",
+                "pmcid:PMC1234567#chunk:-1",
+                "-1",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        [chunk] = json.loads(result.stdout)["chunks"]
+        assert chunk["is_center"] and chunk["handle"] == "pmcid:PMC1234567#chunk:-1"
+
     def test_context_expands_neighbor_window_and_respects_budget(self) -> None:
         _seed_corpus("kras-ctx", extended_schema=True, with_faiss=False)
 
@@ -539,6 +984,9 @@ SKILL_GUIDE = Path(__file__).resolve().parents[1] / "docs/agent-skill/SKILL.md"
 def test_agent_skill_md_documents_core_workflows() -> None:
     content = SKILL_GUIDE.read_text(encoding="utf-8")
     assert content.startswith("---\n")
+    research, documents = content.split("## Local document examples", 1)
+    assert "## Research mode" in research and "## Handle JSON results" in research
+    assert "chatty verify" in research and "manuals/gauge.pdf" in documents
     for required in (
         "chatty corpus list --json",
         "--dry-run --json",
@@ -613,6 +1061,8 @@ def test_agent_skill_example(args: list[str]) -> None:
         case ["retrieve", *_]:
             expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
             assert expected in [hit["handle"] for hit in data["results"] if hit["text"]]
+        case ["verify", *_]:
+            assert data["ok"] and data["claims"][0]["span"] == [0, 15]
         case ["context", *_]:
             expected = page if data["corpus"] == "field-manuals" else f"{paper}#chunk:2"
             assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [expected]

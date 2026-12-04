@@ -1,0 +1,1 @@
+{"elapsed_seconds":5.204590959008783,"job_id":"version-control-suite-3","setup_seconds":0.8974686251021922,"termination":"completed","usage":{"input_tokens":1062,"output_tokens":148,"provider_cost_usd":0,"provider_errors":0,"tool_calls":2,"tool_errors":0}}

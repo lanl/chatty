@@ -1,0 +1,1 @@
+{"elapsed_seconds":10.283044999931008,"job_id":"after-rain-suite-2","setup_seconds":0.7263702501077205,"termination":"completed","usage":{"input_tokens":3347,"output_tokens":181,"provider_cost_usd":0,"provider_errors":0,"tool_calls":3,"tool_errors":0}}

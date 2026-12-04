@@ -1,0 +1,1 @@
+{"elapsed_seconds":17.300665916176513,"job_id":"field-delay-raw-3","setup_seconds":0.4201060838531703,"termination":"tool_budget","usage":{"input_tokens":8460,"output_tokens":630,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

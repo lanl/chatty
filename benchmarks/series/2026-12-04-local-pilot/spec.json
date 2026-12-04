@@ -1,0 +1,55 @@
+{
+  "registered_utc": "2026-12-04T00:17:36.623714+00:00",
+  "prices_date": "2026-12-04",
+  "series": "laptop-2026.12.3-local-gpt-oss-20b-pilot-1",
+  "release": "laptop-2026.12.3",
+  "projects": {
+    "chatty": {
+      "version": "0.5.0",
+      "revision": "d26d3cc4abfc0b5224b8d2691c463b92b9c2c89f"
+    },
+    "text-fetch": {
+      "version": "0.4.0",
+      "revision": "9fef87c6b35afedd7866661cb431f5f335f98efc"
+    },
+    "litkit": {
+      "version": "0.4.0",
+      "revision": "985534e55610db32c6ad9ce82a93beaf4da9259c"
+    }
+  },
+  "release_manifest_sha256": "96e1d5b0aeb6d715c278409447ded93cb71cc636dd1f5d2555a17e49ca53f596",
+  "installer_sha256": "867826e29cdec68e0d532bf657045171ffaa6f2cebbd44ab598f1445375125da",
+  "provider": "local-lm-studio",
+  "provider_revision": "LM Studio 0.4.12+1, lms CLI 0b2a176; loopback chat completions",
+  "model": "chatty-pilot-gpt-oss-20b",
+  "model_release": "openai/gpt-oss-20b, GGUF MXFP4",
+  "model_sha256": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab",
+  "temperature": 0.3,
+  "model_seed": null,
+  "seed": 20261203,
+  "budgets": {
+    "context_length": 8192,
+    "input_tokens": 65536,
+    "output_tokens": 4096,
+    "per_call_output": 896,
+    "tool_calls": 12,
+    "seconds": 240
+  },
+  "price_per_million": {
+    "input": 0,
+    "output": 0
+  },
+  "spend_cap_usd": 0,
+  "images": {
+    "raw": "sha256:57cef11717b085038eff1b189c91fe9f6c74b3c92d8335434a911270a2268c3f",
+    "suite": "sha256:b5e633fecdfd83dc23064aa54f190a970a899732cd8c08a1d017fa61ff69948a"
+  },
+  "scorer_revision": "68fb39c22aa812b25fff3729137c9246c6e430d2",
+  "harness_revision": "e7bc3ce",
+  "index_recipe": "benchmarks/build_pilot_index.py; offline CPU; fast PDF, OCR off; flat FAISS; table text enabled; 7 papers, 57 passages",
+  "build_seconds": 61.55424320790917,
+  "model_file_revisions": {
+    "models--allenai--specter2_base": "3447645e1def9117997203454fa4495937bfbd83",
+    "models--sentence-transformers--all-mpnet-base-v2": "e8c3b32edf5434bc2275fc9bab85f82640a19130"
+  }
+}

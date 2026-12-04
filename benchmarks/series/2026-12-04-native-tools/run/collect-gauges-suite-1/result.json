@@ -1,0 +1,1 @@
+{"elapsed_seconds":4.869684417033568,"job_id":"collect-gauges-suite-1","setup_seconds":0.6278952909633517,"termination":"completed","usage":{"input_tokens":1325,"output_tokens":88,"provider_cost_usd":0,"provider_errors":0,"tool_calls":2,"tool_errors":0}}

@@ -1,1 +1,13 @@
 *.pdf binary
+integrations/desktop/* text eol=lf
+*.mcpb binary
+
+# Benchmark registrations and public receipts must retain their recorded bytes.
+benchmarks/*.py text eol=lf
+benchmarks/series/**/*.json text eol=lf
+benchmarks/series/**/*.jsonl text eol=lf
+docs/agent-benchmark-v1.md text eol=lf
+release/install.sh text eol=lf
+benchmarks/v1/sources/*.xml text eol=lf
+benchmarks/v1/sources/*.md text eol=lf
+src/chatty/examples/research/PMC3886731.xml text eol=lf

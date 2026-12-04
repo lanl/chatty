@@ -1,0 +1,445 @@
+{
+  "per_arm": {
+    "raw": {
+      "recognized_task_and_status": 1,
+      "missing_or_wrong_task": 1
+    },
+    "suite": {}
+  },
+  "receipts": [
+    {
+      "job": "version-control-raw-1",
+      "receipt": 1,
+      "envelope": "recognized_task_and_status",
+      "ungraded_citations": []
+    },
+    {
+      "job": "efficiency-wet-raw-2",
+      "receipt": 1,
+      "envelope": "missing_or_wrong_task",
+      "ungraded_citations": []
+    }
+  ],
+  "actions": {
+    "efficiency-wet-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "efficiency-wet-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "collect-gauges-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 11,
+      "invalid_actions": 11,
+      "shell_executed": true,
+      "receipt_recorded": false
+    },
+    "collect-gauges-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 10,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "collect-gauges-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "collect-gauges-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 11,
+      "invalid_actions": 11,
+      "shell_executed": true,
+      "receipt_recorded": false
+    },
+    "version-control-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "version-control-raw-1": {
+      "actions": 5,
+      "empty_or_unparsed_actions": 4,
+      "invalid_actions": 4,
+      "shell_executed": false,
+      "receipt_recorded": true
+    },
+    "field-delay-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "field-delay-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "primary-delay-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "primary-delay-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "stand-temperature-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "stand-temperature-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "absent-freezing-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "absent-freezing-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "operating-collar-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "operating-collar-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "after-rain-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "after-rain-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "stand-temperature-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "stand-temperature-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "after-rain-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "after-rain-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "trial-duration-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 11,
+      "invalid_actions": 11,
+      "shell_executed": true,
+      "receipt_recorded": false
+    },
+    "trial-duration-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "operating-collar-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "operating-collar-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "after-rain-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "after-rain-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "field-delay-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "field-delay-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "field-delay-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "field-delay-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "absent-freezing-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "absent-freezing-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "absent-freezing-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "absent-freezing-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "version-control-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "version-control-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "trial-duration-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "trial-duration-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "operating-collar-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "operating-collar-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "efficiency-wet-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "efficiency-wet-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "collect-gauges-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "collect-gauges-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "stand-temperature-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "stand-temperature-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "trial-duration-raw-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "trial-duration-suite-1": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "primary-delay-raw-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "primary-delay-suite-3": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "efficiency-wet-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "efficiency-wet-raw-2": {
+      "actions": 10,
+      "empty_or_unparsed_actions": 8,
+      "invalid_actions": 8,
+      "shell_executed": true,
+      "receipt_recorded": true
+    },
+    "primary-delay-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "primary-delay-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 11,
+      "invalid_actions": 11,
+      "shell_executed": true,
+      "receipt_recorded": false
+    },
+    "version-control-suite-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    },
+    "version-control-raw-2": {
+      "actions": 12,
+      "empty_or_unparsed_actions": 12,
+      "invalid_actions": 12,
+      "shell_executed": false,
+      "receipt_recorded": false
+    }
+  }
+}

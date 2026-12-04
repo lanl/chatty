@@ -1,0 +1,1 @@
+{"elapsed_seconds":24.417071874951944,"job_id":"operating-collar-suite-1","setup_seconds":0.7080538750160486,"termination":"tool_budget","usage":{"input_tokens":9652,"output_tokens":751,"provider_cost_usd":0,"provider_errors":0,"tool_calls":12,"tool_errors":0}}

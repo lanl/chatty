@@ -1,0 +1,1 @@
+{"elapsed_seconds":6.339804999995977,"job_id":"version-control-raw-1","setup_seconds":0.2076232919935137,"termination":"completed","usage":{"input_tokens":2583,"output_tokens":271,"provider_cost_usd":0,"provider_errors":0,"tool_calls":5,"tool_errors":0}}

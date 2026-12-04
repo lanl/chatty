@@ -10,8 +10,8 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
       - 'release/sources.json'
-      - 'ci/check_quickstart.py'
-      - 'ci/check_index_tables.py'
+      - 'ci/check_*.py'
+      - 'tests/test_background_lifecycle.py'
       - '.github/workflows/quickstart.yml'
 
 permissions:
@@ -64,10 +64,28 @@ jobs:
               target = Path(outside_checkout) / "my skills" / "chatty-corpus" / "SKILL.md"
               subprocess.run(["chatty", "skill", "--out", target], cwd=outside_checkout, check=True)
               assert target.read_bytes() == expected, "Exported guide differs from the source guide"
+              research = subprocess.check_output(["chatty", "skill", "--mode", "research"], cwd=outside_checkout)
+              assert b"## Research mode" in research and b"## Handle JSON results" in research
+              assert b"## Local document examples" in printed and b"## Local document examples" not in research
+              subprocess.run(["chatty", "skill", "--mode", "research", "--out", target], cwd=outside_checkout, check=True)
+              assert target.read_bytes() == research
       - name: Download both models, build the example and retrieve its passage
         run: python ci/check_quickstart.py
+      - name: Exercise the standalone commands in Advanced / Custom Pipelines
+        run: python ci/check_quickstart.py --advanced
       - name: Retrieve a table cell and its physical page from a local build
         run: python ci/check_index_tables.py
+      - name: Search committed text offline and resume a background vector build
+        run: |
+          python ci/check_background_index.py
+          python tests/test_background_lifecycle.py
+      - name: Resume a bounded literature collection against a local catalog
+        run: python ci/check_collection.py
+      - name: Dispatch a saved JATS collection through a held scheduler job
+        if: runner.os == 'Linux'
+        run: python ci/check_cluster_collection.py
+      - name: Open the bundled corpus offline and search its installed vector indices
+        run: python ci/check_example_corpus.py
       - uses: actions/upload-artifact@v7
         if: matrix.platform == 'macos-arm64'
         with:
