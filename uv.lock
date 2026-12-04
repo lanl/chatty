@@ -269,7 +269,7 @@ requires-dist = [
     { name = "filelock", marker = "extra == 'index'", specifier = ">=3.20.3" },
     { name = "httpx", specifier = ">=0.25" },
     { name = "httpx-sse", specifier = ">=0.4" },
-    { name = "litkit", marker = "extra == 'litkit'", git = "https://github.com/lanl/litkit.git?rev=ac3cba56fb281788b1ed25ae16397f9b71af3100" },
+    { name = "litkit", marker = "extra == 'litkit'", git = "https://github.com/lanl/litkit.git?rev=68eb5d51ad3729d961174bb660172e0a332945a0" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.19,<2" },
     { name = "numpy", marker = "extra == 'rag'", specifier = "<2" },
     { name = "pydantic", specifier = ">=2.0" },
@@ -860,7 +860,7 @@ wheels = [
 [[package]]
 name = "litkit"
 version = "0.4.0"
-source = { git = "https://github.com/lanl/litkit.git?rev=ac3cba56fb281788b1ed25ae16397f9b71af3100#ac3cba56fb281788b1ed25ae16397f9b71af3100" }
+source = { git = "https://github.com/lanl/litkit.git?rev=68eb5d51ad3729d961174bb660172e0a332945a0#68eb5d51ad3729d961174bb660172e0a332945a0" }
 dependencies = [
     { name = "faiss-cpu", version = "1.8.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
     { name = "faiss-cpu", version = "1.8.0.post1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },

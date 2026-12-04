@@ -46,7 +46,7 @@ rag = [
     "numpy<2",
 ]
 litkit = [
-    "litkit @ git+https://github.com/lanl/litkit.git@ac3cba56fb281788b1ed25ae16397f9b71af3100",
+    "litkit @ git+https://github.com/lanl/litkit.git@68eb5d51ad3729d961174bb660172e0a332945a0",
 ]
 
 [project.scripts]
