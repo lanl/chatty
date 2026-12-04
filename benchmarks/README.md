@@ -26,6 +26,8 @@ The registration may set `tool_protocol` to `native-functions` for a provider wi
 
 ## Grade submissions
 
+The two December 2026 pilot registrations use LF bytes for their passage maps, scripts and installer. To reproduce those historical revisions on Windows, use `git clone -c core.autocrlf=false https://github.com/lanl/chatty.git` before checking out the registered commit. This preserves the SHA-256 inputs even on revisions that predate the benchmark's checkout rules.
+
 Run `python benchmarks/score.py RUN --sealed PRIVATE --decisions decisions.json`. The run directory contains the registered matrix in `manifest.json`, its frozen handle map, and one directory per job with its final termination reason and numbered receipt files. Every receipt retains the original answer string, elapsed seconds, sequence and collected file hashes. Jobs missing from the filesystem still count toward their planned denominator.
 
 An exit status of 2 requests independent adjudication. Use each receipt's decision ID (job, sequence and hash of answer bytes), appending the zero-based claim index for claim judgments. Inspect the cited original and the question, including table headers, attribution, measurement units and conditions. Record a verdict and a reason. A supported paraphrase requires the zero-based index of the requirement it satisfies. For an abstention, inspect the transcript against the key's coverage and record the search evidence in the reason. Resolve pending judgments before publishing a report.

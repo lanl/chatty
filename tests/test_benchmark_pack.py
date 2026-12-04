@@ -5,6 +5,16 @@ from pathlib import Path
 import pytest
 
 
+def test_published_passage_maps_match_their_registrations() -> None:
+    series = Path(__file__).resolve().parents[1] / "benchmarks" / "series"
+    manifests = sorted(series.glob("*/run/manifest.json"))
+    assert manifests
+    for manifest in manifests:
+        expected = json.loads(manifest.read_bytes())["handles_sha256"]
+        handles = manifest.with_name("handles.json")
+        assert hashlib.sha256(handles.read_bytes()).hexdigest() == expected, handles
+
+
 def test_public_task_pack(monkeypatch: pytest.MonkeyPatch) -> None:
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root / "benchmarks"))
