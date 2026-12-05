@@ -1,6 +1,6 @@
 [project]
 name = "chatty"
-version = "0.5.0"
+version = "0.6.0"
 description = "Build and search a corpus of papers or your own documents with citations, from a terminal chat UI or a JSON CLI."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -38,7 +38,7 @@ dependencies = [
 mcp = ["mcp>=1.19,<2"]
 index = [
     "chatty[rag,litkit]",
-    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@19b288956ad408365f29c7d7db21773c828c880a",
+    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@685ee8bc7f8178b035000cd7eb052726410dd2ce",
     "filelock>=3.20.3",
 ]
 rag = [
@@ -46,7 +46,7 @@ rag = [
     "numpy<2",
 ]
 litkit = [
-    "litkit @ git+https://github.com/lanl/litkit.git@68eb5d51ad3729d961174bb660172e0a332945a0",
+    "litkit @ git+https://github.com/lanl/litkit.git@3b6ee3ac074fc2440db92e5bef6e8a9ea572f340",
 ]
 
 [project.scripts]
