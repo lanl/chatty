@@ -106,6 +106,19 @@ def with_tesseract(path: str, cwd: Path) -> str:
     return os.pathsep.join((path, str(directory)))
 
 
+def remove_when_unloaded(path: Path) -> None:
+    """Delete a module once Windows releases it. Chatty's search worker exits after 60 idle seconds."""
+    deadline = time.monotonic() + 90
+    while True:
+        try:
+            path.unlink()
+            return
+        except PermissionError:
+            if not WINDOWS or time.monotonic() > deadline:
+                raise
+            time.sleep(2)
+
+
 def fresh_shell(command: str, cwd: Path, env: dict[str, str]) -> str:
     if WINDOWS:
         # A child of the original shell otherwise inherits its pre-install PATH.
@@ -550,7 +563,7 @@ def exercise_upgrade(
     extensions = list(site.glob("_swigfaiss*.pyd" if WINDOWS else "_swigfaiss*.so"))
     assert extensions, site
     for extension in extensions:
-        extension.unlink()
+        remove_when_unloaded(extension)
     install(command, cwd, env)
     repaired = active_runtime()
     assert repaired != active
