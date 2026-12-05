@@ -194,7 +194,7 @@ def mcp(
         typer.Option(
             help=(
                 "Expose tools that create corpora, collect papers, fetch missing references, "
-                "index a corpus's sources and delete corpora. Each previews first."
+                "index a corpus's sources and delete corpora. Each previews unless confirmed."
             )
         ),
     ] = False,
