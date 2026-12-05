@@ -75,20 +75,26 @@ function Invoke-SuiteLifecycle {
         }
     }
 
-    function Wait-SuiteIdle {
+    function Wait-SuiteIdle([string[]]$Paths) {
         # Windows locks the files of running programs. Chatty's search worker exits after 60 idle seconds.
-        $prefix = $root.TrimEnd('\') + '\'
+        # A runtime's Scripts\python.exe launcher lives as long as the interpreter it starts.
+        $prefixes = @($Paths | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' })
+        if ($prefixes.Count -eq 0) { return }
         $deadline = (Get-Date).AddSeconds(90)
         $announced = $false
         while ($true) {
             $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
                 $path = $null
                 try { $path = $_.Path } catch { }
-                $path -and $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+                if (-not $path) { return $false }
+                foreach ($prefix in $prefixes) {
+                    if ($path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+                }
+                return $false
             })
             if ($busy.Count -eq 0) { return }
             if ((Get-Date) -ge $deadline) {
-                throw "Chatty Suite programs are still running from $root (process $(($busy | ForEach-Object { $_.Id }) -join ', ')). Close them and rerun this command."
+                throw "Chatty Suite programs are still running from $($Paths -join ', ') (process $(($busy | ForEach-Object { $_.Id }) -join ', ')). Close them and rerun this command."
             }
             if (-not $announced) {
                 Write-Host 'Waiting up to 90 seconds for running Chatty Suite programs to exit...'
@@ -184,11 +190,11 @@ function Invoke-SuiteLifecycle {
             if ($registry) { $registry.Close() }
         }
         if (-not $activeRt -and @(Get-ManagedRuntimes).Count) { throw "Cannot identify the active suite. Rerun the installer before cleaning." }
-        Wait-SuiteIdle
+        $inactive = @(Get-ManagedRuntimes | Where-Object { $_.FullName -notin @($activeRt, $pathRuntime) })
+        Wait-SuiteIdle @($inactive | ForEach-Object { $_.FullName })
         $removed = 0
         [long]$reclaimed = 0
-        foreach ($dir in @(Get-ManagedRuntimes)) {
-            if ($dir.FullName -in @($activeRt, $pathRuntime)) { continue }
+        foreach ($dir in $inactive) {
             $reclaimed += Get-DirectorySize $dir.FullName
             Remove-Item -LiteralPath $dir.FullName -Recurse -Force
             $removed++
@@ -204,7 +210,7 @@ function Invoke-SuiteLifecycle {
     # --- Lifecycle: -Uninstall ---
     if ($Uninstall) {
         if (-not (Test-SuiteHome)) { Write-Host "No suite files to uninstall at $root."; return }
-        Wait-SuiteIdle
+        Wait-SuiteIdle @($runtimes, $pythonHome)
         $registry = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
         $raw = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
         $pathCleaned = $false

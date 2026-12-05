@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the laptop suite installer's `-Uninstall` and `-Clean` wait up to 90 seconds for Chatty programs running from the files they remove, such as the search worker, to exit, and otherwise stop without changing anything. First shipped in laptop suite 2026.12.4.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added
@@ -37,7 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, a query against a corpus with its own model cache releases the model files when it finishes, and piped JSON output stays readable on non-UTF-8 code pages.
 - The chat UI ignores a context-window response that arrives after it starts shutting down.
 - On a Linux NFS home directory, the laptop suite installer's lifecycle commands take an exclusive lock, so two clients can't install, upgrade or uninstall at once.
-- On Windows, the laptop suite installer's `-Uninstall` and `-Clean` wait up to 90 seconds for running Chatty programs, such as the search worker, to exit before removing files, and otherwise stop without changing anything.
 
 ## [0.5.0] - 2026-12-03
 
