@@ -91,6 +91,21 @@ def install_environment(tmp: Path) -> dict[str, str]:
     return env
 
 
+def with_tesseract(path: str, cwd: Path) -> str:
+    """Add the Tesseract a user installs for scanned PDFs, and no other system tool."""
+    recorded = HERE / "ocr.json"
+    if not recorded.exists():
+        return path
+    tesseract = Path(json.loads(recorded.read_bytes())["tesseract"])
+    if WINDOWS:
+        directory = tesseract.parent
+    else:
+        directory = cwd / "ocr tools"
+        directory.mkdir(exist_ok=True)
+        (directory / "tesseract").symlink_to(tesseract)
+    return os.pathsep.join((path, str(directory)))
+
+
 def fresh_shell(command: str, cwd: Path, env: dict[str, str]) -> str:
     if WINDOWS:
         # A child of the original shell otherwise inherits its pre-install PATH.
@@ -392,7 +407,8 @@ def exercise_upgrade(
         ) as response:
             local_file.write_bytes(response.read())
     quickstart = cwd / "研究 field notes"
-    fresh_env = {**env, "PATH": fresh_shell(path_command, work, env)}
+    fresh_path = with_tesseract(fresh_shell(path_command, work, env), cwd)
+    fresh_env = {**env, "PATH": fresh_path}
     subprocess.run(
         [
             str(initial / python_path),
