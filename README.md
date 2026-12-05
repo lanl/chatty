@@ -32,9 +32,9 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 Open a fresh terminal (or run the `export PATH` command printed by the Linux or macOS installer; on Windows, close all Windows Terminal windows first).
 From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
-The 2026.12.3 installer above supplies Chatty 0.5.0, text-fetch 0.4.0 and LitKit 0.4.0.
+The 2026.12.4 installer above supplies Chatty 0.6.0, text-fetch 0.5.0 and LitKit 0.5.0.
 
-The current source build includes 101 pages of Los Alamos and Manhattan Project history, including original scans from Edith C. Truslow’s report. Try `chatty corpus create demo --example` and
+Starting with laptop suite 2026.12.4, Chatty includes 101 pages of Los Alamos and Manhattan Project history, including original scans from Edith C. Truslow’s report. Try `chatty corpus create demo --example` and
 `chatty retrieve '"Black Beauties"' --corpus demo --mode exact` to find Gosling’s account of wartime kitchens offline.
 `chatty index --example` builds the index from the bundled PDFs and uses Tesseract to read the scan,
 and `chatty index YOUR_FOLDER` imports your own documents. Follow the
@@ -69,7 +69,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.12.3 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.3/manifest.json)
+The [laptop-2026.12.4 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.4/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 
@@ -429,7 +429,7 @@ With `--json`, invalid command arguments exit 2 and write an `invalid_argument` 
 
 New named corpora default to `research`. Set it explicitly with `chatty corpus create NAME --mode research`, inspect it with `chatty corpus status NAME`, and use `chatty skill --mode research` for its paper workflow. Older corpora use the same default.
 
-Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. This command is available in source builds after laptop suite 2026.12.3. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
+Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
 ### Warm retrieval across commands
 
