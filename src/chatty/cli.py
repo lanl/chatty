@@ -190,7 +190,13 @@ def mcp(
     ] = None,
     timeout: Annotated[int, typer.Option(min=1, help="Maximum seconds per CLI operation.")] = 120,
     allow_writes: Annotated[
-        bool, typer.Option(help="Expose corpus creation and deletion tools.")
+        bool,
+        typer.Option(
+            help=(
+                "Expose tools that create corpora, collect papers, fetch missing references, "
+                "index a corpus's sources and delete corpora. Each previews first."
+            )
+        ),
     ] = False,
 ) -> None:
     """Serve Chatty tools to a desktop MCP client over stdio."""

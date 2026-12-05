@@ -95,8 +95,13 @@ def with_tesseract(path: str, cwd: Path) -> str:
     """Add the Tesseract a user installs for scanned PDFs, and no other system tool."""
     recorded = HERE / "ocr.json"
     if not recorded.exists():
-        return path
+        raise SystemExit(
+            f"{recorded} is missing. The workflow must install Tesseract and record its path there "
+            "before the quickstart check, which OCRs a scanned PDF."
+        )
     tesseract = Path(json.loads(recorded.read_bytes())["tesseract"])
+    if not tesseract.is_file():
+        raise SystemExit(f"{recorded} names {tesseract}, which does not exist.")
     if WINDOWS:
         directory = tesseract.parent
     else:
@@ -574,20 +579,42 @@ def exercise_upgrade(
 
     # Verify --clean removes all inactive runtimes.
     if WINDOWS:
-        subprocess.run(
+        # Windows cannot delete files a running program has loaded, so -Clean must wait for
+        # a program still running from the runtime it removes, such as Chatty's search worker.
+        started = cwd / "inactive-runtime-program.started"
+        with subprocess.Popen(
             [
-                "powershell.exe",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                str(HERE / "install.ps1"),
-                "-Clean",
+                str(active / python_path),
+                "-c",
+                "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(30)",
+                str(started),
             ],
             cwd=cwd,
             env=env,
-            check=True,
-        )
+        ) as running:
+            deadline = time.monotonic() + 60
+            while not started.exists():
+                assert running.poll() is None and time.monotonic() < deadline, running.returncode
+                time.sleep(0.2)
+            cleaned = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(HERE / "install.ps1"),
+                    "-Clean",
+                ],
+                cwd=cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            print(cleaned.stdout, cleaned.stderr, sep="\n", flush=True)
+            assert cleaned.returncode == 0, cleaned
+            assert "Waiting up to 90 seconds" in cleaned.stdout, cleaned
+            assert running.poll() == 0, "-Clean finished while a program still ran from it"
     else:
         subprocess.run(
             ["/bin/sh", str(HERE / "install.sh"), "--clean"], cwd=cwd, env=env, check=True
