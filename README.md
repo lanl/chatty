@@ -20,14 +20,14 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/15fe4b2d6310c43eac5816a8d40ff6f43cc98b85/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/bfc65814b7e024ff5750c2e7ad7febcf19d9af25/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/15fe4b2d6310c43eac5816a8d40ff6f43cc98b85/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/bfc65814b7e024ff5750c2e7ad7febcf19d9af25/release/install.ps1)))
 ```
 
 Open a fresh terminal (or run the `export PATH` command printed by the Linux or macOS installer; on Windows, close all Windows Terminal windows first).
@@ -55,12 +55,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/15fe4b2d6310c43eac5816a8d40ff6f43cc98b85/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/bfc65814b7e024ff5750c2e7ad7febcf19d9af25/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/15fe4b2d6310c43eac5816a8d40ff6f43cc98b85/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/bfc65814b7e024ff5750c2e7ad7febcf19d9af25/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
