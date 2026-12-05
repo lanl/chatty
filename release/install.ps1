@@ -75,6 +75,29 @@ function Invoke-SuiteLifecycle {
         }
     }
 
+    function Wait-SuiteIdle {
+        # Windows locks the files of running programs. Chatty's search worker exits after 60 idle seconds.
+        $prefix = $root.TrimEnd('\') + '\'
+        $deadline = (Get-Date).AddSeconds(90)
+        $announced = $false
+        while ($true) {
+            $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+                $path = $null
+                try { $path = $_.Path } catch { }
+                $path -and $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+            })
+            if ($busy.Count -eq 0) { return }
+            if ((Get-Date) -ge $deadline) {
+                throw "Chatty Suite programs are still running from $root (process $(($busy | ForEach-Object { $_.Id }) -join ', ')). Close them and rerun this command."
+            }
+            if (-not $announced) {
+                Write-Host 'Waiting up to 90 seconds for running Chatty Suite programs to exit...'
+                $announced = $true
+            }
+            Start-Sleep -Seconds 2
+        }
+    }
+
     function Get-PathRuntime($RegKey, $RawOpt) {
         if (-not $RegKey) { return $null }
         $userPath = $RegKey.GetValue('Path', '', $RawOpt)
@@ -161,6 +184,7 @@ function Invoke-SuiteLifecycle {
             if ($registry) { $registry.Close() }
         }
         if (-not $activeRt -and @(Get-ManagedRuntimes).Count) { throw "Cannot identify the active suite. Rerun the installer before cleaning." }
+        Wait-SuiteIdle
         $removed = 0
         [long]$reclaimed = 0
         foreach ($dir in @(Get-ManagedRuntimes)) {
@@ -180,6 +204,7 @@ function Invoke-SuiteLifecycle {
     # --- Lifecycle: -Uninstall ---
     if ($Uninstall) {
         if (-not (Test-SuiteHome)) { Write-Host "No suite files to uninstall at $root."; return }
+        Wait-SuiteIdle
         $registry = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
         $raw = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
         $pathCleaned = $false
