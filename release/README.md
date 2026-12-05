@@ -79,7 +79,8 @@ today's package index is only part of cutting a **new** set.
    prerelease before promotion.
    **Verify published laptop wheels** runs the literal commands from outside a
    checkout as standard users on all four targets. Only OS tools are on the install
-   PATH. The verifier checks the published installer bytes, all reported wheels,
+   PATH. The workflow installs Tesseract with English data, as a user would for scanned
+   PDFs, and adds only Tesseract to the PATH of the quickstart check. The verifier checks the published installer bytes, all reported wheels,
    symlink collision guards in `~/.local/bin`, shell hygiene (no unsolicited
    Bash dotfiles on zsh-only Macs, fish support, normal dotfile umask),
    fresh-shell command discovery, the managed Python and Chatty's LitKit imports.

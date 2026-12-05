@@ -91,6 +91,34 @@ def install_environment(tmp: Path) -> dict[str, str]:
     return env
 
 
+def with_tesseract(path: str, cwd: Path) -> str:
+    """Add the Tesseract a user installs for scanned PDFs, and no other system tool."""
+    recorded = HERE / "ocr.json"
+    if not recorded.exists():
+        return path
+    tesseract = Path(json.loads(recorded.read_bytes())["tesseract"])
+    if WINDOWS:
+        directory = tesseract.parent
+    else:
+        directory = cwd / "ocr tools"
+        directory.mkdir(exist_ok=True)
+        (directory / "tesseract").symlink_to(tesseract)
+    return os.pathsep.join((path, str(directory)))
+
+
+def remove_when_unloaded(path: Path) -> None:
+    """Delete a module once Windows releases it. Chatty's search worker exits after 60 idle seconds."""
+    deadline = time.monotonic() + 90
+    while True:
+        try:
+            path.unlink()
+            return
+        except PermissionError:
+            if not WINDOWS or time.monotonic() > deadline:
+                raise
+            time.sleep(2)
+
+
 def fresh_shell(command: str, cwd: Path, env: dict[str, str]) -> str:
     if WINDOWS:
         # A child of the original shell otherwise inherits its pre-install PATH.
@@ -392,7 +420,8 @@ def exercise_upgrade(
         ) as response:
             local_file.write_bytes(response.read())
     quickstart = cwd / "研究 field notes"
-    fresh_env = {**env, "PATH": fresh_shell(path_command, work, env)}
+    fresh_path = with_tesseract(fresh_shell(path_command, work, env), cwd)
+    fresh_env = {**env, "PATH": fresh_path}
     subprocess.run(
         [
             str(initial / python_path),
@@ -534,7 +563,7 @@ def exercise_upgrade(
     extensions = list(site.glob("_swigfaiss*.pyd" if WINDOWS else "_swigfaiss*.so"))
     assert extensions, site
     for extension in extensions:
-        extension.unlink()
+        remove_when_unloaded(extension)
     install(command, cwd, env)
     repaired = active_runtime()
     assert repaired != active

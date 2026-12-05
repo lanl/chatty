@@ -13,8 +13,8 @@ function Invoke-SuiteLifecycle {
     $PSNativeCommandUseErrorActionPreference = $false
     $ProgressPreference = 'SilentlyContinue'
 
-    $tag = 'laptop-2026.12.3'
-    $manifestSha = '96e1d5b0aeb6d715c278409447ded93cb71cc636dd1f5d2555a17e49ca53f596'
+    $tag = 'laptop-2026.12.4'
+    $manifestSha = '0a9f8784201d0788f34a0c34dfa652e44220a3c382ec902a909748c2479db604'
     $uvSha = 'edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb'
     $suiteCommands = @('chatty', 'text-fetch', 'litkit')
 
@@ -72,6 +72,35 @@ function Invoke-SuiteLifecycle {
         if ((Test-Path -LiteralPath $Path -PathType Container) -and
             -not (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) {
             [IO.Directory]::Delete($Path)
+        }
+    }
+
+    function Wait-SuiteIdle([string[]]$Paths) {
+        # Windows locks the files of running programs. Chatty's search worker exits after 60 idle seconds.
+        # A runtime's Scripts\python.exe launcher lives as long as the interpreter it starts.
+        $prefixes = @($Paths | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' })
+        if ($prefixes.Count -eq 0) { return }
+        $deadline = (Get-Date).AddSeconds(90)
+        $announced = $false
+        while ($true) {
+            $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+                $path = $null
+                try { $path = $_.Path } catch { }
+                if (-not $path) { return $false }
+                foreach ($prefix in $prefixes) {
+                    if ($path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+                }
+                return $false
+            })
+            if ($busy.Count -eq 0) { return }
+            if ((Get-Date) -ge $deadline) {
+                throw "Chatty Suite programs are still running from $($Paths -join ', ') (process $(($busy | ForEach-Object { $_.Id }) -join ', ')). Close them and rerun this command."
+            }
+            if (-not $announced) {
+                Write-Host 'Waiting up to 90 seconds for running Chatty Suite programs to exit...'
+                $announced = $true
+            }
+            Start-Sleep -Seconds 2
         }
     }
 
@@ -161,10 +190,11 @@ function Invoke-SuiteLifecycle {
             if ($registry) { $registry.Close() }
         }
         if (-not $activeRt -and @(Get-ManagedRuntimes).Count) { throw "Cannot identify the active suite. Rerun the installer before cleaning." }
+        $inactive = @(Get-ManagedRuntimes | Where-Object { $_.FullName -notin @($activeRt, $pathRuntime) })
+        Wait-SuiteIdle @($inactive | ForEach-Object { $_.FullName })
         $removed = 0
         [long]$reclaimed = 0
-        foreach ($dir in @(Get-ManagedRuntimes)) {
-            if ($dir.FullName -in @($activeRt, $pathRuntime)) { continue }
+        foreach ($dir in $inactive) {
             $reclaimed += Get-DirectorySize $dir.FullName
             Remove-Item -LiteralPath $dir.FullName -Recurse -Force
             $removed++
@@ -180,6 +210,7 @@ function Invoke-SuiteLifecycle {
     # --- Lifecycle: -Uninstall ---
     if ($Uninstall) {
         if (-not (Test-SuiteHome)) { Write-Host "No suite files to uninstall at $root."; return }
+        Wait-SuiteIdle @($runtimes, $pythonHome)
         $registry = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
         $raw = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
         $pathCleaned = $false
