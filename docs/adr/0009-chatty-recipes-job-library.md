@@ -81,7 +81,7 @@ The table distinguishes commands available on `main` from work still needed for 
 | Find papers that share many references with a given list | `chatty`, `litkit` | `reference-check`: finds closely related papers the manuscript does not cite. | The overlap can be computed from `chatty corpus graph` on `main` (#113, #125). |
 | Resolve a list of references against authoritative records (Crossref, PubMed, Europe PMC), reporting field-by-field differences and retraction status | `text-fetch` | `reference-check`: verifying bibliographic details is the core of the recipe. | Open |
 | Build a topic corpus with one Chatty command | `chatty`, `text-fetch` | `build-corpus`: one budget across sources and citation expansion, with a preview. | `chatty corpus create --topic` is on `main` (#108, #125) |
-| A LitKit release that includes the bibliography and citation-marker index | `litkit` | All three recipes: the index was merged after LitKit 0.4.0. | Open |
+| A LitKit release that includes the bibliography and citation-marker index | `litkit` | All three recipes: the index was merged after LitKit 0.4.0. | Released in LitKit 0.5.0, in laptop suite 2026.12.4 (lanl/litkit#63) |
 | A PMC OA index | infrastructure | `census`: the demonstration runs over all of PMC OA, built with LitKit's multi-node SLURM build (ADR 0005). | Open |
 
 ## Consequences
