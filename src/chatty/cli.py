@@ -785,6 +785,55 @@ def _read_queries(path: Path) -> list[str]:
 
 
 @app.command()
+def ask(
+    question: Annotated[str, typer.Argument(help="Question for the configured model.")],
+    corpus: Annotated[
+        str | None, typer.Option(envvar="CHATTY_CORPUS", help="Named corpus to search.")
+    ] = None,
+    mode: Annotated[
+        RetrievalMode, typer.Option(help="Passage retrieval mode.")
+    ] = RetrievalMode.hybrid,
+    max_chars: Annotated[
+        int, typer.Option(min=1, help="Maximum source text characters sent to the model.")
+    ] = 16000,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Return the answer, citations and verification report.")
+    ] = False,
+) -> None:
+    """Answer one question with cited passages and exit."""
+    import asyncio
+
+    from chatty.rag.answer import ask_corpus
+
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        workspace, record = resolve_workspace(config, corpus)
+        result = asyncio.run(
+            ask_corpus(
+                config,
+                workspace,
+                record.name if record else corpus,
+                question,
+                mode=mode.value,
+                max_chars=max_chars,
+            )
+        )
+    except (StructuredCLIError, sqlite3.Error, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+    if as_json:
+        emit_json(result)
+    else:
+        typer.echo(result["answer"])
+        for n, (citation, check) in enumerate(
+            zip(result["citations"], result["verification"]["claims"], strict=True), 1
+        ):
+            verdict = "supported" if check["supported"] else "unsupported"
+            typer.echo(f"[{n}] {citation['handle']} ({verdict}): {citation['quote']}")
+    if not result["ok"]:
+        raise typer.Exit(EXIT_CLAIM_NOT_SUPPORTED)
+
+
+@app.command()
 def retrieve(
     query: Annotated[
         str | None, typer.Argument(help="Question or exact tokens to look up in the local index.")

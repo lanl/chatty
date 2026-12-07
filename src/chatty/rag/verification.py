@@ -227,7 +227,7 @@ def _conditions(
     ]
 
 
-def _check(conn: sqlite3.Connection, claim: Claim) -> dict[str, Any]:
+def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> dict[str, Any]:
     quote = _normalize(claim.quote)[0]
     if not quote.strip() or any(
         x is not None and not str(x).strip()
@@ -267,6 +267,8 @@ def _check(conn: sqlite3.Connection, claim: Claim) -> dict[str, Any]:
         numbers.update(_NUMBER.findall(_normalize(text)[0]))
         conditions = None
         for match, span in _spans(text, claim.quote, quote):
+            if visible_end is not None and span[1] > visible_end:
+                continue
             cell = not table or _table_cell_matches(text, span, claim)
             if conditions is None:
                 conditions = (
@@ -301,10 +303,17 @@ def _check(conn: sqlite3.Connection, claim: Claim) -> dict[str, Any]:
     return report
 
 
-def verify_claims(workspace: Path, claims: Iterable[Claim]) -> dict[str, Any]:
+def verify_claims(
+    workspace: Path, claims: Iterable[Claim], *, visible_ends: dict[str, int] | None = None
+) -> dict[str, Any]:
     with closing(open_readonly_db(_require_db(workspace))) as conn:
         conn.execute("BEGIN")
-        results = [_check(conn, claim) for claim in claims]
+        results = [
+            _check(
+                conn, claim, visible_ends.get(claim.handle) if visible_ends is not None else None
+            )
+            for claim in claims
+        ]
     if not results:
         raise StructuredCLIError(
             "invalid_argument", "Supply at least one claim.", exit_code=EXIT_USAGE
