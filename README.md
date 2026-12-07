@@ -50,6 +50,11 @@ upgrade. Existing macOS installs under `~/Library/Application Support/ChattySuit
 automatically on upgrade after the new runtime passes health checks. After activation, the installer
 automatically prunes older runtimes (keeping the active runtime and at most one previous runtime).
 
+If the installer detects Claude Code, Codex, or Gemini CLI, it offers the Chatty corpus guide.
+Append `--install-agent-guides` to the install command on macOS or Linux, or `-InstallAgentGuides` on Windows, to accept.
+Claude Code uses its configuration directory's `skills/chatty-corpus/SKILL.md`. Codex and Gemini CLI share
+`~/.agents/skills/chatty-corpus/SKILL.md`. The installer preserves existing copies, including your edits.
+
 Pass `--status`, `--clean`, or `--uninstall` to inspect the installation, remove inactive runtimes,
 or uninstall suite-owned files while preserving other files in the installation prefix, `~/.config/chatty` and user workspaces:
 
@@ -435,6 +440,8 @@ For matched quotes, `citation_context` lists the indexed bibliography entries fo
 With `--json`, invalid command arguments exit 2 and write an `invalid_argument` error to stderr. For example, `--mode exakt` reports the supplied value and the allowed modes. An unknown corpus, paper or passage exits 3 and includes `error.details.close_matches`. Inspect `error.remedies` for suggested option values, corpus names or passage identifiers before retrying.
 
 New named corpora default to `research`. Set it explicitly with `chatty corpus create NAME --mode research`, inspect it with `chatty corpus status NAME`, and use `chatty skill --mode research` for its paper workflow. Older corpora use the same default.
+
+In a source install, `chatty corpus create` places a short `AGENTS.md` in the new workspace with a search command for that corpus. This also works with `--example` and is coming in the next laptop wheel.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 

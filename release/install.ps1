@@ -4,6 +4,7 @@ param(
     [switch]$Status,
     [switch]$Clean,
     [switch]$NoModifyPath,
+    [switch]$InstallAgentGuides,
     [switch]$VerboseOutput,
     [string]$Prefix
 )
@@ -26,6 +27,27 @@ function Invoke-SuiteLifecycle {
         if ($Bytes -ge 1GB) { return ('{0:N2} GB' -f ($Bytes / 1GB)) }
         if ($Bytes -ge 1MB) { return ('{0:N1} MB' -f ($Bytes / 1MB)) }
         return ('{0:N0} KB' -f [math]::Ceiling($Bytes / 1KB))
+    }
+
+    function Offer-AgentGuide([string]$Agent, [string]$SkillsDir) {
+        $guideDir = Join-Path $SkillsDir 'chatty-corpus'
+        $guide = Join-Path $guideDir 'SKILL.md'
+        if (Get-Item -LiteralPath $guide -Force -ErrorAction SilentlyContinue) {
+            Write-Host "${Agent}: keeping existing $guide"
+        } elseif (-not $InstallAgentGuides) {
+            Write-Host "To install the Chatty corpus guide for $Agent at $guide, rerun with -InstallAgentGuides."
+        } else {
+            $null = [IO.Directory]::CreateDirectory($guideDir)
+            $stagedGuide = Join-Path $guideDir ([IO.Path]::GetRandomFileName())
+            try {
+                & (Join-Path $activeRuntime 'commands\chatty.exe') skill --out $stagedGuide
+                if ($LASTEXITCODE -ne 0) { throw 'Could not export the installed Chatty corpus guide.' }
+                [IO.File]::Move($stagedGuide, $guide)
+                Write-Host "Installed the Chatty corpus guide for $Agent at $guide"
+            } finally {
+                [IO.File]::Delete($stagedGuide)
+            }
+        }
     }
 
     function Get-DirectorySize([string]$Path) {
@@ -500,6 +522,15 @@ function Invoke-SuiteLifecycle {
             Write-Host "Run the installed commands from $commands."
         } else {
             Write-Host 'Close Windows Terminal, reopen it, and run: chatty --version'
+        }
+        $claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
+        if ((Test-Path -LiteralPath $claudeDir -PathType Container) -or (Get-Command claude -ErrorAction SilentlyContinue)) {
+            Offer-AgentGuide 'Claude Code' (Join-Path $claudeDir 'skills')
+        }
+        $codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+        if ((Test-Path -LiteralPath $codexDir -PathType Container) -or (Get-Command codex -ErrorAction SilentlyContinue) -or
+            (Test-Path -LiteralPath (Join-Path $HOME '.gemini') -PathType Container) -or (Get-Command gemini -ErrorAction SilentlyContinue)) {
+            Offer-AgentGuide 'Codex / Gemini CLI' (Join-Path $HOME '.agents\skills')
         }
     } catch {
         if (-not $installSucceeded -and -not $VerboseOutput -and (Test-Path -LiteralPath $logFile)) {

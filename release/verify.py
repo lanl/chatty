@@ -527,7 +527,13 @@ def exercise_upgrade(
     assert rejected.returncode != 0 and mismatch in rejected.stdout + rejected.stderr, rejected
     assert active_runtime(baseline_root) == original
 
+    # Exercise the agent offer and opt-in against the real, pinned installers and wheel.
+    (user_home / ".claude").mkdir(exist_ok=True)
+    (user_home / ".gemini").mkdir(exist_ok=True)
+    claude_guide = user_home / ".claude/skills/chatty-corpus/SKILL.md"
+    shared_guide = user_home / ".agents/skills/chatty-corpus/SKILL.md"
     install(command, cwd, env)
+    assert not claude_guide.exists() and not shared_guide.exists()
     active = active_runtime()
     assert active != original and (active / "manifest.sha256").read_text().strip() == manifest_sha
     if MACOS:
@@ -547,7 +553,14 @@ def exercise_upgrade(
     fixture_probe(active, "read", work, offline)
     print(fixture_probe(active, "ivfpq", work, offline), flush=True)
 
-    install(command, cwd, env)
+    claude_guide.parent.mkdir(parents=True)
+    claude_guide.write_bytes(b"personal guide")
+    install(command + (" -InstallAgentGuides" if WINDOWS else " --install-agent-guides"), cwd, env)
+    assert claude_guide.read_bytes() == b"personal guide"
+    expected = subprocess.check_output(
+        [command_path("chatty", work, env), "skill"], cwd=work, env=env
+    )
+    assert shared_guide.read_bytes() == expected
     assert active_runtime() == active, "Reinstall duplicated the runtime"
     check_preserved()
     if not WINDOWS:

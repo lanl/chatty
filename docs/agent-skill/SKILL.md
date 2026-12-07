@@ -1,6 +1,6 @@
 ---
 name: chatty-corpus
-description: Build and search local corpora of scientific papers, manuals, policies and procedures. Use Chatty's JSON CLI to find passages, inspect sections and tables, and cite a source page or chunk.
+description: Use this guide when a question depends on documents in a Chatty corpus, before reading its PDFs, XML or index files directly. Search with Chatty's JSON CLI, inspect passages and tables, and verify citations. Also use it to build a corpus from papers or local documents.
 ---
 
 # Search and cite a corpus with Chatty

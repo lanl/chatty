@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -51,6 +52,18 @@ def test_offline_example_has_attributed_sources_and_known_answers() -> None:
     assert res.exit_code == 0, res.output
     row = json.loads(res.stdout)
     workspace = Path(row["path"])
+    guide = (workspace / "AGENTS.md").read_text(encoding="utf-8")
+    command = next(
+        line.strip("`") for line in guide.splitlines() if line.startswith("`chatty retrieve")
+    )
+    assert "chatty skill" in guide
+    args = shlex.split(command)
+    assert args[0] == "chatty"
+    args[args.index("SEARCH_TERMS")] = '"Black Beauties"'
+    retrieved = runner.invoke(app, args[1:])
+    assert retrieved.exit_code == 0, retrieved.output
+    passage = json.loads(retrieved.stdout)["results"][0]
+    assert "hotplates" in passage["text"] and passage["evidence_handle"]
     manifest = json.loads((workspace / CORPUS_MANIFEST_FILE).read_text(encoding="utf-8"))
     documents = manifest["provenance"]["documents"]
     assert manifest["provenance"]["example"] == "los-alamos-history"
@@ -347,6 +360,7 @@ class TestCorpusRegistryCLI:
 
         p1 = Path(d1["path"])
         assert (p1 / CORPUS_MANIFEST_FILE).is_file()
+        assert "--corpus kras-signaling" in (p1 / "AGENTS.md").read_text(encoding="utf-8")
         for subdir in CORPUS_SUBDIRS:
             assert (p1 / subdir).is_dir()
         if os.name != "nt":
@@ -424,6 +438,7 @@ class TestCorpusRegistryCLI:
             assert att_data["read_only"] is True
             assert Path(att_data["path"]) == external.resolve()
             assert not (external / CORPUS_MANIFEST_FILE).exists()
+            assert not (external / "AGENTS.md").exists()
 
             status = runner.invoke(app, ["corpus", "status", "pmc-oa", "--json"])
             assert status.exit_code == 0

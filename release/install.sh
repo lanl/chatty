@@ -14,6 +14,7 @@ install_suite() (
     prefix_override=
     bin_dir_override=
     no_modify_path=0
+    install_agent_guides=0
     verbose=0
 
     usage() {
@@ -34,6 +35,8 @@ Options:
                         (default: $CHATTY_SUITE_HOME or ${XDG_DATA_HOME:-$HOME/.local/share}/chatty-suite)
   --bin-dir DIR         Link commands into DIR (default: $HOME/.local/bin)
   --no-modify-path      Do not edit shell startup files
+  --install-agent-guides
+                        Install the corpus guide for detected coding agents
   -v, --verbose         Stream full command output during installation
 EOF
     }
@@ -44,6 +47,7 @@ EOF
             --status|status) action=status ;;
             --clean|clean) action=clean ;;
             --no-modify-path) no_modify_path=1 ;;
+            --install-agent-guides) install_agent_guides=1 ;;
             -v|--verbose) verbose=1 ;;
             --prefix)
                 shift
@@ -1126,6 +1130,33 @@ $1
             echo "  export PATH=\"$rc_path_expr:\$PATH\""
         fi
         echo "Or open a new terminal and run: chatty --version"
+    fi
+
+    offer_agent_guide() (
+        guide_dir="$2/chatty-corpus"
+        guide="$guide_dir/SKILL.md"
+        if [ -e "$guide" ] || [ -L "$guide" ]; then
+            echo "$1: keeping existing $guide"
+        elif [ "$install_agent_guides" -eq 0 ]; then
+            echo "To install the Chatty corpus guide for $1 at $guide, rerun with --install-agent-guides."
+        else
+            mkdir -p "$guide_dir"
+            staged_guide=$(mktemp "$guide_dir/.SKILL.XXXXXXXX")
+            trap 'rm -f "$staged_guide"' EXIT
+            "$active_runtime/commands/chatty" skill > "$staged_guide"
+            # Publish the complete guide without replacing a concurrently created file.
+            perl -e 'link($ARGV[0], $ARGV[1]) or die "Cannot install $ARGV[1]: $!\n"' "$staged_guide" "$guide"
+            echo "Installed the Chatty corpus guide for $1 at $guide"
+        fi
+    )
+
+    claude_dir=${CLAUDE_CONFIG_DIR:-"$HOME/.claude"}
+    if [ -d "$claude_dir" ] || command -v claude >/dev/null 2>&1; then
+        offer_agent_guide "Claude Code" "$claude_dir/skills"
+    fi
+    if [ -d "${CODEX_HOME:-"$HOME/.codex"}" ] || command -v codex >/dev/null 2>&1 ||
+        [ -d "$HOME/.gemini" ] || command -v gemini >/dev/null 2>&1; then
+        offer_agent_guide "Codex / Gemini CLI" "$HOME/.agents/skills"
     fi
 )
 

@@ -622,6 +622,15 @@ class CorpusRegistry:
                     "provenance": prov,
                 }
                 _write_json_atomic(staged / CORPUS_MANIFEST_FILE, manifest)
+                (staged / "AGENTS.md").write_text(
+                    f"# Searching the {validated} corpus\n\n"
+                    "For questions about these documents, search the indexed passages before "
+                    "opening source files. Replace SEARCH_TERMS with words from the question.\n\n"
+                    f'`chatty retrieve "SEARCH_TERMS" --corpus {validated} --mode exact --json`\n\n'
+                    "Use the returned evidence_handle to cite a passage. Run `chatty skill` "
+                    "for the guide to expanding context and verifying quotations.\n",
+                    encoding="utf-8",
+                )
                 try:
                     staged.rename(corpus_dir)
                 except OSError as exc:
