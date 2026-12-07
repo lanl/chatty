@@ -1092,6 +1092,12 @@ def verify(
     quote: Annotated[str | None, typer.Option(help="Verbatim quotation to check.")] = None,
     value: Annotated[str | None, typer.Option(help="Value claimed in the quote.")] = None,
     unit: Annotated[str | None, typer.Option(help="Unit claimed in the quote.")] = None,
+    table_row: Annotated[str | None, typer.Option(help="Indexed table row label.")] = None,
+    table_column: Annotated[str | None, typer.Option(help="Indexed table column header.")] = None,
+    condition: Annotated[
+        list[str] | None,
+        typer.Option("--condition", help="Literal condition to find nearby (repeatable)."),
+    ] = None,
     claims: Annotated[
         Path | None, typer.Option(help="UTF-8 JSONL file with one claim per line.")
     ] = None,
@@ -1114,9 +1120,24 @@ def verify(
                     "Supply HANDLE and --quote, or --claims FILE.",
                     exit_code=EXIT_USAGE,
                 )
-            records = iter([Claim(handle=handle, quote=quote, value=value, unit=unit)])
+            records = iter(
+                [
+                    Claim(
+                        handle=handle,
+                        quote=quote,
+                        value=value,
+                        unit=unit,
+                        table_row=table_row,
+                        table_column=table_column,
+                        conditions=condition or [],
+                    )
+                ]
+            )
         else:
-            if any(x is not None for x in (handle, quote, value, unit)):
+            if (
+                any(x is not None for x in (handle, quote, value, unit, table_row, table_column))
+                or condition
+            ):
                 raise StructuredCLIError(
                     "invalid_argument",
                     "Use --claims on its own or supply a single claim.",
@@ -1143,6 +1164,29 @@ def verify(
             typer.echo(
                 f"{verdict}  {row['handle']}  ({row['handle_status']}, quote {row['quote_match']})"
             )
+            context = row.get("citation_context", {})
+            if context.get("passage_references"):
+                for scope in ("sentence", "passage"):
+                    refs = context[f"{scope}_references"]
+                    if scope == "passage":
+                        refs = [ref for ref in refs if ref not in context["sentence_references"]]
+                    label = (
+                        "inferred sentence"
+                        if scope == "sentence" and context["status"] == "inferred_sentence_marker"
+                        else scope
+                    )
+                    if refs:
+                        typer.echo(
+                            f"  {label} references: "
+                            + ", ".join(
+                                str(ref.get("title") or ref.get("citation") or ref["id"])
+                                for ref in refs
+                            )
+                        )
+            if "table_cell_match" in row:
+                typer.echo(f"  table cell matches: {row['table_cell_match']}")
+            for item in row.get("conditions", []):
+                typer.echo(f"  {item['condition']}: {item['chunk_ords'] or 'missing'}")
     if not report["ok"]:
         raise typer.Exit(EXIT_CLAIM_NOT_SUPPORTED)
 

@@ -423,6 +423,11 @@ Save the passage's `evidence_handle` with a citation. On a later index, `context
 
 Check a quotation with `chatty verify HANDLE --quote 'Level the base.' --corpus manuals --json`. For many quotations, use `--claims claims.jsonl` and supply one object per line, for example `{"handle":"file:manuals/gauge.pdf#p:2","quote":"Level the base."}`. Optional `value` and `unit` fields check the stated measurement within the quote. The report identifies exact and normalized matches with half-open character offsets into the original chunk. Verification runs offline on SQLite and exits 7 if any claim lacks support.
 
+For table measurements, add `--table-row North --table-column Wet` to check the quoted cell against the indexed row label and column heading. Repeat `--condition '20 °C'` for each condition you want located in the passage or its immediate neighbors in the same paper. The JSONL fields are `table_row`, `table_column`, and `conditions` (a list of strings). Missing conditions or a mismatched cell make the claim unsupported.
+
+For matched quotes, `citation_context` lists the indexed bibliography entries for the passage. It reports indexed references in a single-sentence passage. For a multi-sentence passage, it marks the attribution as inferred when a visible bracketed bibliography label occurs only within the matched sentence. Other markers remain at passage scope, since the index records cited IDs per chunk. A citation marker invites a check of the original source. The report checks literal evidence and leaves its interpretation to the reader.
+
+
 `search papers` also takes `--year-from` and `--year-to`. Use them when the index contains publication years. Check `metadata_columns.papers` in the corpus status report. Older indexes without a `year` column return an empty result and a warning for year filters.
 
 With `--json`, invalid command arguments exit 2 and write an `invalid_argument` error to stderr. For example, `--mode exakt` reports the supplied value and the allowed modes. An unknown corpus, paper or passage exits 3 and includes `error.details.close_matches`. Inspect `error.remedies` for suggested option values, corpus names or passage identifiers before retrying.

@@ -231,7 +231,14 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
         return await run(corpus, ["paper"], opts, handle)
 
     async def verify(
-        corpus: str, handle: str, quote: str, value: str | None = None, unit: str | None = None
+        corpus: str,
+        handle: str,
+        quote: str,
+        value: str | None = None,
+        unit: str | None = None,
+        table_row: str | None = None,
+        table_column: str | None = None,
+        conditions: list[str] | None = None,
     ) -> CallToolResult:
         """Check an exact quotation and optional measurement at a cited location."""
         opts = ["--corpus", corpus, "--quote", quote]
@@ -239,6 +246,12 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
             opts.extend(["--value", value])
         if unit is not None:
             opts.extend(["--unit", unit])
+        if table_row is not None:
+            opts.extend(["--table-row", table_row])
+        if table_column is not None:
+            opts.extend(["--table-column", table_column])
+        for condition in conditions or []:
+            opts.extend(["--condition", condition])
         return await run(corpus, ["verify"], opts, handle)
 
     async def refs(

@@ -434,3 +434,66 @@ def graph(workspace: Path, *, limit: int, offset: int) -> dict[str, Any]:
             "unavailable_bibliographies": unavailable,
             "next_offset": offset + limit if len(page) > limit else None,
         }
+
+
+def quote_citations(
+    db: sqlite3.Connection, passage: sqlite3.Row, span: list[int]
+) -> dict[str, Any]:
+    """Localize visible bibliography labels; older indexes only store passage-level IDs."""
+    context: dict[str, Any] = {
+        "status": "unavailable",
+        "sentence_references": [],
+        "passage_references": [],
+    }
+    if "cited_refs" not in _table_columns(db, "chunks"):
+        return context
+    raw = db.execute("SELECT cited_refs FROM chunks WHERE id=?", (passage["id"],)).fetchone()[0]
+    ids = _rids(raw)
+    if not ids:
+        context["status"] = "no_indexed_markers"
+        return context
+    bibliography = _bibliography(db, passage["paper_id"]) or []
+    entries = {ref["id"]: ref for ref in bibliography if ref.get("id")}
+    refs = [entries.get(rid, {"id": rid}) for rid in dict.fromkeys(ids)]
+    context["passage_references"] = refs
+    text = passage["text"]
+    # Split at visible sentence endings and line boundaries. Work only with text
+    # positions here: citation IDs are stored once per passage, without offsets.
+    boundaries = [
+        0,
+        *(m.end() for m in re.finditer(r"""[.!?]["'”’)\]]*\s+|\n+""", text)),
+        len(text),
+    ]
+    start = max(at for at in boundaries if at <= span[0])
+    end = min(at for at in boundaries if at >= span[1])
+    if not text[:start].strip() and not text[end:].strip():
+        context.update(status="sentence_marker", sentence_references=refs)
+        return context
+
+    def has_label(group: str, label: str) -> bool:
+        for part in re.split(r"\s*[,;]\s*", group.strip()):
+            if part == label:
+                return True
+            interval = re.fullmatch(r"([0-9]{1,9})\s*[-–]\s*([0-9]{1,9})", part)
+            if (
+                interval
+                and re.fullmatch(r"[0-9]{1,9}", label)
+                and int(interval[1]) <= int(label) <= int(interval[2])
+            ):
+                return True
+        return False
+
+    groups = list(re.finditer(r"\[([^\[\]\n]+)\]", text))
+    inferred = []
+    for ref in refs:
+        label = str(ref.get("label") or "").strip(" []().")
+        if not label:
+            continue
+        locations = [m for m in groups if has_label(m[1], label)]
+        if locations and all(start <= m.start() and m.end() <= end for m in locations):
+            inferred.append(ref)
+    context.update(
+        status="inferred_sentence_marker" if inferred else "passage_only",
+        sentence_references=inferred,
+    )
+    return context
