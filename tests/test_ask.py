@@ -201,3 +201,29 @@ def test_ask_reports_conditions_supplied_by_model(ask_demo: list[str]) -> None:
     assert report["verification"]["claims"][0]["conditions"] == [
         {"condition": "polar station", "chunk_ords": []}
     ]
+
+
+@pytest.mark.parametrize(("offline", "expected_attempts"), [(True, 0), (False, 1)])
+def test_ask_cold_tokenizer_falls_back_once_per_prompt(
+    monkeypatch: pytest.MonkeyPatch, offline: bool, expected_attempts: int
+) -> None:
+    from chatty.config import Config
+    from chatty.rag import answer
+
+    attempts = []
+
+    def cold_cache(*_args: object) -> int:
+        attempts.append(1)
+        raise OSError("Tokenizer assets unavailable")
+
+    monkeypatch.setattr(answer, "estimate_messages_tokens", cold_cache)
+    if offline:
+        monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    _, sources = answer._fit_messages(
+        Config(),
+        "Which gauge?",
+        [{"handle": "S1", "title": "Gauge", "text": "Field notes. " * 1000}],
+        2048,
+    )
+    assert 0 < len(sources[0]["text"]) < 12000
+    assert len(attempts) == expected_attempts

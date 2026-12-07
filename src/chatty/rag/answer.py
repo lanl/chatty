@@ -14,6 +14,7 @@ from chatty.client.openai_client import AssistantMessage, ChattyClientError, Mes
 from chatty.config import Config
 from chatty.core.compression import estimate_messages_tokens
 from chatty.core.conversation import FALLBACK_CONTEXT_WINDOW
+from chatty.rag.models import is_offline_mode
 from chatty.rag.retrieval import retrieve_passages
 from chatty.rag.verification import Claim, verify_claims
 
@@ -47,14 +48,19 @@ def _fit_messages(
             ),
         ]
 
+    use_tokenizer = not is_offline_mode()
+    budget = window - min(2048, max(1, window // 4))
+
     def fits(selected: list[dict[str, str]]) -> bool:
+        nonlocal use_tokenizer
         prompt = messages(selected)
-        try:
-            count = estimate_messages_tokens(prompt, config.model)
-        except (OSError, ValueError):
-            # Byte count is conservative when an encoding is unavailable offline.
-            count = sum(len(m.content.encode()) + 4 for m in prompt)
-        return count <= window - min(2048, max(1, window // 4))
+        if use_tokenizer:
+            try:
+                return estimate_messages_tokens(prompt, config.model) <= budget
+            except (OSError, ValueError):
+                use_tokenizer = False
+        # A conservative size without loading tokenizer assets.
+        return sum(len(m.content.encode()) + 4 for m in prompt) <= budget
 
     if fits(sources):
         return messages(sources), sources
