@@ -1315,3 +1315,95 @@ class TestRetrievalReviewRegressions:
             and "Abstract:" in pp.stdout
             and "[Table pmcid:PMC1234567#chunk:4" in pp.stdout
         )
+
+
+def test_verify_places_references_in_the_quoted_sentence() -> None:
+    workspace = _seed_corpus("references", with_faiss=False)
+    flags = ["--corpus", "references", "--json"]
+    handle = "paper:1#chunk:0"
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.executescript("""
+            ALTER TABLE papers ADD COLUMN references_json TEXT;
+            ALTER TABLE chunks ADD COLUMN cited_refs TEXT;
+            UPDATE chunks SET text='Earlier work reports 2.5 mm [1]. We measured 7 mm [2].',
+                cited_refs='["a","b"]' WHERE id=100;
+            UPDATE papers SET references_json='[{"id":"a","label":"1","title":"First"},
+                {"id":"b","label":"2","title":"Second"}]' WHERE id=1;
+        """)
+    item = json.loads(runner.invoke(app, ["verify", handle, "--quote", "7 mm", *flags]).stdout)[
+        "claims"
+    ][0]
+    assert item["supported"]
+    assert item["citation_context"]["status"] == "sentence_marker"
+    assert [r["title"] for r in item["citation_context"]["sentence_references"]] == ["Second"]
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute(
+            "UPDATE chunks SET text='We measured 7 mm. Earlier work reports 2.5 mm [1].', cited_refs='[\"a\"]' WHERE id=100"
+        )
+        db.commit()
+    item = json.loads(runner.invoke(app, ["verify", handle, "--quote", "7 mm", *flags]).stdout)[
+        "claims"
+    ][0]
+    assert item["citation_context"]["sentence_references"] == []
+    assert item["citation_context"]["status"] == "passage_only"
+
+
+def test_verify_table_coordinates_select_the_quoted_cell(tmp_path: Path) -> None:
+    workspace = _seed_corpus("tables", with_faiss=False)
+    source = "Table 1\n| Site | Dry | Wet |\n| --- | --- | --- |\n| North | 3 mm | 7 mm |\n| South | 7 mm | 2 mm |"
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=104", (source,))
+        db.commit()
+    samples = [
+        ("South", "Dry", "7 mm"),
+        ("North", "Dry", "7 mm"),
+        ("North", "Wet", "7 mm"),
+        ("North", "Dry", "| North | 3 mm | 7 mm |"),
+    ]
+    claims = tmp_path / "cells.jsonl"
+    claims.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "handle": "paper:1#chunk:4",
+                    "quote": quote,
+                    "value": 7,
+                    "unit": "mm",
+                    "table_row": row,
+                    "table_column": column,
+                }
+            )
+            for row, column, quote in samples
+        )
+    )
+    result = runner.invoke(app, ["verify", "--claims", str(claims), "--corpus", "tables", "--json"])
+    assert result.exit_code == 7, result.output
+    rows = json.loads(result.stdout)["claims"]
+    assert [r["supported"] for r in rows] == [True, False, True, False]
+    assert rows[0]["span"][0] == source.rindex("7 mm")
+
+
+def test_verify_locates_conditions_only_in_this_passage_or_its_neighbors() -> None:
+    _seed_corpus("conditions", with_faiss=False)
+    result = runner.invoke(
+        app,
+        [
+            "verify",
+            "paper:1#chunk:2",
+            "--quote",
+            "0.015",
+            "--condition",
+            "pH 7.4",
+            "--condition",
+            "1 uM SOS1",
+            "--condition",
+            "45 nM",
+            "--corpus",
+            "conditions",
+            "--json",
+        ],
+    )
+    assert result.exit_code == 7, result.output
+    row = json.loads(result.stdout)["claims"][0]
+    assert [c["chunk_ords"] for c in row["conditions"]] == [[1], [2], []]
+    assert row["citation_context"]["status"] == "unavailable"

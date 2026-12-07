@@ -434,3 +434,63 @@ def graph(workspace: Path, *, limit: int, offset: int) -> dict[str, Any]:
             "unavailable_bibliographies": unavailable,
             "next_offset": offset + limit if len(page) > limit else None,
         }
+
+
+def quote_citations(
+    db: sqlite3.Connection, passage: sqlite3.Row, span: list[int]
+) -> dict[str, Any]:
+    """Localize visible bibliography labels; older indexes only store passage-level IDs."""
+    context: dict[str, Any] = {
+        "status": "unavailable",
+        "sentence_references": [],
+        "passage_references": [],
+    }
+    if "cited_refs" not in _table_columns(db, "chunks"):
+        return context
+    raw = db.execute("SELECT cited_refs FROM chunks WHERE id=?", (passage["id"],)).fetchone()[0]
+    ids = _rids(raw)
+    if not ids:
+        context["status"] = "no_indexed_markers"
+        return context
+    bibliography = _bibliography(db, passage["paper_id"]) or []
+    entries = {ref["id"]: ref for ref in bibliography if ref.get("id")}
+    refs = [entries.get(rid, {"id": rid}) for rid in dict.fromkeys(ids)]
+    context["passage_references"] = refs
+    text = passage["text"]
+    start, end = 0, len(text)
+    for boundary in re.finditer(r"(?<=[.!?])\s+|\n+", text):
+        if boundary.end() <= span[0]:
+            start = boundary.end()
+        elif boundary.start() >= span[1]:
+            end = boundary.start()
+            break
+    sentence = text[start:end]
+    if not text[:start].strip() and not text[end:].strip():
+        sentence_refs = refs
+    else:
+        # Intersect visible bracketed labels with the chunk's actual JATS xrefs.
+        # Unlabelled or author/year markers remain available at passage scope.
+        labels = [m[1].strip() for m in re.finditer(r"\[([^\[\]\n]+)\]", sentence)]
+        sentence_refs = []
+        for ref in refs:
+            label = str(ref.get("label") or "").strip(" []().")
+            if not label:
+                continue
+            for group in labels:
+                parts = re.split(r"\s*[,;]\s*", group)
+                if label in parts or any(
+                    match
+                    and label.isascii()
+                    and label.isdecimal()
+                    and len(label) <= 9
+                    and int(match[1]) <= int(label) <= int(match[2])
+                    for part in parts
+                    for match in [re.fullmatch(r"([0-9]{1,9})\s*[-–]\s*([0-9]{1,9})", part)]
+                ):
+                    sentence_refs.append(ref)
+                    break
+    context.update(
+        status="sentence_marker" if sentence_refs else "passage_only",
+        sentence_references=sentence_refs,
+    )
+    return context

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from chatty.cli_json import EXIT_USAGE, StructuredCLIError
 from chatty.corpora import open_readonly_db
+from chatty.corpora.citations import quote_citations
 from chatty.rag.retrieval import RetrievalError, _require_db, cited_passages
 
 
@@ -24,6 +25,9 @@ class Claim(BaseModel):
     quote: str = Field(min_length=1)
     value: str | int | float | None = None
     unit: str | None = None
+    table_row: str | None = None
+    table_column: str | None = None
+    conditions: list[str] = Field(default_factory=list)
 
 
 def read_claims(path: Path) -> Iterator[Claim]:
@@ -103,18 +107,16 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
         start = text.find(quote, start + 1)
 
 
-def _span(source: str, quote: str, normalized_quote: str) -> tuple[str, list[int]] | None:
+def _spans(source: str, quote: str, normalized_quote: str) -> Iterator[tuple[str, list[int]]]:
     normalized, offsets = _normalize(source)
-    first = None
     for at in _positions(normalized, normalized_quote):
         start, end = offsets[at][0], offsets[at + len(normalized_quote) - 1][1]
         original = source[start:end]
         literal = original.find(quote)
         if literal >= 0:
-            return "exact", [start + literal, start + literal + len(quote)]
-        if first is None and _normalize(source[start:end])[0] == normalized_quote:
-            first = ("normalized", [start, end])
-    return first
+            yield "exact", [start + literal, start + literal + len(quote)]
+        elif _normalize(source[start:end])[0] == normalized_quote:
+            yield "normalized", [start, end]
 
 
 def _measurement(quote: str, claim: Claim) -> bool:
@@ -137,13 +139,80 @@ def _measurement(quote: str, claim: Claim) -> bool:
     return False
 
 
+def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
+    """Check the portion of the quoted text in the requested indexed cell."""
+    headers: list[list[str]] = []
+    in_body = False
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        line_start = offset
+        offset += len(line)
+        pipes = [m.start() for m in re.finditer(r"(?<!\\)\|", line)]
+        if len(pipes) < 3 or line[: pipes[0]].strip() or line[pipes[-1] + 1 :].strip():
+            headers = []
+            in_body = False
+            continue
+        bounds = [(a + 1, b) for a, b in zip(pipes, pipes[1:], strict=False)]
+        cells = [_normalize(line[a:b].replace(r"\|", "|"))[0].strip() for a, b in bounds]
+        if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
+            in_body = True
+            continue
+        if not in_body:
+            headers.append(cells)
+            continue
+        if claim.table_row is not None and cells[0] != _normalize(claim.table_row)[0].strip():
+            continue
+        for column, (a, b) in enumerate(bounds):
+            if claim.table_column is not None and not any(
+                column < len(header) and header[column] == _normalize(claim.table_column)[0].strip()
+                for header in headers
+            ):
+                continue
+            left, right = max(span[0], line_start + a), min(span[1], line_start + b)
+            overlap = _normalize(text[left:right])[0].strip()
+            if overlap and (
+                (claim.value is None and claim.unit is None) or _measurement(overlap, claim)
+            ):
+                return True
+    return False
+
+
+def _conditions(
+    conn: sqlite3.Connection, passage: sqlite3.Row, conditions: list[str]
+) -> list[dict[str, Any]]:
+    ordinal = passage["ord"]
+    nearby = conn.execute(
+        "SELECT ord, text FROM chunks WHERE paper_id=? AND ord BETWEEN ? AND ? ORDER BY ord",
+        (
+            passage["paper_id"],
+            max(0, ordinal - 1) if ordinal >= 0 else ordinal,
+            min(2**63 - 1, ordinal + 1) if ordinal >= 0 else ordinal,
+        ),
+    )
+    texts = [(row["ord"], _normalize(row["text"])[0]) for row in nearby]
+    return [
+        {
+            "condition": c,
+            "chunk_ords": [
+                n
+                for n, t in texts
+                if next(_positions(t, _normalize(c)[0].strip()), None) is not None
+            ],
+        }
+        for c in conditions
+    ]
+
+
 def _check(conn: sqlite3.Connection, claim: Claim) -> dict[str, Any]:
     quote = _normalize(claim.quote)[0]
     if not quote.strip() or any(
-        x is not None and not str(x).strip() for x in (claim.value, claim.unit)
+        x is not None and not str(x).strip()
+        for x in (claim.value, claim.unit, claim.table_row, claim.table_column, *claim.conditions)
     ):
         raise StructuredCLIError(
-            "invalid_argument", "Quote, value and unit must contain text.", exit_code=EXIT_USAGE
+            "invalid_argument",
+            "Quote and supplied claim fields must contain text.",
+            exit_code=EXIT_USAGE,
         )
     report: dict[str, Any] = {
         "handle": claim.handle,
@@ -166,24 +235,40 @@ def _check(conn: sqlite3.Connection, claim: Claim) -> dict[str, Any]:
         report.update(handle_status=exc.code, error=exc.to_dict()["error"])
         return report
     numbers: set[str] = set()
+    best: tuple[bool, bool, bool] | None = None
+    selected = None
+    table = claim.table_row is not None or claim.table_column is not None
     for passage in passages:
         text = passage["text"]
-        normalized = _normalize(text)[0]
-        numbers.update(_NUMBER.findall(normalized))
-        match = _span(text, claim.quote, quote)
-        if match and (report["span"] is None or match[0] == "exact"):
-            report.update(
-                quote_match=match[0],
-                span=match[1],
-                chunk_id=passage["id"],
-                chunk_ord=passage["ord"],
-            )
-            if match[0] == "exact":
+        numbers.update(_NUMBER.findall(_normalize(text)[0]))
+        conditions = None
+        for match, span in _spans(text, claim.quote, quote):
+            cell = not table or _table_cell_matches(text, span, claim)
+            if conditions is None:
+                conditions = (
+                    _conditions(conn, passage, claim.conditions) if claim.conditions else []
+                )
+            matches_conditions = all(item["chunk_ords"] for item in conditions)
+            rank = (cell and matches_conditions, cell, match == "exact")
+            if best is None or rank > best:
+                best, selected = rank, passage
+                report.update(
+                    quote_match=match, span=span, chunk_id=passage["id"], chunk_ord=passage["ord"]
+                )
+                if table:
+                    report["table_cell_match"] = cell
+                if claim.conditions:
+                    report["conditions"] = conditions
+            if rank == (True, True, True):
                 break
+        if best == (True, True, True):
+            break
+    if selected is not None:
+        report["citation_context"] = quote_citations(conn, selected, report["span"])
     report["missing_numbers"] = [
         n for n in dict.fromkeys(_NUMBER.findall(quote)) if n not in numbers
     ]
-    supported = report["span"] is not None and not report["missing_numbers"]
+    supported = best is not None and best[0] and not report["missing_numbers"]
     if claim.value is not None or claim.unit is not None:
         in_quote = _measurement(quote, claim)
         report["measurement_in_quote"] = in_quote

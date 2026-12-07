@@ -1549,7 +1549,7 @@ def cited_passages(conn: sqlite3.Connection, handle: str) -> list[sqlite3.Row]:
     if field == "page" and "page" not in _table_columns(conn, "chunks"):
         raise ResourceNotFoundError("This index has no physical page locations.")
     rows = conn.execute(
-        f"SELECT id, ord, text FROM chunks WHERE paper_id=? AND {field}=? ORDER BY ord, id",
+        f"SELECT id, paper_id, ord, text FROM chunks WHERE paper_id=? AND {field}=? ORDER BY ord, id",
         (row["paper_id"], number),
     ).fetchall()
     if not rows:
