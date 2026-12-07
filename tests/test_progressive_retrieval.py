@@ -1463,3 +1463,37 @@ def test_verify_ambiguous_citation_stays_at_passage_scope(source: str) -> None:
     info = json.loads(result.stdout)["claims"][0]["citation_context"]
     assert info["status"] == "passage_only" and info["sentence_references"] == []
     assert [r["title"] for r in info["passage_references"]] == ["First"]
+
+
+def test_verify_adjacent_tables_packed_into_one_passage() -> None:
+    workspace = _seed_corpus("adjacent", with_faiss=False)
+    source = (
+        "| Site | Reading |\n| --- | --- |\n| North | 3 |\n| South | 9 | "
+        "| Site | Value |\n| --- | --- |\n| North | 5 |\n| South | 8 |"
+    )
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=104", (source,))
+        db.commit()
+    for row, column, quote, expected in [
+        ("North", "Reading", "3", 0),
+        ("South", "Reading", "9", 0),
+        ("South", "Value", "8", 0),
+        ("South", "Reading", "8", 7),
+    ]:
+        result = runner.invoke(
+            app,
+            [
+                "verify",
+                "paper:1#chunk:4",
+                "--quote",
+                quote,
+                "--table-row",
+                row,
+                "--table-column",
+                column,
+                "--corpus",
+                "adjacent",
+                "--json",
+            ],
+        )
+        assert result.exit_code == expected, result.output

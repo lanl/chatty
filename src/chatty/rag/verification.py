@@ -141,9 +141,20 @@ def _measurement(quote: str, claim: Claim) -> bool:
 
 def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
     """Read the contiguous block of pipe rows at the quoted location."""
+    # LitKit packs consecutive table paragraphs with one space between the
+    # closing and opening pipes. A following header divider identifies the join.
+    start, end = 0, len(text)
+    for join in re.finditer(r"(?<= \|) (?=\| [^\n]*\n\|\s*:?-{3,}:?\s*\|)", text):
+        if join.end() <= span[0]:
+            start = join.end()
+        elif join.start() >= span[1]:
+            end = join.start()
+            break
+        else:
+            return False
     rows: list[list[tuple[int, int]]] = []
-    offset = 0
-    for line in text.splitlines(keepends=True):
+    offset = start
+    for line in text[start:end].splitlines(keepends=True):
         pipes = [m.start() for m in re.finditer(r"(?<!\\)\|", line)]
         if len(pipes) >= 3 and not line[: pipes[0]].strip() and not line[pipes[-1] + 1 :].strip():
             rows.append(
