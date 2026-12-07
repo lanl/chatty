@@ -1170,9 +1170,14 @@ def verify(
                     refs = context[f"{scope}_references"]
                     if scope == "passage":
                         refs = [ref for ref in refs if ref not in context["sentence_references"]]
+                    label = (
+                        "inferred sentence"
+                        if scope == "sentence" and context["status"] == "inferred_sentence_marker"
+                        else scope
+                    )
                     if refs:
                         typer.echo(
-                            f"  {scope} references: "
+                            f"  {label} references: "
                             + ", ".join(
                                 str(ref.get("title") or ref.get("citation") or ref["id"])
                                 for ref in refs

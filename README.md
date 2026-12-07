@@ -425,7 +425,7 @@ Check a quotation with `chatty verify HANDLE --quote 'Level the base.' --corpus 
 
 For table measurements, add `--table-row North --table-column Wet` to check the quoted cell against the indexed row label and column heading. Repeat `--condition '20 °C'` for each condition you want located in the passage or its immediate neighbors in the same paper. The JSONL fields are `table_row`, `table_column`, and `conditions` (a list of strings). Missing conditions or a mismatched cell make the claim unsupported.
 
-For matched quotes, `citation_context` lists the indexed bibliography entries for the passage. It identifies references in a single-sentence passage or by a visible bracketed bibliography label in the quoted sentence. Other markers remain at passage scope, since the index records cited IDs per chunk. A citation marker invites a check of the original source. The report checks literal evidence and leaves its interpretation to the reader.
+For matched quotes, `citation_context` lists the indexed bibliography entries for the passage. It reports indexed references in a single-sentence passage. For a multi-sentence passage, it marks the attribution as inferred when a visible bracketed bibliography label occurs only within the matched sentence. Other markers remain at passage scope, since the index records cited IDs per chunk. A citation marker invites a check of the original source. The report checks literal evidence and leaves its interpretation to the reader.
 
 
 `search papers` also takes `--year-from` and `--year-to`. Use them when the index contains publication years. Check `metadata_columns.papers` in the corpus status report. Older indexes without a `year` column return an empty result and a warning for year filters.

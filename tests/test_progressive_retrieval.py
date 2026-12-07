@@ -1334,7 +1334,7 @@ def test_verify_places_references_in_the_quoted_sentence() -> None:
         "claims"
     ][0]
     assert item["supported"]
-    assert item["citation_context"]["status"] == "sentence_marker"
+    assert item["citation_context"]["status"] == "inferred_sentence_marker"
     assert [r["title"] for r in item["citation_context"]["sentence_references"]] == ["Second"]
     with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
         db.execute(
@@ -1407,3 +1407,59 @@ def test_verify_locates_conditions_only_in_this_passage_or_its_neighbors() -> No
     row = json.loads(result.stdout)["claims"][0]
     assert [c["chunk_ords"] for c in row["conditions"]] == [[1], [2], []]
     assert row["citation_context"]["status"] == "unavailable"
+
+
+@pytest.mark.parametrize(
+    ("source", "quote", "options", "supported"),
+    [
+        (
+            "| Site | Season | Dry | Wet |\n| --- | --- | --- | --- |\n| North | Winter | 3 | 6 |\n| Summer | 4 | 8 |",
+            "8",
+            ["--value", "8", "--table-column", "Dry"],
+            False,
+        ),
+        ("| North | 7 mm |\n| South | 13 mm |", "7 mm", ["--table-row", "North"], True),
+        (
+            "| Site | Dry | Wet |\n| --- | --- | --- |\n| North | 3 mm | 7 mm |",
+            "mm | 7 mm",
+            ["--table-column", "Dry"],
+            False,
+        ),
+    ],
+)
+def test_verify_table_layouts(source: str, quote: str, options: list[str], supported: bool) -> None:
+    workspace = _seed_corpus("cells", with_faiss=False)
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=104", (source,))
+        db.commit()
+    result = runner.invoke(
+        app,
+        ["verify", "paper:1#chunk:4", "--quote", quote, *options, "--corpus", "cells", "--json"],
+    )
+    assert result.exit_code == (0 if supported else 7), result.output
+    assert json.loads(result.stdout)["claims"][0]["table_cell_match"] is supported
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Earlier work said “4 mm [1].” We measured 7 mm independently.",
+        "Slot [1] held 7 mm. Prior work reported 4 mm [1].",
+    ],
+)
+def test_verify_ambiguous_citation_stays_at_passage_scope(source: str) -> None:
+    workspace = _seed_corpus("markers", with_faiss=False)
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.executescript("""
+        ALTER TABLE papers ADD COLUMN references_json TEXT;
+        ALTER TABLE chunks ADD COLUMN cited_refs TEXT;
+        UPDATE papers SET references_json='[{"id":"a","label":"1","title":"First"}]' WHERE id=1;
+        """)
+        db.execute("UPDATE chunks SET text=?, cited_refs=? WHERE id=100", (source, '["a"]'))
+        db.commit()
+    result = runner.invoke(
+        app, ["verify", "paper:1#chunk:0", "--quote", "7 mm", "--corpus", "markers", "--json"]
+    )
+    info = json.loads(result.stdout)["claims"][0]["citation_context"]
+    assert info["status"] == "passage_only" and info["sentence_references"] == []
+    assert [r["title"] for r in info["passage_references"]] == ["First"]

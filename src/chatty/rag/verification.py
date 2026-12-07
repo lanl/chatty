@@ -140,39 +140,52 @@ def _measurement(quote: str, claim: Claim) -> bool:
 
 
 def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
-    """Check the portion of the quoted text in the requested indexed cell."""
-    headers: list[list[str]] = []
-    in_body = False
+    """Read the contiguous block of pipe rows at the quoted location."""
+    rows: list[list[tuple[int, int]]] = []
     offset = 0
     for line in text.splitlines(keepends=True):
-        line_start = offset
-        offset += len(line)
         pipes = [m.start() for m in re.finditer(r"(?<!\\)\|", line)]
-        if len(pipes) < 3 or line[: pipes[0]].strip() or line[pipes[-1] + 1 :].strip():
-            headers = []
-            in_body = False
+        if len(pipes) >= 3 and not line[: pipes[0]].strip() and not line[pipes[-1] + 1 :].strip():
+            rows.append(
+                [(offset + a + 1, offset + b) for a, b in zip(pipes, pipes[1:], strict=False)]
+            )
+        else:
+            if rows and rows[-1][-1][1] >= span[0]:
+                break
+            rows = []
+        offset += len(line)
+    if not rows:
+        return False
+
+    def label(cell: tuple[int, int]) -> str:
+        a, b = cell
+        return _normalize(text[a:b].replace(r"\|", "|"))[0].strip()
+
+    dividers = [
+        i
+        for i, row in enumerate(rows)
+        if all(re.fullmatch(r":?-{3,}:?", label(cell)) for cell in row)
+    ]
+    if len(dividers) > 1 or (not dividers and claim.table_column is not None):
+        return False
+    divider = dividers[0] if dividers else -1
+    width = len(rows[divider]) if dividers else max(map(len, rows))
+    row_label = _normalize(claim.table_row)[0].strip() if claim.table_row else None
+    column_label = _normalize(claim.table_column)[0].strip() if claim.table_column else None
+    for row in rows[divider + 1 :]:
+        # Flattened JATS can omit the occupied positions beneath a rowspan.
+        if len(row) != width or (row_label is not None and label(row[0]) != row_label):
             continue
-        bounds = [(a + 1, b) for a, b in zip(pipes, pipes[1:], strict=False)]
-        cells = [_normalize(line[a:b].replace(r"\|", "|"))[0].strip() for a, b in bounds]
-        if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
-            in_body = True
-            continue
-        if not in_body:
-            headers.append(cells)
-            continue
-        if claim.table_row is not None and cells[0] != _normalize(claim.table_row)[0].strip():
-            continue
-        for column, (a, b) in enumerate(bounds):
-            if claim.table_column is not None and not any(
-                column < len(header) and header[column] == _normalize(claim.table_column)[0].strip()
-                for header in headers
+        for col, (a, b) in enumerate(row):
+            if column_label is not None and not any(
+                len(header) == width and label(header[col]) == column_label
+                for header in rows[:divider]
             ):
                 continue
-            left, right = max(span[0], line_start + a), min(span[1], line_start + b)
-            overlap = _normalize(text[left:right])[0].strip()
-            if overlap and (
-                (claim.value is None and claim.unit is None) or _measurement(overlap, claim)
-            ):
+            if claim.value is None and claim.unit is None:
+                if a <= span[0] and span[1] <= b:
+                    return True
+            elif _measurement(_normalize(text[max(span[0], a) : min(span[1], b)])[0], claim):
                 return True
     return False
 

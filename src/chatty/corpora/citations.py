@@ -457,40 +457,43 @@ def quote_citations(
     refs = [entries.get(rid, {"id": rid}) for rid in dict.fromkeys(ids)]
     context["passage_references"] = refs
     text = passage["text"]
-    start, end = 0, len(text)
-    for boundary in re.finditer(r"(?<=[.!?])\s+|\n+", text):
-        if boundary.end() <= span[0]:
-            start = boundary.end()
-        elif boundary.start() >= span[1]:
-            end = boundary.start()
-            break
-    sentence = text[start:end]
+    # Split at visible sentence endings and line boundaries. Work only with text
+    # positions here: citation IDs are stored once per passage, without offsets.
+    boundaries = [
+        0,
+        *(m.end() for m in re.finditer(r"""[.!?]["'”’)\]]*\s+|\n+""", text)),
+        len(text),
+    ]
+    start = max(at for at in boundaries if at <= span[0])
+    end = min(at for at in boundaries if at >= span[1])
     if not text[:start].strip() and not text[end:].strip():
-        sentence_refs = refs
-    else:
-        # Intersect visible bracketed labels with the chunk's actual JATS xrefs.
-        # Unlabelled or author/year markers remain available at passage scope.
-        labels = [m[1].strip() for m in re.finditer(r"\[([^\[\]\n]+)\]", sentence)]
-        sentence_refs = []
-        for ref in refs:
-            label = str(ref.get("label") or "").strip(" []().")
-            if not label:
-                continue
-            for group in labels:
-                parts = re.split(r"\s*[,;]\s*", group)
-                if label in parts or any(
-                    match
-                    and label.isascii()
-                    and label.isdecimal()
-                    and len(label) <= 9
-                    and int(match[1]) <= int(label) <= int(match[2])
-                    for part in parts
-                    for match in [re.fullmatch(r"([0-9]{1,9})\s*[-–]\s*([0-9]{1,9})", part)]
-                ):
-                    sentence_refs.append(ref)
-                    break
+        context.update(status="sentence_marker", sentence_references=refs)
+        return context
+
+    def has_label(group: str, label: str) -> bool:
+        for part in re.split(r"\s*[,;]\s*", group.strip()):
+            if part == label:
+                return True
+            interval = re.fullmatch(r"([0-9]{1,9})\s*[-–]\s*([0-9]{1,9})", part)
+            if (
+                interval
+                and re.fullmatch(r"[0-9]{1,9}", label)
+                and int(interval[1]) <= int(label) <= int(interval[2])
+            ):
+                return True
+        return False
+
+    groups = list(re.finditer(r"\[([^\[\]\n]+)\]", text))
+    inferred = []
+    for ref in refs:
+        label = str(ref.get("label") or "").strip(" []().")
+        if not label:
+            continue
+        locations = [m for m in groups if has_label(m[1], label)]
+        if locations and all(start <= m.start() and m.end() <= end for m in locations):
+            inferred.append(ref)
     context.update(
-        status="sentence_marker" if sentence_refs else "passage_only",
-        sentence_references=sentence_refs,
+        status="inferred_sentence_marker" if inferred else "passage_only",
+        sentence_references=inferred,
     )
     return context
