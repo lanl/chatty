@@ -58,7 +58,8 @@ def test_agent_guide_searches_its_own_registry_from_the_corpus_folder(
     workspace = Path(json.loads(res.stdout)["path"])
     assert workspace == registry_dir.resolve() / "demo"
     # An equally named corpus is discoverable without the creator's local chatty.toml.
-    CorpusRegistry(Config().get_corpora_dir()).create("demo", example=True)
+    default_registry = CorpusRegistry(Config().get_corpora_dir())
+    default_registry.create("demo", example=True)
     guide = (workspace / "AGENTS.md").read_text(encoding="utf-8")
     assert "chatty skill" in guide
     snippets = re.findall(r"`([^`\n]+)`", guide)
@@ -70,9 +71,18 @@ def test_agent_guide_searches_its_own_registry_from_the_corpus_folder(
     )
     setup = next(s for s in snippets if s.startswith("$env:" if windows else "export "))
     search = next(s for s in snippets if s.startswith("chatty retrieve"))
-    command = setup + "\n" + search.replace("SEARCH_TERMS", "Black Beauties")
+    # Enter through a directory alias under the default registry. A logical parent
+    # lookup in the shell would select its copy of demo and also return a valid hit.
+    alias = default_registry.corpora_dir / "shortcut"
+    if windows:
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/j", alias, workspace], check=True)
+        enter = "Set-Location -LiteralPath shortcut"
+    else:
+        alias.symlink_to(workspace, target_is_directory=True)
+        enter = "cd shortcut || exit 1"
+    command = "\n".join((enter, setup, search.replace("SEARCH_TERMS", "Black Beauties")))
     env = {**os.environ, "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]}
-    retrieved = json.loads(subprocess.check_output([*shell, command], cwd=workspace, env=env))
+    retrieved = json.loads(subprocess.check_output([*shell, command], cwd=alias.parent, env=env))
     assert Path(retrieved["workspace"]) == workspace
     passage = retrieved["results"][0]
     assert "hotplates" in passage["text"] and passage["evidence_handle"]

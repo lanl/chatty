@@ -438,7 +438,12 @@ class CorpusRegistry:
     """Manages isolated local corpora under corpora_dir and attached external corpora."""
 
     def __init__(self, corpora_dir: Path) -> None:
-        self.corpora_dir = corpora_dir.expanduser().resolve()
+        root = corpora_dir.expanduser()
+        if not root.is_absolute():
+            # A shell can enter a corpus via a symlink or a Windows junction.
+            # Resolve the working directory before '..' selects its physical parent.
+            root = Path.cwd().resolve() / root
+        self.corpora_dir = root.resolve()
 
     @property
     def registry_path(self) -> Path:
@@ -625,10 +630,10 @@ class CorpusRegistry:
                 (staged / "AGENTS.md").write_text(
                     f"# Searching the {validated} corpus\n\n"
                     "For questions about these documents, search the indexed passages before "
-                    "opening source files. From the directory containing this file, select its "
-                    "parent registry in the shell you will use for Chatty.\n\n"
-                    '- Bash or zsh: `export CHATTY_CORPORA_DIR="$(cd .. && pwd -P)"`\n'
-                    "- PowerShell: `$env:CHATTY_CORPORA_DIR = (Get-Item -LiteralPath ..).FullName`\n\n"
+                    "opening source files. Run Chatty from the directory containing this file. "
+                    "Select its parent registry for commands in this shell.\n\n"
+                    "- Bash or zsh: `export CHATTY_CORPORA_DIR=..`\n"
+                    "- PowerShell: `$env:CHATTY_CORPORA_DIR = '..'`\n\n"
                     "Replace SEARCH_TERMS with words from the question.\n\n"
                     f'`chatty retrieve "SEARCH_TERMS" --corpus {validated} --mode exact --json`\n\n'
                     "Use the returned evidence_handle to cite a passage. Run `chatty skill` "
