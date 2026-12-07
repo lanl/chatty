@@ -30,7 +30,8 @@ function Invoke-SuiteLifecycle {
     }
 
     function Offer-AgentGuide([string]$Agent, [string]$SkillsDir) {
-        $guideDir = Join-Path $SkillsDir 'chatty-corpus'
+        # .NET file operations need an absolute path after PowerShell's Set-Location.
+        $guideDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $SkillsDir 'chatty-corpus'))
         $guide = Join-Path $guideDir 'SKILL.md'
         if (Get-Item -LiteralPath $guide -Force -ErrorAction SilentlyContinue) {
             Write-Host "${Agent}: keeping existing $guide"

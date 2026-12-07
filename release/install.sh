@@ -782,6 +782,7 @@ EOF
     }
     trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
+    invocation_dir=$(pwd -P)
     cd "$tmp"
 
     run_logged() {
@@ -1150,7 +1151,9 @@ $1
         fi
     )
 
-    claude_dir=${CLAUDE_CONFIG_DIR:-"$HOME/.claude"}
+    # Agent configuration and PATH entries can be relative to the caller's directory.
+    cd "$invocation_dir"
+    claude_dir=$(normalize_path "${CLAUDE_CONFIG_DIR:-"$HOME/.claude"}")
     if [ -d "$claude_dir" ] || command -v claude >/dev/null 2>&1; then
         offer_agent_guide "Claude Code" "$claude_dir/skills"
     fi

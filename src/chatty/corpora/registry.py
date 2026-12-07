@@ -625,7 +625,11 @@ class CorpusRegistry:
                 (staged / "AGENTS.md").write_text(
                     f"# Searching the {validated} corpus\n\n"
                     "For questions about these documents, search the indexed passages before "
-                    "opening source files. Replace SEARCH_TERMS with words from the question.\n\n"
+                    "opening source files. From the directory containing this file, select its "
+                    "parent registry in the shell you will use for Chatty.\n\n"
+                    '- Bash or zsh: `export CHATTY_CORPORA_DIR="$(cd .. && pwd -P)"`\n'
+                    "- PowerShell: `$env:CHATTY_CORPORA_DIR = (Get-Item -LiteralPath ..).FullName`\n\n"
+                    "Replace SEARCH_TERMS with words from the question.\n\n"
                     f'`chatty retrieve "SEARCH_TERMS" --corpus {validated} --mode exact --json`\n\n'
                     "Use the returned evidence_handle to cite a passage. Run `chatty skill` "
                     "for the guide to expanding context and verifying quotations.\n",

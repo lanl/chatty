@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
+import re
 import sqlite3
 import subprocess
 import sys
@@ -47,23 +47,42 @@ def test_piped_corpus_json_round_trips_on_a_legacy_code_page() -> None:
     assert failed.returncode != 0 and "café" in json.loads(failed.stderr)["error"]["message"]
 
 
+def test_agent_guide_searches_its_own_registry_from_the_corpus_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    registry_dir = tmp_path / "project registry"
+    Path("chatty.toml").write_text(f"corpora_dir = {json.dumps(str(registry_dir))}\n")
+    res = runner.invoke(app, ["corpus", "create", "demo", "--example", "--json"])
+    assert res.exit_code == 0, res.output
+    workspace = Path(json.loads(res.stdout)["path"])
+    assert workspace == registry_dir.resolve() / "demo"
+    # An equally named corpus is discoverable without the creator's local chatty.toml.
+    CorpusRegistry(Config().get_corpora_dir()).create("demo", example=True)
+    guide = (workspace / "AGENTS.md").read_text(encoding="utf-8")
+    assert "chatty skill" in guide
+    snippets = re.findall(r"`([^`\n]+)`", guide)
+    windows = os.name == "nt"
+    shell = (
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
+        if windows
+        else ["/bin/sh", "-c"]
+    )
+    setup = next(s for s in snippets if s.startswith("$env:" if windows else "export "))
+    search = next(s for s in snippets if s.startswith("chatty retrieve"))
+    command = setup + "\n" + search.replace("SEARCH_TERMS", "Black Beauties")
+    env = {**os.environ, "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]}
+    retrieved = json.loads(subprocess.check_output([*shell, command], cwd=workspace, env=env))
+    assert Path(retrieved["workspace"]) == workspace
+    passage = retrieved["results"][0]
+    assert "hotplates" in passage["text"] and passage["evidence_handle"]
+
+
 def test_offline_example_has_attributed_sources_and_known_answers() -> None:
     res = runner.invoke(app, ["corpus", "create", "demo", "--example", "--json"])
     assert res.exit_code == 0, res.output
     row = json.loads(res.stdout)
     workspace = Path(row["path"])
-    guide = (workspace / "AGENTS.md").read_text(encoding="utf-8")
-    command = next(
-        line.strip("`") for line in guide.splitlines() if line.startswith("`chatty retrieve")
-    )
-    assert "chatty skill" in guide
-    args = shlex.split(command)
-    assert args[0] == "chatty"
-    args[args.index("SEARCH_TERMS")] = '"Black Beauties"'
-    retrieved = runner.invoke(app, args[1:])
-    assert retrieved.exit_code == 0, retrieved.output
-    passage = json.loads(retrieved.stdout)["results"][0]
-    assert "hotplates" in passage["text"] and passage["evidence_handle"]
     manifest = json.loads((workspace / CORPUS_MANIFEST_FILE).read_text(encoding="utf-8"))
     documents = manifest["provenance"]["documents"]
     assert manifest["provenance"]["example"] == "los-alamos-history"

@@ -537,7 +537,7 @@ def test_installer_offers_and_exports_only_missing_agent_guides(
     claude = harness.home / "Claude settings"
     claude.mkdir()
     _write_executable(harness.tools / "codex", "#!/bin/sh\nexit 1\n")
-    env = harness.env(CLAUDE_CONFIG_DIR=str(claude))
+    env = harness.env(CLAUDE_CONFIG_DIR=str(claude.relative_to(harness.tmp_path)))
     claude_guide = claude / "skills/chatty-corpus/SKILL.md"
     shared_guide = harness.home / ".agents/skills/chatty-corpus/SKILL.md"
     offer = harness.run(env=env)
@@ -547,8 +547,8 @@ def test_installer_offers_and_exports_only_missing_agent_guides(
         assert str(guide) in offer.stdout and not guide.parent.exists()
 
     # Keep a user's copy and export from the selected runtime, even before PATH activation.
-    claude_guide.parent.mkdir(parents=True)
-    claude_guide.write_text("my edits")
+    shared_guide.parent.mkdir(parents=True)
+    shared_guide.write_text("my edits")
     active = (harness.home / ".local/share/chatty-suite/current").resolve()
     _write_executable(
         active / "chatty",
@@ -557,9 +557,9 @@ def test_installer_offers_and_exports_only_missing_agent_guides(
         '  skill) echo "guide from the installed wheel";;\n  *) exit 1;;\nesac\n',
     )
     harness.run("--install-agent-guides", env=env).check_returncode()
-    assert claude_guide.read_text() == "my edits"
-    assert shared_guide.read_text() == "guide from the installed wheel\n"
-    assert list(shared_guide.parent.iterdir()) == [shared_guide]
+    assert shared_guide.read_text() == "my edits"
+    assert claude_guide.read_text() == "guide from the installed wheel\n"
+    assert list(claude_guide.parent.iterdir()) == [claude_guide]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")

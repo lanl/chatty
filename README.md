@@ -54,6 +54,8 @@ If the installer detects Claude Code, Codex, or Gemini CLI, it offers the Chatty
 Append `--install-agent-guides` to the install command on macOS or Linux, or `-InstallAgentGuides` on Windows, to accept.
 Claude Code uses its configuration directory's `skills/chatty-corpus/SKILL.md`. Codex and Gemini CLI share
 `~/.agents/skills/chatty-corpus/SKILL.md`. The installer preserves existing copies, including your edits.
+It exports the guide bundled with the installed wheel. After an upgrade, use
+`chatty skill --out PATH` with the displayed filename to refresh a copy you want to replace.
 
 Pass `--status`, `--clean`, or `--uninstall` to inspect the installation, remove inactive runtimes,
 or uninstall suite-owned files while preserving other files in the installation prefix, `~/.config/chatty` and user workspaces:
@@ -441,7 +443,7 @@ With `--json`, invalid command arguments exit 2 and write an `invalid_argument` 
 
 New named corpora default to `research`. Set it explicitly with `chatty corpus create NAME --mode research`, inspect it with `chatty corpus status NAME`, and use `chatty skill --mode research` for its paper workflow. Older corpora use the same default.
 
-In a source install, `chatty corpus create` places a short `AGENTS.md` in the new workspace with a search command for that corpus. This also works with `--example` and is coming in the next laptop wheel.
+In a source install, `chatty corpus create` places an `AGENTS.md` in the new workspace with a search command for that corpus, including corpora created with `--example`. These instructions and the updated skill description will ship in the next laptop wheel.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
