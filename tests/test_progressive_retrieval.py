@@ -1497,3 +1497,26 @@ def test_verify_adjacent_tables_packed_into_one_passage() -> None:
             ],
         )
         assert result.exit_code == expected, result.output
+
+
+def test_verify_headerless_packed_table_does_not_inherit_columns() -> None:
+    workspace = _seed_corpus("mixed", with_faiss=False)
+    source = (
+        "| Site | Dry |\n| --- | --- |\n| North | 3 |\n| East | 9 | | West | 1 |\n| South | 8 |"
+    )
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=104", (source,))
+        db.commit()
+    args = [
+        "verify",
+        "paper:1#chunk:4",
+        "--quote",
+        "8",
+        "--table-row",
+        "South",
+        "--corpus",
+        "mixed",
+        "--json",
+    ]
+    assert runner.invoke(app, args).exit_code == 0
+    assert runner.invoke(app, [*args, "--table-column", "Dry"]).exit_code == 7
