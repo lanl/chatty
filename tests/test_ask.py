@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from chatty.cli import app
 def ask_demo(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
     monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "4096")
     monkeypatch.setenv("CHATTY_MODEL", "test-model")
     created = CliRunner().invoke(app, ["corpus", "create", "demo", "--example", "--json"])
     assert created.exit_code == 0, created.output
@@ -69,6 +71,7 @@ def test_ask_empty_retrieval_skips_endpoint(ask_demo: list[str]) -> None:
         ("ordinary prose", 1),
         ('{"claims":[]}', 7),
         ('{"claims":[{"statement":"A claim","handle":"S999","quote":"Black Beauties"}]}', 1),
+        ('{"claims":[{"statement":"A","handle":"S1","quote":"Black Beauties","unit":" "}]}', 1),
     ],
 )
 def test_ask_handles_malformed_abstaining_and_invented_citations(
@@ -84,3 +87,117 @@ def test_ask_handles_malformed_abstaining_and_invented_citations(
         assert json.loads(result.stderr)["error"]["code"] == "invalid_model_response"
     else:
         assert not json.loads(result.stdout)["verification"]["ok"]
+
+
+def test_ask_fits_sources_inside_configured_window(
+    ask_demo: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.client.openai_client import Message
+    from chatty.core.compression import estimate_messages_tokens
+
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "320")
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 7, result.output
+    messages = [Message(**m) for m in json.loads(endpoint.calls.last.request.content)["messages"]]
+    assert estimate_messages_tokens(messages, "test-model") <= 240
+    assert json.loads(messages[-1].content)["sources"]
+
+
+def test_ask_citations_roundtrip_through_verify(ask_demo: list[str], tmp_path: Path) -> None:
+    content = json.dumps(
+        {"claims": [{"statement": "A nickname.", "handle": "S1", "quote": "Black Beauties"}]}
+    )
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": content}}]}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    path = tmp_path / "citations.jsonl"
+    path.write_text("\n".join(json.dumps(c) for c in json.loads(result.stdout)["citations"]))
+    check = CliRunner().invoke(app, ["verify", "--claims", str(path), "--corpus", "demo", "--json"])
+    assert check.exit_code == 0, check.output
+
+
+def test_ask_invalid_endpoint_url_returns_json(
+    ask_demo: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:bad/v1")
+    result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 1 and json.loads(result.stderr)["error"]["code"] in {
+        "invalid_config",
+        "endpoint_error",
+    }
+
+
+@pytest.mark.parametrize(("quote", "ok"), [("GaugeProbe works", True), ("padding", False)])
+def test_ask_verifies_only_visible_occurrences(ask_demo: list[str], quote: str, ok: bool) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from chatty.rag.litkit_provider import database_path
+
+    create = CliRunner().invoke(app, ["corpus", "create", "probe", "--json"])
+    with closing(sqlite3.connect(database_path(Path(json.loads(create.stdout)["path"])))) as db:
+        db.executescript("""
+          CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);
+          CREATE TABLE chunks(id INTEGER PRIMARY KEY, ord INTEGER, text TEXT, paper_id INTEGER);
+          INSERT INTO papers VALUES(1,'Notes','probe');
+          INSERT INTO chunks VALUES(1,0,'GaugeProbe    works. Extra padding. GaugeProbe works.',1);
+        """)
+    args = list(ask_demo)
+    args[args.index("demo")] = "probe"
+    reply = json.dumps({"claims": [{"statement": "A result.", "handle": "S1", "quote": quote}]})
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": reply}}]}
+        )
+        result = CliRunner().invoke(app, ["ask", "GaugeProbe", "--max-chars", "24", *args])
+    assert result.exit_code == (0 if ok else 7), (result.output, result.exception)
+    row = json.loads(result.stdout)["verification"]["claims"][0]
+    assert row["supported"] is ok
+    if ok:
+        assert row["quote_match"] == "normalized" and row["span"][0] == 0
+
+
+def test_ask_uses_advertised_context_window_before_completion(
+    ask_demo: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "auto")
+    with respx.mock() as router:
+        router.get("https://model.test/v1/models").respond(
+            200, json={"data": [{"id": "test-model", "context_length": 32}]}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+        assert len(router.calls) == 1
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.stderr)["error"]["code"] == "context_too_small"
+
+
+def test_ask_reports_conditions_supplied_by_model(ask_demo: list[str]) -> None:
+    content = json.dumps(
+        {
+            "claims": [
+                {
+                    "statement": "Reported at the polar station.",
+                    "handle": "S1",
+                    "quote": "Black Beauties",
+                    "conditions": ["polar station"],
+                }
+            ]
+        }
+    )
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": content}}]}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 7, result.output
+    report = json.loads(result.stdout)
+    assert report["citations"][0]["conditions"] == ["polar station"]
+    assert report["verification"]["claims"][0]["conditions"] == [
+        {"condition": "polar station", "chunk_ords": []}
+    ]
