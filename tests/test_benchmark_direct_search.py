@@ -383,3 +383,26 @@ def test_large_query_and_feedback_keep_the_real_passage_and_tool_identity(
     )
     assert window["input_upper_bound"] <= 5100 and window["excerpt"]["feedback_truncated"]
     assert json.loads(call["function"]["arguments"])["query"] == query
+
+
+def test_exploratory_fence_diagnostic_accepts_only_one_complete_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from audit_fences import fenced_object
+
+    fence = "```"
+    payload = ' { "task" : "toy" }\r\n'
+    assert fenced_object(fence + "JSON\r\n" + payload + fence + "\r\n") == payload
+    assert fenced_object(fence + "\n{}\n" + fence) == "{}\n"
+    for interior in (
+        "[]",
+        "{}{}",
+        '{"x":1,"x":2}',
+        '{"x":NaN}',
+        "before {}",
+        fence + "\n{}\n" + fence,
+    ):
+        assert fenced_object(fence + "json\n" + interior + "\n" + fence) is None
+    assert fenced_object("explanation\n" + fence + "json\n{}\n" + fence) is None
+    assert fenced_object(fence + "json\n{}\n" + fence + "\nafter") is None
