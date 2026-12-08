@@ -237,10 +237,13 @@ def test_ask_corrects_unknown_source_using_the_same_visible_passages(ask_demo: l
         prompt = json.loads(data["messages"][-1]["content"])
         prompts.append(prompt)
         allowed = [source["handle"] for source in prompt["sources"]]
-        claim_schema = data["response_format"]["json_schema"]["schema"]["properties"]["claims"][
-            "items"
-        ]
-        assert claim_schema["properties"]["handle"]["enum"] == allowed
+        if len(prompts) == 2:
+            schema = data["response_format"]["json_schema"]["schema"]
+            assert (
+                schema["properties"]["claims"]["items"]["properties"]["handle"]["enum"] == allowed
+            )
+        else:
+            assert "response_format" not in data
         assert data["max_tokens"] == 1024
         content = json.dumps(
             {
@@ -264,10 +267,53 @@ def test_ask_corrects_unknown_source_using_the_same_visible_passages(ask_demo: l
     assert json.loads(result.stdout)["citations"][0]["handle"].startswith("evidence:")
 
 
-def test_ask_handles_fenced_json_when_provider_rejects_structured_output(
-    ask_demo: list[str],
+@pytest.mark.parametrize(
+    "rejection",
+    [
+        httpx.Response(
+            400,
+            json={
+                "error": {"message": "response_format json_schema is not supported on this model"}
+            },
+        ),
+        httpx.Response(
+            422,
+            json={
+                "detail": [
+                    {
+                        "loc": ["body", "response_format", "type"],
+                        "type": "literal_error",
+                        "msg": "Input should be 'json_object' or 'text'",
+                        "input": "json_schema",
+                    }
+                ]
+            },
+        ),
+    ],
+)
+def test_ask_handles_fenced_json_when_provider_rejects_structured_repair(
+    ask_demo: list[str], rejection: httpx.Response
 ) -> None:
     content = '```json\n{"claims":[{"statement":"A nickname.","handle":"S1","quote":"Black Beauties"}]}\n```'
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").mock(
+            side_effect=[
+                httpx.Response(200, json={"choices": [{"message": {"content": "malformed"}}]}),
+                rejection,
+                httpx.Response(200, json={"choices": [{"message": {"content": content}}]}),
+            ]
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 0, result.output
+    assert ["response_format" in json.loads(call.request.content) for call in endpoint.calls] == [
+        False,
+        True,
+        False,
+    ]
+    assert json.loads(result.stdout)["ok"]
+
+
+def test_ask_negotiates_token_limit_without_dropping_it(ask_demo: list[str]) -> None:
     with respx.mock() as router:
         endpoint = router.post("https://model.test/v1/chat/completions").mock(
             side_effect=[
@@ -275,20 +321,76 @@ def test_ask_handles_fenced_json_when_provider_rejects_structured_output(
                     400,
                     json={
                         "error": {
-                            "message": "response_format json_schema is not supported on this model"
+                            "param": "max_tokens",
+                            "code": "unsupported_parameter",
+                            "message": "Use max_completion_tokens instead",
                         }
                     },
                 ),
-                httpx.Response(200, json={"choices": [{"message": {"content": content}}]}),
+                httpx.Response(200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]}),
             ]
         )
         result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
-    assert result.exit_code == 0, result.output
-    assert ["response_format" in json.loads(call.request.content) for call in endpoint.calls] == [
-        True,
-        False,
+    assert result.exit_code == 7
+    first, second = [json.loads(call.request.content) for call in endpoint.calls]
+    assert first.pop("max_tokens") == second.pop("max_completion_tokens") == 1024
+    assert first == second
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        {"message": {"content": None, "refusal": "Unable to comply."}},
+        {"message": {"content": None}, "finish_reason": "content_filter"},
+    ],
+)
+def test_ask_refusal_exits_without_retry(ask_demo: list[str], choice: dict[str, object]) -> None:
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [choice]}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 1 and endpoint.call_count == 1
+    assert json.loads(result.stderr)["error"]["code"] == "endpoint_error"
+
+
+def test_ask_reserves_correction_space_when_passages_fill_the_window(
+    ask_demo: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.rag import answer
+
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(
+        answer,
+        "retrieve_passages",
+        lambda *a, **kw: {
+            "results": [
+                {
+                    "evidence_handle": "unused",
+                    "paper_title": "Long passage",
+                    "text": "evidence " * 2000,
+                    "text_truncated": False,
+                }
+            ]
+        },
+    )
+    first = '{"claims":[{"statement":"An attempted finding","handle":"S999","quote":"unseen"}]}'
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").mock(
+            side_effect=[
+                httpx.Response(200, json={"choices": [{"message": {"content": first}}]}),
+                httpx.Response(200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]}),
+            ]
+        )
+        result = CliRunner().invoke(app, ["ask", "question", *ask_demo])
+    assert result.exit_code == 7, result.output
+    prompts = [
+        json.loads(json.loads(call.request.content)["messages"][-1]["content"])
+        for call in endpoint.calls
     ]
-    assert json.loads(result.stdout)["ok"]
+    assert len(prompts) == 2
+    assert prompts[0]["sources"] == prompts[1]["sources"]
+    assert "S999" in prompts[1]["correction"] and "An attempted finding" in prompts[1]["correction"]
 
 
 def test_ask_does_not_treat_an_unrelated_provider_error_as_unsupported_format(

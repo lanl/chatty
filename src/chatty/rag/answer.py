@@ -15,7 +15,6 @@ from chatty.client.openai_client import (
     ChattyClientError,
     Message,
     OpenAIClient,
-    UnsupportedResponseFormat,
 )
 from chatty.config import Config
 from chatty.core.compression import estimate_messages_tokens
@@ -42,7 +41,12 @@ If the sources cannot answer, return {"claims":[]}. Return only JSON. The caller
 
 
 def _fit_messages(
-    config: Config, question: str, sources: list[dict[str, str]], window: int, correction: str = ""
+    config: Config,
+    question: str,
+    sources: list[dict[str, str]],
+    window: int,
+    correction: str = "",
+    reserve: int = 0,
 ) -> tuple[list[Message], list[dict[str, str]]]:
     system = Message("system", config.system_prompt + "\n\n" + _FORMAT)
 
@@ -53,7 +57,7 @@ def _fit_messages(
         return [system, Message("user", json.dumps(prompt, ensure_ascii=False))]
 
     use_tokenizer = not is_offline_mode()
-    budget = window - _response_allowance(window)
+    budget = window - _response_allowance(window) - reserve
 
     def fits(selected: list[dict[str, str]]) -> bool:
         nonlocal use_tokenizer
@@ -151,11 +155,11 @@ def _checked_answer(
     visible_ends = {handles[s["handle"]]: len(s["text"]) for s in shown}
     claims: list[Claim] = []
     statements = []
-    for item in reply.claims:
+    for n, item in enumerate(reply.claims, 1):
         if item.handle not in allowed or not item.statement.strip():
             raise StructuredCLIError(
                 "invalid_model_response",
-                "Each statement needs a supplied source ID and nonempty text.",
+                f"Claim {n} (source ID {item.handle[:32]!r}, statement {item.statement[:48]!r}): use a displayed ID and a nonempty statement.",
             )
         claims.append(
             Claim(**{**item.model_dump(exclude={"statement"}), "handle": handles[item.handle]})
@@ -183,12 +187,21 @@ def _checked_answer(
     }
 
 
-def _citation_error(result: dict[str, Any]) -> str:
-    for i, row in enumerate(result["verification"]["claims"], 1):
-        if not row["supported"]:
-            if row["quote_match"] == "missing":
-                return f"Claim {i}: copy an exact quote from its chosen passage."
-            return f"Claim {i}: verify the value, unit, table cell and conditions against its quotation."
+def _citation_error(result: dict[str, Any], reply: Reply) -> str:
+    for n, (row, claim) in enumerate(
+        zip(result["verification"]["claims"], reply.claims, strict=True), 1
+    ):
+        if row["supported"]:
+            continue
+        if row["quote_match"] == "missing":
+            reason = "copy the exact words from that passage"
+        elif row.get("measurement_in_quote") is False:
+            reason = f"check the value {str(claim.value)[:20]} and unit {str(claim.unit)[:16]} in the quote"
+        elif row.get("table_cell_match") is False:
+            reason = "check the cited table row and column"
+        else:
+            reason = "check the conditions and numbers against the source"
+        return f"Claim {n} ({claim.handle}): {reason}. Prior quote: {claim.quote[:60]!r}."
     return ""
 
 
@@ -207,32 +220,32 @@ async def _answer_from_sources(
             window = await client.get_model_context_length(config.model) or FALLBACK_CONTEXT_WINDOW
         except (ChattyClientError, ValueError, AttributeError, TypeError):
             window = FALLBACK_CONTEXT_WINDOW
-    messages, shown = _fit_messages(config, question, sources, window)
-    output_format: dict[str, Any] | None = _response_format(shown)
+    # Leave space for a bounded validation message even when passages fill the window.
+    reserve = min(256, window // 8)
+    try:
+        messages, shown = _fit_messages(config, question, sources, window, reserve=reserve)
+    except StructuredCLIError as exc:
+        if exc.code != "context_too_small":
+            raise
+        messages, shown = _fit_messages(config, question, sources, window)
+
     for attempt in range(2):
-        try:
-            response = await client.complete(
-                messages,
-                response_format=output_format,
-                max_tokens=_response_allowance(window),
-                max_retries=0,
-            )
-        except UnsupportedResponseFormat:
-            if output_format is None:
-                raise
-            output_format = None
-            response = await client.complete(
-                messages, max_tokens=_response_allowance(window), max_retries=0
-            )
+        # Some local reasoning models lose their reasoning channel under a grammar.
+        # Validate their ordinary first answer and constrain generation only for repair.
+        response = await client.complete(
+            messages,
+            response_format=_response_format(shown) if attempt else None,
+            max_tokens=_response_allowance(window),
+            max_retries=0,
+        )
         try:
             if not isinstance(response.content, str):
                 raise StructuredCLIError(
                     "invalid_model_response", "Return a JSON object with claims."
                 )
-            result = _checked_answer(
-                config, workspace, corpus, handles, shown, _parse_reply(response.content)
-            )
-            correction = _citation_error(result)
+            reply = _parse_reply(response.content)
+            result = _checked_answer(config, workspace, corpus, handles, shown, reply)
+            correction = _citation_error(result, reply)
             if not correction or attempt:
                 return result
         except StructuredCLIError as exc:
@@ -240,6 +253,7 @@ async def _answer_from_sources(
                 raise
             correction = exc.message
             result = None
+        correction = correction.encode("utf-8")[:192].decode("utf-8", "ignore")
         # A correction sees the original evidence. Skip it if that evidence would be shortened.
         try:
             messages, retry_sources = _fit_messages(config, question, shown, window, correction)

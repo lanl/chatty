@@ -155,6 +155,10 @@ class APIError(ChattyClientError):
     pass
 
 
+class UnsupportedTokenParameter(APIError):
+    """The endpoint expects max_completion_tokens in place of max_tokens."""
+
+
 class UnsupportedResponseFormat(APIError):
     """The endpoint explicitly rejected structured output before generating a reply."""
 
@@ -225,6 +229,7 @@ class OpenAIClient:
     def __init__(self, config: Config) -> None:
         """Initialize the client with configuration."""
         self.config = config
+        self._token_parameter = "max_tokens"
         self._client: httpx.AsyncClient | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -336,15 +341,9 @@ class OpenAIClient:
                 except Exception:
                     error_msg = response.text[:200]
 
-                if response.status_code in (400, 422) and "response_format" in kwargs.get(
-                    "json", {}
-                ):
-                    # Compatible servers use several error shapes for an unavailable feature.
+                if response.status_code in (400, 422):
+                    payload = kwargs.get("json", {})
                     error_text = response.text.lower()
-                    names_format = any(
-                        term in error_text
-                        for term in ("response_format", "json_schema", "structured output")
-                    )
                     unsupported = any(
                         term in error_text
                         for term in (
@@ -356,9 +355,33 @@ class OpenAIClient:
                             "not permitted",
                             "not allowed",
                             "unexpected",
+                            "extra_forbidden",
                         )
                     )
-                    if names_format and unsupported:
+                    if (
+                        "max_tokens" in payload
+                        and "max_tokens" in error_text
+                        and (unsupported or "max_completion_tokens" in error_text)
+                    ):
+                        raise UnsupportedTokenParameter(str(error_msg))
+                    format_named = any(
+                        term in error_text
+                        for term in ("response_format", "json_schema", "structured output")
+                    )
+                    enum_rejected = any(
+                        term in error_text
+                        for term in (
+                            "literal_error",
+                            "input should be",
+                            "must be one of",
+                            "must be '",
+                        )
+                    )
+                    if (
+                        "response_format" in payload
+                        and format_named
+                        and (unsupported or enum_rejected)
+                    ):
                         raise UnsupportedResponseFormat(str(error_msg))
                 raise APIError(f"API error {response.status_code}: {error_msg}")
 
@@ -419,13 +442,23 @@ class OpenAIClient:
         if response_format is not None:
             payload["response_format"] = response_format
         if max_tokens is not None:
-            payload["max_tokens"] = max_tokens
+            payload[self._token_parameter] = max_tokens
         headers = self._get_headers()
-        response = await self._request_with_retry(
-            "POST", url, json=payload, headers=headers, max_retries=max_retries
-        )
+        while True:
+            try:
+                response = await self._request_with_retry(
+                    "POST", url, json=payload, headers=headers, max_retries=max_retries
+                )
+                break
+            except UnsupportedTokenParameter:
+                self._token_parameter = "max_completion_tokens"
+                payload[self._token_parameter] = payload.pop("max_tokens")
+            except UnsupportedResponseFormat:
+                del payload["response_format"]
         data = response.json()
-
+        choice = data["choices"][0]
+        if choice["message"].get("refusal") or choice.get("finish_reason") == "content_filter":
+            raise APIError("The model declined this completion.")
         return AssistantMessage(
             content=data["choices"][0]["message"]["content"],
             usage=data.get("usage"),
