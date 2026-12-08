@@ -123,6 +123,9 @@ def new_job(out: Path, job: Record) -> Iterator[Record | None]:
             record["status"] = "completed"
     except Exception as exc:
         record.update(status="error", error=f"{type(exc).__name__}: {exc}")
+    except BaseException:
+        record["status"] = "interrupted"
+        raise
     finally:
         record["elapsed"] = time.monotonic() - start
         if (folder / "provider.jsonl").exists():
@@ -210,6 +213,7 @@ class Provider:
         self.model = SPEC["models"][model]
         self.deadline = time.monotonic() + self.budget["seconds"]
         self.inputs = self.outputs = self.calls = 0
+        self.unreported_inputs = self.unreported_outputs = 0
         self.log_path = log_path
 
     def log(self, event: Record) -> None:
@@ -226,7 +230,7 @@ class Provider:
         output = min(
             body.get(output_name, self.budget["per_call_output"]),
             self.budget["per_call_output"],
-            self.budget["output_tokens"] - self.outputs - reserve_output,
+            self.budget["output_tokens"] - self.outputs - self.unreported_outputs - reserve_output,
         )
         input_bound = (
             len(json.dumps([body["messages"], body.get("tools", [])], ensure_ascii=True).encode())
@@ -235,7 +239,7 @@ class Provider:
         if (
             remaining <= 0
             or output < 1
-            or input_bound > self.budget["input_tokens"] - self.inputs
+            or input_bound > self.budget["input_tokens"] - self.inputs - self.unreported_inputs
             or input_bound + output > SPEC["context"]
         ):
             raise TimeoutError("Insufficient time or token budget")
@@ -249,7 +253,15 @@ class Provider:
                     ENDPOINT + "/v1/chat/completions", json=body, timeout=remaining
                 )
         except (TimeoutError, httpx.HTTPError, asyncio.CancelledError) as exc:
-            self.log({"transport_error": type(exc).__name__})
+            self.unreported_inputs += input_bound
+            self.unreported_outputs += output
+            self.log(
+                {
+                    "transport_error": type(exc).__name__,
+                    "reserved_unreported_input": input_bound,
+                    "reserved_unreported_output": output,
+                }
+            )
             raise
         try:
             raw = response.json()

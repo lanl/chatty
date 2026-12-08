@@ -28,3 +28,12 @@ Build the MCP image once from the registered base, then use the immutable image 
 python benchmarks/laptop_coverage.py --inputs "$INPUTS" --models "$EMBEDDINGS" --index "$INDEX" --references "$REFERENCES" --out "$PRIVATE_RUN/coverage"
 python benchmarks/laptop_choice.py --model "$MODEL" --weights "$GGUF" --inputs "$INPUTS" --models "$EMBEDDINGS" --index "$INDEX" --references "$REFERENCES" --out "$PRIVATE_RUN/choice"
 ```
+
+Reconstruct the earlier Gemma final prompts from its archived transcripts and fence audit. Reduce the fresh retrieval receipts using the same committed references. The second command writes any alternate wording that requires independent adjudication to a private file and exits with status 2 until the decisions are complete.
+
+```sh
+python benchmarks/laptop_pilot_coverage.py --run "$GEMMA_RUN" --sealed "$GEMMA_KEYS" --audit "$GEMMA_FENCE_AUDIT"
+python benchmarks/laptop_coverage_report.py --run "$PRIVATE_RUN/coverage" --references "$REFERENCES" --decisions "$PRIVATE_RUN/coverage-decisions.json" --pending "$PRIVATE_RUN/coverage-pending.json"
+```
+
+Each retrieval policy has five factual questions and one absence question. The latter records whether the relevant source appeared and whether all of its indexed text was visible. Latency is descriptive. Each timed retrieval includes CLI and embedding initialization, and each policy is run once per question.

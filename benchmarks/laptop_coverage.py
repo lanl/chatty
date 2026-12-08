@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import time
 import unicodedata
@@ -11,10 +12,22 @@ from collections import defaultdict
 from pathlib import Path
 
 from discovery import prepare_job
-from lab import docker, workspace
-from laptop_study import BENCH, HANDLES, QUESTIONS, SOURCES, SPEC, Record, digest, new_job, prepare
+from lab import MODEL_DIRS, docker, workspace
+from laptop_study import (
+    BENCH,
+    HANDLES,
+    QUESTIONS,
+    SOURCES,
+    SPEC,
+    Record,
+    digest,
+    new_job,
+    prepare,
+    verify_revision,
+)
 from pilot import active_run
 
+import chatty.rag.answer as answer_module
 from chatty.config import Config
 from chatty.rag.answer import _fit_messages
 
@@ -104,21 +117,52 @@ def fuse(first: list[Record], second: list[Record]) -> list[Record]:
             h = hit["evidence_handle"]
             scores[h] += 1 / (60 + rank)
             hits.setdefault(h, hit)
-    return [hits[h] for h in sorted(hits, key=lambda h: -scores[h])]
+    return [
+        {**hits[h], "rank": i, "rrf_score": scores[h]}
+        for i, h in enumerate(sorted(hits, key=lambda h: -scores[h]), 1)
+    ]
 
 
 def verify_source_files(inputs: Path) -> None:
     expected = {
         Path(v["path"]).name: v["sha256"] for v in SOURCES.values() if v["split"] == "pilot"
     }
-    if {p.name for p in inputs.iterdir() if p.is_file()} != set(expected):
+    entries = list(inputs.iterdir())
+    if any(p.is_symlink() or not p.is_file() for p in entries) or {p.name for p in entries} != set(
+        expected
+    ):
         raise ValueError("Unexpected public input files")
     for filename, sha in expected.items():
         if digest((inputs / filename).read_bytes()) != sha:
             raise ValueError("Public original changed")
 
 
-def run_policy(container: str, job: Record, requirements: list[Record]) -> Record:
+def verify_embeddings(models: Path, out: Path) -> None:
+    previous = BENCH / "series/2026-12-08-gemma-direct-search/spec.json"
+    expected = json.loads(previous.read_text())["model_file_revisions"]
+    actual = {
+        name: (models / "hub" / name / "refs/main").read_text().strip() for name in MODEL_DIRS
+    }
+    if actual != expected:
+        raise ValueError("Offline query embeddings differ from the frozen registration")
+    receipt = out / "embeddings.json"
+    if receipt.exists() and json.loads(receipt.read_text()) != actual:
+        raise ValueError("Offline embedding revisions changed")
+    receipt.write_text(json.dumps(actual, indent=2))
+
+
+def source_visibility(rows: list[Record], source: str) -> Record:
+    indexed = {h for h, v in HANDLES.items() if h.startswith("evidence:") and v["source"] == source}
+    seen = {h["evidence_handle"] for h in rows if h["evidence_handle"] in indexed}
+    complete = {
+        h["evidence_handle"]
+        for h in rows
+        if h["evidence_handle"] in indexed and h["text"] == HANDLES[h["evidence_handle"]]["text"]
+    }
+    return {"any": bool(seen), "all_unshortened": bool(indexed) and complete == indexed}
+
+
+def run_policy(container: str, job: Record, reference: Record) -> Record:
     def retrieve(query: str, limit: int) -> list[Record]:
         payload = json.loads(
             docker(
@@ -140,16 +184,19 @@ def run_policy(container: str, job: Record, requirements: list[Record]) -> Recor
         )
         return list(payload["results"])
 
+    requirements = reference["requirements"]
     arm = job["arm"]
     question = job["question"]
     queries = [question]
     started = time.monotonic()
     candidates = retrieve(question, 8 if arm == "wider" else 3)
+    rankings = [candidates]
     if arm == "followup":
         queries.append(
             reformulate(question, (candidates[0]["paper_title"] or "") if candidates else "")
         )
-        candidates = fuse(candidates, retrieve(queries[-1], 3))
+        rankings.append(retrieve(queries[-1], 3))
+        candidates = fuse(*rankings)
     elapsed = time.monotonic() - started
     packed = pack(candidates)
     sources = [
@@ -170,6 +217,14 @@ def run_policy(container: str, job: Record, requirements: list[Record]) -> Recor
     ]
     stages = {"index": full, "candidates": candidates, "packed": packed, "prompt": prompt}
     return {
+        "answerable": bool(requirements),
+        "absence_visibility": {
+            stage: {src: source_visibility(rows, src) for src in reference["absence_sources"]}
+            for stage, rows in stages.items()
+        },
+        "query_rankings": rankings,
+        "counts": {stage: len(rows) for stage, rows in stages.items()},
+        "chars": {stage: sum(len(h["text"]) for h in rows) for stage, rows in stages.items()},
         "stage_matches": {k: coverage(hits, requirements) for k, hits in stages.items()},
         "candidates": candidates,
         "packed": packed,
@@ -186,6 +241,9 @@ def main() -> None:
     parser.add_argument("--models", type=Path, required=True)
     args, refs = prepare(parser, model=False)
     verify_source_files(args.inputs)
+    verify_embeddings(args.models, args.out)
+    verify_revision(answer_module.__file__, SPEC["stock"])
+    os.environ["HF_HUB_OFFLINE"] = "1"
     with (
         active_run(args.out),
         workspace(
@@ -204,7 +262,7 @@ def main() -> None:
                 }
                 with new_job(args.out, job) as record:
                     if record is not None:
-                        record.update(run_policy(container, job, refs[q["id"]]["requirements"]))
+                        record.update(run_policy(container, job, refs[q["id"]]))
 
 
 if __name__ == "__main__":

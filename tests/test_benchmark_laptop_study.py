@@ -146,7 +146,212 @@ def test_free_choice_accepts_an_immediate_answer_without_tool_use(
         )
 
     monkeypatch.setattr(Provider, "post", respond)
-    asyncio.run(run_job(job, "unused", tmp_path))
+    asyncio.run(run_job(job, "unused", tmp_path, {}))
     assert (
         job["first_choice"] == "answer" and job["actions"] == [] and job["answer"] == {"claims": []}
     )
+
+
+def test_choice_recovers_a_final_answer_after_research_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_choice import run_job
+    from laptop_study import Provider, plan
+
+    job = next(j for j in plan("choice", "gemma") if j["arm"] == "shell")
+    job["start_monotonic"] = time.monotonic()
+    choices = []
+
+    async def respond(_provider: Provider, body: dict[str, Any], **_limits: int) -> httpx.Response:
+        choices.append(body["tool_choice"])
+        if len(choices) == 1:
+            raise TimeoutError("research slice")
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", "http://example.test"),
+            json={"choices": [{"finish_reason": "stop", "message": {"content": '{"claims":[]}'}}]},
+        )
+
+    monkeypatch.setattr(Provider, "post", respond)
+    asyncio.run(run_job(job, "unused", tmp_path, {}))
+    assert choices == ["auto", "none"] and job["answer"] == {"claims": []}
+
+
+def test_empty_truncated_choice_is_no_action_and_preserves_fitting_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_choice import choose_messages, run_job, shell_handles
+    from laptop_study import Provider, plan
+
+    job = next(j for j in plan("choice", "gpt") if j["arm"] == "shell")
+    job["start_monotonic"] = time.monotonic()
+
+    async def empty(_provider: Provider, _body: dict[str, Any], **_limits: int) -> httpx.Response:
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", "http://example.test"),
+            json={"choices": [{"finish_reason": "length", "message": {"content": None}}]},
+        )
+
+    monkeypatch.setattr(Provider, "post", empty)
+    asyncio.run(run_job(job, "unused", tmp_path, {}))
+    assert job["first_choice"] == "no_action" and "receipt_seconds" not in job
+    exchange: list[dict[str, Any]] = [
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": "call",
+                    "type": "function",
+                    "function": {"name": "shell", "arguments": '{"command":"read"}'},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call", "content": "Title [chunk 12]\n" + ("α" * 2300)},
+    ]
+    messages = choose_messages([{"role": "user", "content": "Question"}], [exchange], [], True)
+    shown = next(m["content"] for m in messages if m["role"] == "tool")
+    assert 0 < len(shown) < len(exchange[1]["content"]) and shell_handles(shown, {12: "known"}) == [
+        "known"
+    ]
+
+
+def test_nested_extra_input_is_excluded_and_interrupt_is_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import laptop_coverage
+    from laptop_coverage import verify_source_files
+    from laptop_study import digest, new_job
+
+    sources = {
+        str(i): {"path": f"{i}.txt", "sha256": digest(b"x"), "split": "pilot"} for i in range(7)
+    }
+    monkeypatch.setattr(laptop_coverage, "SOURCES", sources)
+    for source in sources.values():
+        (tmp_path / source["path"]).write_bytes(b"x")
+    verify_source_files(tmp_path)
+    (tmp_path / "extra").mkdir()
+    with pytest.raises(ValueError, match="Unexpected"):
+        verify_source_files(tmp_path)
+    with pytest.raises(KeyboardInterrupt), new_job(tmp_path, {"id": "interrupted"}) as record:
+        assert record is not None
+        raise KeyboardInterrupt
+    assert json.loads((tmp_path / "interrupted/result.json").read_text())["status"] == "interrupted"
+
+
+@pytest.mark.parametrize("stalled", [False, True])
+def test_mcp_transport_failure_and_stalled_handshake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stalled: bool
+) -> None:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    mcp = pytest.importorskip("mcp")
+    import mcp.client.stdio as client_module
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_choice import bounded_job
+    from laptop_study import SPEC, Provider, plan
+
+    @asynccontextmanager
+    async def stdio(_params: Any) -> Any:
+        yield (None, None)
+
+    class Session:
+        async def initialize(self) -> None:
+            if stalled:
+                await asyncio.Event().wait()
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(tools=[SimpleNamespace(name="retrieve", description="Search")])
+
+        async def call_tool(self, *_args: Any) -> Any:
+            raise ConnectionError("transport closed")
+
+    @asynccontextmanager
+    async def session(*_args: Any) -> Any:
+        yield Session()
+
+    choices = []
+
+    async def respond(_provider: Provider, body: dict[str, Any], **_limits: int) -> httpx.Response:
+        choices.append(body["tool_choice"])
+        message: dict[str, Any] = {"content": '{"claims":[]}'}
+        if len(choices) == 1:
+            message = {
+                "tool_calls": [
+                    {"id": "r", "function": {"name": "retrieve", "arguments": '{"query":"x"}'}}
+                ]
+            }
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", "http://example.test"),
+            json={"choices": [{"finish_reason": "stop", "message": message}]},
+        )
+
+    job = next(j for j in plan("choice", "gpt") if j["arm"] == "mcp")
+    monkeypatch.setattr(client_module, "stdio_client", stdio)
+    monkeypatch.setattr(mcp, "ClientSession", session)
+    monkeypatch.setattr(Provider, "post", respond)
+    if stalled:
+        monkeypatch.setitem(SPEC["choice"], "seconds", 0.05)
+    job["start_monotonic"] = time.monotonic()
+    if stalled:
+        with pytest.raises(TimeoutError):
+            asyncio.run(bounded_job(job, "unused", tmp_path, {}))
+        assert not choices
+    else:
+        asyncio.run(bounded_job(job, "unused", tmp_path, {}))
+        assert choices == ["auto", "none"] and job["answer"] == {"claims": []}
+        assert job["actions"][0]["error"] == "ConnectionError" and not job["actions"][0]["success"]
+
+
+def test_coverage_report_counts_absence_and_equivalent_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import laptop_coverage_report as mod
+
+    monkeypatch.setattr(mod, "QUESTIONS", [{"id": k, "question": k} for k in ("fact", "absence")])
+    h = "evidence:test"
+    monkeypatch.setattr(
+        mod,
+        "HANDLES",
+        {h: {"text": "An equivalent fact.", "locators": [{"page": 2}], "source": "manual"}},
+    )
+    refs = {
+        "fact": {
+            "requirements": [{"fact": "required fact", "source": "manual", "locator": {"page": 2}}]
+        },
+        "absence": {"requirements": [], "absence_sources": ["manual"]},
+    }
+    for task in refs:
+        folder = tmp_path / f"coverage-{task}-current"
+        folder.mkdir()
+        record: dict[str, Any] = {
+            stage: [{"evidence_handle": h, "text": "An equivalent fact."}] for stage in mod.STAGES
+        }
+        record.update(
+            status="completed",
+            stage_matches={k: [False] for k in mod.STAGES},
+            absence_visibility={
+                k: {"manual": {"any": True, "all_unshortened": False}} for k in mod.STAGES
+            },
+            counts={"candidates": 1, "prompt": 1},
+            prompt_text_chars=19,
+            queries=["q"],
+            retrieval_seconds=1,
+        )
+        (folder / "result.json").write_text(json.dumps(record))
+    first, pending = mod.report(tmp_path, refs, {})
+    assert len(pending) == 1 and first["current"]["counts"]["prompt_all_requirements"] == 0
+    out, pending = mod.report(
+        tmp_path, refs, {next(iter(pending)): {"supported": True, "reason": "Same meaning."}}
+    )
+    counts = out["current"]["counts"]
+    assert not pending and counts["planned_factual"] == counts["planned_absence"] == 1
+    assert counts["prompt_all_requirements"] == counts["prompt_absence_source_seen"] == 1
+    assert counts["prompt_absence_all_source_chunks"] == 0 and out["wider"]["counts"]["errors"] == 2
