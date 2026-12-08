@@ -639,11 +639,20 @@ def main() -> None:
                 )
             lesson_file = run / "lesson.json"
             if not lesson_file.is_file():
+                if (run / "preflight.json").exists():
+                    raise ValueError("The registered run lost its original practice exchange")
                 save(
                     lesson_file,
-                    discovery.practice(manifest, NATIVE_SYSTEM, model_call, native_action),
+                    discovery.practice(
+                        manifest,
+                        NATIVE_SYSTEM,
+                        model_call,
+                        native_action,
+                        run / "practice-attempt.jsonl",
+                    ),
                 )
             lesson = read(lesson_file)["messages"]
+            evidence["lesson_sha256"] = digest(lesson_file)
         else:
             evidence = preflight(
                 manifest["images"], lab, inputs, args.index, args.models, collection, sources
@@ -705,7 +714,7 @@ def main() -> None:
                         lesson=lesson if job["arm"] == "worked" else None,
                     )
                     if comparing:
-                        record["discovery"] = discovery.observe_job(c, container_start)
+                        discovery.record_observation(record, c, container_start)
             except Exception as exc:
                 detail = (
                     exc.stderr.decode(errors="replace")
