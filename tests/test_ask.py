@@ -403,3 +403,14 @@ def test_ask_does_not_treat_an_unrelated_provider_error_as_unsupported_format(
         result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
     assert endpoint.call_count == 1 and result.exit_code == 1
     assert json.loads(result.stderr)["error"]["code"] == "endpoint_error"
+
+
+@pytest.mark.parametrize("message", [None, []])
+def test_ask_malformed_provider_message_reports_json(ask_demo: list[str], message: object) -> None:
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": message}]}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 1 and endpoint.call_count == 1
+    assert json.loads(result.stderr)["error"]["code"] == "invalid_model_response"

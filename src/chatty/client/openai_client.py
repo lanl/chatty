@@ -457,6 +457,8 @@ class OpenAIClient:
                 del payload["response_format"]
         data = response.json()
         choice = data["choices"][0]
+        if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
+            raise TypeError("Expected a chat completion with a message object.")
         if choice["message"].get("refusal") or choice.get("finish_reason") == "content_filter":
             raise APIError("The model declined this completion.")
         return AssistantMessage(
