@@ -27,6 +27,8 @@ The unprompted group submitted 22 valid `not_found` records and five unreadable 
 
 An independent reviewer checked the eleven items that needed a judgment against the original documents and search logs with condition labels hidden. The evaluator retains the individual scores and adjudications with the private grading materials. To reproduce the published aggregates, run the registered scorer with those materials and select the `pooled` and `per_arm` objects from its JSON output. The public archive includes all 54 pre-grading receipts, transcripts and job records.
 
+The named practice workspace and its index existed only in the practice container. Both evaluation conditions shared an installed Chatty wheel that also bundled the two public history PDFs. No evaluation command opened those examples.
+
 ## Registration
 
 The public matrix has 27 pairs: the nine document questions in the v1 pack, each repeated three times. Within a pair both jobs run the same local GPT-OSS 20B MXFP4 weights and settings in independent sessions. The discovery condition receives the question without a suite command hint. The worked condition also receives the model's own prior tool call and actual result from a single Los Alamos history retrieval. That corpus is absent from the evaluation containers. Collection, held-out and cluster tasks are outside this registration.
