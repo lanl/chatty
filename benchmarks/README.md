@@ -36,6 +36,8 @@ The image built with `discovery.Dockerfile` uses the prior Linux suite image, th
 
 Report verified outcomes, both wrong-citation rates, malformed envelopes and time by assigned arm. Show results among jobs that reached retrieval as a descriptive subset. The randomized comparison estimates the effect of exposure to a worked example with this worker. Jobs that choose retrieval can differ from those that do not.
 
+The December 8 GPT-OSS 20B study includes the aggregate scores and all 54 evaluation transcripts. [Worked retrieval study](series/2026-12-08-worked-retrieval/)
+
 ## Grade submissions
 
 The two December 2026 pilot registrations use LF bytes for their passage maps, scripts and installer. To reproduce those historical revisions on Windows, use `git clone -c core.autocrlf=false https://github.com/lanl/chatty.git` before checking out the registered commit. This preserves the SHA-256 inputs even on revisions that predate the benchmark's checkout rules.

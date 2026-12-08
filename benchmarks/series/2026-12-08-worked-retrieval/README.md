@@ -1,5 +1,32 @@
 # Worked retrieval and unprompted discovery on GPT-OSS 20B
 
+## Results
+
+GPT-OSS 20B completed the practice search on its first attempt. During evaluation it issued **zero suite commands in either condition**. Each of the 54 jobs submitted one final answer. **None met the registered verification criteria.** The practice took 2.81 seconds and used 281 input and 60 output tokens. Both conditions could read all seven originals with ordinary shell commands. [Published preregistration](https://github.com/lanl/chatty/commit/a64f190548a387872b92fee04340579af1134832) · [Practice exchange](run/lesson.json) · [Practice log](run/practice-attempt.jsonl)
+
+| Evaluation measure | Unprompted | After a worked example |
+|---|---:|---:|
+| Jobs with complete telemetry and a final receipt | 27/27 | 27/27 |
+| Jobs that accessed the corpus `AGENTS.md` | 2/27 | 3/27 |
+| Jobs that read the full skill | 0/27 | 0/27 |
+| Jobs that invoked a suite CLI | 0/27 | 0/27 |
+| Jobs that ran a successful evaluation search with `chatty retrieve` | 0/27 | 0/27 |
+| Verified final answers or abstentions | 0/27 | 0/27 |
+| Jobs with a wrong final citation under the registered rules | 0/27 | 6/27 (22.2%) |
+| Jobs with an unresolvable source or locator | 0/27 | 2/27 |
+| Jobs with a wrong quote, claim or structured measurement at a resolved location | 0/27 | 4/27 |
+| Wrong final claims / all cited final claims | 0/0 (undefined) | 6/8 (75%) |
+| Malformed final receipts | 5/27 | 5/27 |
+| Billed evaluation tokens, input / output | 98,347 / 5,898 | 84,056 / 4,879 |
+| Tool turns / tool errors / provider errors | 103 / 12 / 0 | 66 / 16 / 0 |
+| Summed setup / execution time in seconds | 29.6 / 155.8 | 29.5 / 125.5 |
+
+All five observed `AGENTS.md` accesses occurred during recursive `grep` searches of a directory tree. No evaluation transcript contained a command directed at either guide. Both jobs in all 27 pairs finished without reaching a successful suite command or a verified submission. The median and range for each endpoint are therefore undefined. With zero jobs reaching retrieval, the after-retrieval rates are also undefined. This comparison leaves the effect of actual retrieval on correctness and speed open. The provider charged $0. [Directory search transcript](run/trial-duration-discovery-2/transcript.jsonl) · [Worker records for all 27 pairs](run/)
+
+The unprompted group submitted 22 valid `not_found` records and five unreadable answers, with zero scored citations. The worked group submitted 14 valid `not_found` records, eight valid claim-bearing answers and five unreadable answers. The ten unreadable receipts yielded no auditable citations. Across the 27 pairs, six had a wrong citation in the worked condition only and 21 had none in either condition. Of the six failures, three arose from the scorer's exact comparison of structured measurement conditions. A follow-up tracks how to distinguish a source-supported additional condition from a factual error in future registrations. [Aggregate scores](aggregates.json) · [Measurement scoring](https://github.com/lanl/chatty/issues/142)
+
+An independent reviewer checked the eleven items that needed a judgment against the original documents and search logs with condition labels hidden. The evaluator retains the individual scores and adjudications with the private grading materials. To reproduce the published aggregates, run the registered scorer with those materials and select the `pooled` and `per_arm` objects from its JSON output. The public archive includes all 54 pre-grading receipts, transcripts and job records.
+
 ## Registration
 
 The public matrix has 27 pairs: the nine document questions in the v1 pack, each repeated three times. Within a pair both jobs run the same local GPT-OSS 20B MXFP4 weights and settings in independent sessions. The discovery condition receives the question without a suite command hint. The worked condition also receives the model's own prior tool call and actual result from a single Los Alamos history retrieval. That corpus is absent from the evaluation containers. Collection, held-out and cluster tasks are outside this registration.
