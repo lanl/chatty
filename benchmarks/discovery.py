@@ -72,7 +72,9 @@ print(json.dumps({
     "calls": [json.loads(line) for line in trace.read_text().splitlines()],
 }))
 """
-    observed = json.loads(docker("exec", container, "python", "-c", inspect, CORPUS, SKILL, TRACE))
+    observed: Record = json.loads(
+        docker("exec", container, "python", "-c", inspect, CORPUS, SKILL, TRACE)
+    )
     for call in observed["calls"]:
         if (
             not isinstance(call, dict)
@@ -120,7 +122,8 @@ def practice(
     if attempt.exists():
         events = [json.loads(line) for line in attempt.read_text(encoding="utf-8").splitlines()]
         if events and "lesson" in events[-1]:
-            return events[-1]["lesson"]
+            saved_lesson: Record = events[-1]["lesson"]
+            return saved_lesson
         raise ValueError(
             "Incomplete or unsuccessful practice attempt; this registration cannot resample it"
         )

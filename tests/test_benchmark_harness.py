@@ -120,7 +120,7 @@ def test_cli_observation_keeps_failed_calls_and_excludes_setup(
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
     import discovery
 
-    observed = {
+    observed: dict[str, Any] = {
         "agents_md_read": True,
         "skill_file_read": False,
         "calls": [
