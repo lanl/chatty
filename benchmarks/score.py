@@ -386,8 +386,37 @@ def summarize(jobs: list[Record], version: int = 1) -> Record:
     tp = sum(e["true_positives"] for e in collections)
     returned = sum(e["returned"] for e in collections)
     reference = sum(j.get("collection_reference", 0) for j in jobs)
+    discovery = {}
+    if any("discovery" in j for j in jobs):
+        observed = [j["discovery"] for j in jobs if j.get("discovery") is not None]
+        first = [
+            obs["first_cli_seconds"] for obs in observed if obs["first_cli_seconds"] is not None
+        ]
+        with_retrieval = [
+            (j, row)
+            for j, row in zip(jobs, final_claims, strict=True)
+            if j.get("discovery") and j["discovery"]["retrieved"]
+        ]
+        discovery = {
+            "discovery": {
+                "observed_jobs": len(observed),
+                "unknown_jobs": len(jobs) - len(observed),
+                "agents_md_read_jobs": sum(o["agents_md_read"] for o in observed),
+                "skill_read_jobs": sum(o["skill_read"] for o in observed),
+                "successful_cli_jobs": len(first),
+                "median_first_successful_cli_seconds": statistics.median(first) if first else None,
+                "retrieved_jobs": len(with_retrieval),
+                "correct_final_after_retrieval": sum(
+                    j["outcome"] in SUCCESS for j, _ in with_retrieval
+                ),
+                "wrong_citation_jobs_after_retrieval": sum(
+                    any(c["verdict"] in WRONG_CITATIONS for c in row) for _, row in with_retrieval
+                ),
+            }
+        }
     return {
         **audit,
+        **discovery,
         "terminations": dict(Counter(j["termination"] for j in jobs)),
         "jobs_by_citation_failure": {
             v: sum(any(c["verdict"] == v for c in row) for row in final_claims)
@@ -427,6 +456,14 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
     by_task = {t["id"]: t for t in tasks}
     manifest = read(run / "manifest.json")
     version = protocol_version(manifest)
+    from discovery import ARMS, COMPARISON
+
+    comparing = manifest.get("comparison") == COMPARISON
+    if comparing and hashlib.sha256(
+        (sealed / "commitments.json").read_bytes()
+    ).hexdigest() != manifest.get("grading_commitments_sha256"):
+        raise ValueError("Private grading commitments differ from the discovery registration")
+    eligible_arms = ARMS if comparing else ("raw", "suite")
     handle_path = run / "handles.json"
     handles = read(handle_path) if handle_path.is_file() else {}
     if (
@@ -446,7 +483,7 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
             not re.fullmatch(r"[A-Za-z0-9_-]+", identity)
             or identity in ids
             or pair in pairs
-            or pair[1] not in {"raw", "suite"}
+            or pair[1] not in eligible_arms
             or type(pair[2]) is not int
             or pair[2] < 1
         ):
@@ -494,11 +531,13 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
                 task,
                 keys[job["task"]],
                 available,
-                handles if job["arm"] == "suite" else {},
+                handles if job["arm"] != "raw" else {},
                 decisions,
                 version,
             )
         )
+        if comparing:
+            jobs[-1]["discovery"] = record.get("discovery")
 
     def group(fields: tuple[str, ...]) -> Record:
         groups: dict[str, list[Record]] = {}

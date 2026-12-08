@@ -12,11 +12,12 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
+import discovery
 from answer_protocol import CURRENT_VERSION, EXAMPLE, protocol_version
 from lab import (
     EFETCH,
@@ -93,13 +94,15 @@ def save(path: Path, record: Any) -> None:
         f.write(canonical(record) + b"\n")
 
 
-def matrix(tasks: list[Record], seed: int) -> list[Record]:
+def matrix(tasks: list[Record], seed: int, *, worked_retrieval: bool = False) -> list[Record]:
     rng = random.Random(seed)
+    if worked_retrieval:
+        tasks = [t for t in tasks if t["category"] != "collection"]
     pairs = [(t["id"], rep) for t in tasks if t["split"] == "pilot" for rep in range(1, 4)]
     rng.shuffle(pairs)
     jobs: list[Record] = []
     for task, rep in pairs:
-        arms = ["raw", "suite"]
+        arms = list(discovery.ARMS) if worked_retrieval else ["raw", "suite"]
         rng.shuffle(arms)
         jobs.extend(
             {"id": f"{task}-{arm}-{rep}", "task": task, "arm": arm, "repetition": rep}
@@ -163,7 +166,16 @@ def freeze(
         for f in ("sqlite/litkit.sqlite3", "indices/chunks.faiss", "indices/papers.faiss")
     ):
         raise ValueError("Missing frozen SQLite or FAISS index")
-    jobs = matrix(tasks, spec["seed"])
+    comparison = spec.get("comparison")
+    if comparison is not None and (
+        comparison != discovery.COMPARISON
+        or not native(spec)
+        or protocol_version(spec, default=CURRENT_VERSION) != 2
+    ):
+        raise ValueError(
+            "The worked retrieval comparison requires native tools and answer protocol 2"
+        )
+    jobs = matrix(tasks, spec["seed"], worked_retrieval=comparison is not None)
     version = protocol_version(spec, default=CURRENT_VERSION)
     instructions = answer_instructions(version)
     return {
@@ -192,11 +204,19 @@ def freeze(
                 "build_pilot_index.py",
                 "answer_protocol.py",
                 "score.py",
+                *(("discovery.py", "discovery.Dockerfile", "record_cli.py") if comparison else ()),
             )
         },
         "protocol_sha256": digest(HERE.parent / "docs/agent-benchmark-v1.md"),
         "prompt_sha256": hashlib.sha256(
-            canonical([NATIVE_SYSTEM, instructions, NATIVE_TOOLS])
+            canonical(
+                [
+                    NATIVE_SYSTEM,
+                    instructions,
+                    NATIVE_TOOLS,
+                    *([discovery.LESSON] if comparison else []),
+                ]
+            )
             if native(spec)
             else (SYSTEM + instructions).encode()
         ).hexdigest(),
@@ -214,6 +234,8 @@ def prompt(task: Record, arm: str, sources: Record, version: int = 1) -> str:
         )
     if arm == "suite":
         material += " The released chatty, litkit and text-fetch commands are installed. Read the installed guide at /work/SKILL.md. For retrieval you may also use a suite passage locator with handle."
+    if arm in discovery.ARMS:
+        material += f" You start in the corpus folder. A passage handle is also an accepted locator. Shell feedback is capped at {discovery.FEEDBACK_BYTES} bytes per call."
     return "\n".join((task["id"], task["request"], material, answer_instructions(version)))
 
 
@@ -236,6 +258,11 @@ def model_call(
     )
     with urlopen(request, timeout=max(0.01, seconds)) as response:
         data = json.load(response)
+    if (
+        manifest.get("comparison") == discovery.COMPARISON
+        and data.get("model") != manifest["model"]
+    ):
+        raise ValueError("The provider did not return the registered model")
     message = data["choices"][0]["message"]
     if native(manifest):
         return {
@@ -293,11 +320,16 @@ def run_job(
     out: Path,
     start: float,
     model: Any = model_call,
+    *,
+    lesson: list[Record] | None = None,
 ) -> Record:
     budgets = manifest["budgets"]
     deadline = start + budgets["seconds"]
+    if (job["arm"] == "worked") != bool(lesson):
+        raise ValueError("Only worked retrieval jobs receive the practice exchange")
     messages: list[Record] = [
         {"role": "system", "content": NATIVE_SYSTEM if native(manifest) else SYSTEM},
+        *(lesson or []),
         {"role": "user", "content": prompt(task, job["arm"], sources, protocol_version(manifest))},
     ]
     usage = {
@@ -389,7 +421,17 @@ def run_job(
         log({"action": sorted(action)})
         if isinstance(action.get("shell"), str) and "submit" not in action:
             try:
-                feedback = shell(container, action["shell"], deadline - time.monotonic())
+                remaining = deadline - time.monotonic()
+                if job["arm"] in discovery.ARMS:
+                    feedback = shell(
+                        container,
+                        action["shell"],
+                        remaining,
+                        cwd=discovery.CORPUS,
+                        output_bytes=discovery.FEEDBACK_BYTES,
+                    )
+                else:
+                    feedback = shell(container, action["shell"], remaining)
                 if not feedback.startswith("exit 0\n"):
                     usage["tool_errors"] += 1
             except subprocess.TimeoutExpired:
@@ -513,9 +555,20 @@ def main() -> None:
     parser.add_argument("--handles", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--run", type=Path, required=True)
+    parser.add_argument(
+        "--sealed",
+        type=Path,
+        help="Verify the registered private grading commitments for worked retrieval.",
+    )
     args = parser.parse_args()
     tasks, sources, _ = load_pack()
     spec = read(args.spec)
+    if spec.get("comparison") == discovery.COMPARISON:
+        if args.sealed is None or digest(args.sealed / "commitments.json") != spec.get(
+            "grading_commitments_sha256"
+        ):
+            raise ValueError("Worked retrieval requires the registered grading commitments")
+        load_pack(args.sealed)
     manifest = freeze(spec, tasks, sources, args.index, args.handles)
     if digest(args.weights) != spec["model_sha256"]:
         raise ValueError("Model bytes differ from the registration")
@@ -554,23 +607,51 @@ def main() -> None:
         raise ValueError("Registered run inputs changed")
     by_id = {t["id"]: t for t in tasks}
     collection = next(t for t in tasks if t["category"] == "collection")
+    comparing = manifest.get("comparison") == discovery.COMPARISON
     with (
         active_run(run),
         tempfile.TemporaryDirectory(prefix="chatty-public-") as temp,
-        laboratory(manifest["images"]["raw"], sources, collection["catalog"]) as lab,
+        (
+            nullcontext(("none", Path(temp)))
+            if comparing
+            else laboratory(manifest["images"]["raw"], sources, collection["catalog"])
+        ) as lab,
     ):
         inputs = Path(temp) / "inputs"
         inputs.mkdir(mode=0o755)
         for s in sources.values():
             shutil.copyfile(s["path"], inputs / Path(s["path"]).name)
             (inputs / Path(s["path"]).name).chmod(0o644)
-        evidence = preflight(
-            manifest["images"], lab, inputs, args.index, args.models, collection, sources
-        )
+        lesson = None
+        if comparing:
+            with workspace(
+                "suite",
+                manifest["images"]["suite"],
+                lab,
+                inputs,
+                args.index,
+                args.models,
+                False,
+                trace_cli=True,
+            ) as c:
+                evidence = discovery.preflight(
+                    c, {Path(s["path"]).name for s in sources.values()}, read(args.handles)
+                )
+            lesson_file = run / "lesson.json"
+            if not lesson_file.is_file():
+                save(
+                    lesson_file,
+                    discovery.practice(manifest, NATIVE_SYSTEM, model_call, native_action),
+                )
+            lesson = read(lesson_file)["messages"]
+        else:
+            evidence = preflight(
+                manifest["images"], lab, inputs, args.index, args.models, collection, sources
+            )
         if not (run / "preflight.json").exists():
             save(run / "preflight.json", evidence)
         elif read(run / "preflight.json") != evidence:
-            raise ValueError("Catalog preflight changed")
+            raise ValueError("Benchmark preflight changed")
         for job in manifest["jobs"]:
             out = run / job["id"]
             if (out / "result.json").exists():
@@ -590,15 +671,18 @@ def main() -> None:
             setup = time.monotonic()
             start = None
             try:
+                image_arm = "suite" if comparing else job["arm"]
                 with workspace(
-                    job["arm"],
-                    manifest["images"][job["arm"]],
+                    image_arm,
+                    manifest["images"][image_arm],
                     lab,
                     inputs,
                     args.index,
                     args.models,
                     task["category"] == "collection",
+                    trace_cli=comparing,
                 ) as c:
+                    container_start = discovery.prepare_job(c) if comparing else 0.0
                     if job["arm"] == "suite":
                         from lab import docker
 
@@ -610,7 +694,18 @@ def main() -> None:
                             "cp /opt/chatty-suite/runtimes/*/lib/python*/site-packages/chatty/agent_skill/SKILL.md /work/SKILL.md",
                         )
                     start = time.monotonic()
-                    record = run_job(job, task, sources, manifest, c, out, start)
+                    record = run_job(
+                        job,
+                        task,
+                        sources,
+                        manifest,
+                        c,
+                        out,
+                        start,
+                        lesson=lesson if job["arm"] == "worked" else None,
+                    )
+                    if comparing:
+                        record["discovery"] = discovery.observe_job(c, container_start)
             except Exception as exc:
                 detail = (
                     exc.stderr.decode(errors="replace")

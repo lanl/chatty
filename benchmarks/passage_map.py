@@ -91,7 +91,7 @@ def markdown_candidates(path: Path, section: str) -> Iterator[Record]:
             paragraph += 1
 
 
-def build(index: Path, sources: Record) -> Record:
+def build(index: Path, sources: Record, *, include_evidence_handles: bool = False) -> Record:
     by_alias = {alias: k for k, s in sources.items() for alias in s.get("aliases", [])}
     by_file = {Path(s["path"]).name: k for k, s in sources.items()}
     result = {}
@@ -130,6 +130,11 @@ def build(index: Path, sources: Record) -> Record:
                 if match.size >= min(5, len(terms)):
                     owned.append(candidate)
             result[handle] = {"source": ident, "text": text, "locators": owned}
+            if include_evidence_handles:
+                from chatty.corpora.evidence import evidence_handle
+
+                # All public pack sources use stable PMC or filename identities.
+                result[evidence_handle(handle, ordinal, text, "")] = result[handle]
     if set(by_file.values()) != {v["source"] for v in result.values()}:
         raise ValueError("Frozen index is missing a source")
     return result
@@ -138,6 +143,18 @@ def build(index: Path, sources: Record) -> Record:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("index", type=Path)
+    parser.add_argument(
+        "--evidence-handles",
+        action="store_true",
+        help="Also map the current wheel's content-checked citations.",
+    )
     args = parser.parse_args()
     tasks, sources, keys = load_pack()
-    print(json.dumps(build(args.index, sources), ensure_ascii=False, sort_keys=True, indent=2))
+    print(
+        json.dumps(
+            build(args.index, sources, include_evidence_handles=args.evidence_handles),
+            ensure_ascii=False,
+            sort_keys=True,
+            indent=2,
+        )
+    )

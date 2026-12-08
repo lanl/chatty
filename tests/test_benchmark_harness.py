@@ -9,6 +9,84 @@ from typing import Any
 import pytest
 
 
+def test_discovery_pair_has_identical_tasks_and_only_worked_sees_practice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from pilot import matrix, run_job
+
+    task = {
+        "id": "valve",
+        "request": "What does the manual say?",
+        "split": "pilot",
+        "category": "fact",
+    }
+    collection = {**task, "id": "collect", "category": "collection"}
+    jobs = matrix([task, collection], 47, worked_retrieval=True)
+    assert len(jobs) == 6 and {job["task"] for job in jobs} == {"valve"}
+    lesson = [{"role": "user", "content": "Unrelated practice exchange"}]
+    prompts = {}
+    for left, right in zip(jobs[::2], jobs[1::2], strict=True):
+        assert left["repetition"] == right["repetition"] and {left["arm"], right["arm"]} == {
+            "worked",
+            "discovery",
+        }
+    for job in jobs[:2]:
+        path = tmp_path / job["id"]
+        path.mkdir()
+
+        def model(
+            _spec: Any, messages: list[dict[str, Any]], *_: Any, arm: str = job["arm"]
+        ) -> Any:
+            prompts[arm] = list(messages)
+            raise ConnectionError("Stop after inspecting the evaluation prompt")
+
+        run_job(
+            job,
+            task,
+            {},
+            {
+                "answer_protocol": 2,
+                "budgets": {
+                    "seconds": 10,
+                    "input_tokens": 100,
+                    "output_tokens": 10,
+                    "per_call_output": 10,
+                    "context_length": 50,
+                    "tool_calls": 1,
+                },
+            },
+            "unused",
+            path,
+            time.monotonic(),
+            model,
+            lesson=lesson if job["arm"] == "worked" else None,
+        )
+    assert prompts["worked"][1:-1] == lesson and not prompts["discovery"][1:-1]
+    request = prompts["discovery"][-1]
+    assert request == prompts["worked"][-1] and "chatty retrieve" not in request["content"]
+
+
+def test_cli_observation_keeps_failed_calls_and_excludes_setup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import discovery
+
+    observed = {
+        "agents_md_read": True,
+        "skill_file_read": False,
+        "calls": [
+            {"clock": 11.0, "tool": "chatty", "args": ["retrieve", "miss"], "exit": 4},
+            {"clock": 12.0, "tool": "chatty", "args": ["skill"], "exit": 0},
+        ],
+    }
+    monkeypatch.setattr(discovery, "docker", lambda *_: json.dumps(observed).encode())
+    row = discovery.observe_job("unused", 10.0)
+    assert row["first_cli_seconds"] == 2.0 and row["skill_read"] and row["agents_md_read"]
+    assert not row["retrieved"]
+
+
 @pytest.mark.parametrize(
     "transport,series_name",
     [("json-text", "2026-12-04-local-pilot"), ("native-functions", "2026-12-04-native-tools")],

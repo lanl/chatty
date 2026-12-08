@@ -24,6 +24,18 @@ The raw controller sends chat-completion messages to the named local model and a
 
 The registration may set `tool_protocol` to `native-functions` for a provider with native function calls. This advertises the shell and submission schemas and returns tool results to the model using their call IDs. The default remains the original JSON-text driver. Register protocol changes as separate series.
 
+### Compare discovery with a worked retrieval
+
+Set `comparison` to `worked-retrieval-v1`, `tool_protocol` to `native-functions` and `answer_protocol` to 2. Register the SHA-256 of the custodian's `commitments.json` as `grading_commitments_sha256`. Pass `--sealed PRIVATE` to the planning, registration and run commands. Generate the passage map with `passage_map.py INDEX --evidence-handles` using the Chatty revision under study. Keep the private keys on the controller.
+
+The comparison pairs three repetitions of the nine document questions (54 planned jobs). Each pair uses the same suite image and prebuilt index. The collection and scale tasks belong to separate studies. The unprompted arm starts in a real named corpus with its generated `AGENTS.md` and the installed guide in the user's skills directory. Both arms get the same source catalog, answer example, available commands and retrieval options. Neither evaluation prompt names a suite command or guide.
+
+Before the worked arm, the worker calls the shell once to search an unrelated, bundled history corpus. That container has no evaluation sources. The controller archives the returned call and real result in `lesson.json`. Each worked job starts a fresh conversation containing only this exchange before the evaluation request. Practice time and tokens are recorded separately. Evaluation budgets start fresh and include the practice context in subsequent input-token charges. Unprompted jobs receive no practice messages.
+
+The image built with `discovery.Dockerfile` uses the prior Linux suite image, the three pinned application wheels and `record_cli.py`. In each offline job the three commands on PATH log their arguments, exit status and completion time. The report counts the first exit-zero suite invocation and, separately, an exit-zero `chatty retrieve`. It observes reads of the job's two guide files through access times on fresh tmpfs copies. A successful `chatty skill` also counts as reading the full skill. Direct invocation of an internal executable outside PATH can bypass command logging. Setup and practice calls are excluded. A job without telemetry remains in its arm's denominator with discovery unknown.
+
+Report verified outcomes, both wrong-citation rates, malformed envelopes and time by assigned arm. Show results among jobs that reached retrieval as a descriptive subset. The randomized comparison estimates the effect of exposure to a worked example with this worker. Jobs that choose retrieval can differ from those that do not.
+
 ## Grade submissions
 
 The two December 2026 pilot registrations use LF bytes for their passage maps, scripts and installer. To reproduce those historical revisions on Windows, use `git clone -c core.autocrlf=false https://github.com/lanl/chatty.git` before checking out the registered commit. This preserves the SHA-256 inputs even on revisions that predate the benchmark's checkout rules.
