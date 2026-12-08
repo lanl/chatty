@@ -363,7 +363,7 @@ def test_ask_reserves_correction_space_when_passages_fill_the_window(
     monkeypatch.setattr(
         answer,
         "retrieve_passages",
-        lambda *a, **kw: {
+        lambda *_args, **_kwargs: {
             "results": [
                 {
                     "evidence_handle": "unused",
