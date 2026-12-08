@@ -48,7 +48,9 @@ The first evidence action is required. A worker can follow up with its assigned 
 
 Each request keeps the question, tool and latest evidence. The controller adds recent complete exchanges while their conservatively estimated size fits the loaded context alongside the requested output. If the latest exchange is too long, the controller keeps its native call and tool response paired. It marks shortened arguments and feedback and preserves the leading search hit’s source, evidence handle and text. The transcript records omissions and excerpt lengths. This byte-based bound can remove evidence before a tokenizer would need to.
 
-The last 75 seconds, one context window of cumulative input budget and one full per-response output allowance are reserved for a final answer after an evidence action. A worker that exhausts its tool allowance gets the same final-answer opportunity. Incomplete, truncated and missing answers retain their registered denominator. The custodian uses answer protocol 2 and publishes the pooled and per-arm aggregates alongside the pre-grading records. This comparison estimates the effect of the assigned evidence interface on this model and document set.
+The last 75 seconds, one context window of cumulative input budget and one full per-response output allowance are reserved for a final answer after an evidence action. A worker that exhausts its tool allowance gets the same final-answer opportunity. Incomplete, truncated and missing answers retain their registered denominator. The custodian uses answer protocol 2, retains the pre-grading records and publishes the pooled and per-arm aggregates. This comparison estimates the effect of the assigned evidence interface on this model and document set.
+
+The first run used Gemma 4 with an 8,192-token context and a 3,072-token response allowance. The report includes the registered scores and a separate exploratory audit of Markdown-fenced answers. [Gemma search and shell results](series/2026-12-08-gemma-direct-search/)
 
 ## Grade submissions
 
