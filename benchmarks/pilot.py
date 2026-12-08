@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
+import direct_search
 import discovery
 from answer_protocol import CURRENT_VERSION, EXAMPLE, protocol_version
 from lab import (
@@ -25,6 +26,7 @@ from lab import (
     MODEL_DIRS,
     SEARCH,
     digest,
+    docker,
     laboratory,
     preflight,
     shell,
@@ -114,19 +116,27 @@ def registered_lesson(run: Path, manifest: Record) -> tuple[list[Record], str]:
     return lesson["messages"], checksum
 
 
-def matrix(tasks: list[Record], seed: int, *, worked_retrieval: bool = False) -> list[Record]:
+def matrix(
+    tasks: list[Record],
+    seed: int,
+    *,
+    worked_retrieval: bool = False,
+    arms: tuple[str, str] = ("raw", "suite"),
+) -> list[Record]:
     rng = random.Random(seed)
     if worked_retrieval:
+        arms = discovery.ARMS
+    if arms != ("raw", "suite"):
         tasks = [t for t in tasks if t["category"] != "collection"]
     pairs = [(t["id"], rep) for t in tasks if t["split"] == "pilot" for rep in range(1, 4)]
     rng.shuffle(pairs)
     jobs: list[Record] = []
     for task, rep in pairs:
-        arms = list(discovery.ARMS) if worked_retrieval else ["raw", "suite"]
-        rng.shuffle(arms)
+        ordered = list(arms)
+        rng.shuffle(ordered)
         jobs.extend(
             {"id": f"{task}-{arm}-{rep}", "task": task, "arm": arm, "repetition": rep}
-            for arm in arms
+            for arm in ordered
         )
     return jobs
 
@@ -188,14 +198,17 @@ def freeze(
         raise ValueError("Missing frozen SQLite or FAISS index")
     comparison = spec.get("comparison")
     if comparison is not None and (
-        comparison != discovery.COMPARISON
+        comparison not in (discovery.COMPARISON, direct_search.COMPARISON)
         or not native(spec)
         or protocol_version(spec, default=CURRENT_VERSION) != 2
     ):
-        raise ValueError(
-            "The worked retrieval comparison requires native tools and answer protocol 2"
-        )
-    jobs = matrix(tasks, spec["seed"], worked_retrieval=comparison is not None)
+        raise ValueError("The retrieval comparisons require native tools and answer protocol 2")
+    arms = {
+        discovery.COMPARISON: discovery.ARMS,
+        direct_search.COMPARISON: direct_search.ARMS,
+        None: ("raw", "suite"),
+    }[comparison]
+    jobs = matrix(tasks, spec["seed"], arms=arms)
     version = protocol_version(spec, default=CURRENT_VERSION)
     instructions = answer_instructions(version)
     return {
@@ -225,6 +238,7 @@ def freeze(
                 "answer_protocol.py",
                 "score.py",
                 *(("discovery.py", "discovery.Dockerfile", "record_cli.py") if comparison else ()),
+                *(("direct_search.py",) if comparison == direct_search.COMPARISON else ()),
             )
         },
         "protocol_sha256": digest(HERE.parent / "docs/agent-benchmark-v1.md"),
@@ -234,7 +248,18 @@ def freeze(
                     NATIVE_SYSTEM,
                     instructions,
                     NATIVE_TOOLS,
-                    *([discovery.LESSON] if comparison else []),
+                    *([discovery.LESSON] if comparison == discovery.COMPARISON else []),
+                    *(
+                        [
+                            direct_search.SYSTEM,
+                            direct_search.SCHEMA,
+                            direct_search.EXAMPLE_RECORD,
+                            direct_search.FINAL,
+                            direct_search.SEARCH,
+                        ]
+                        if comparison == direct_search.COMPARISON
+                        else []
+                    ),
                 ]
             )
             if native(spec)
@@ -259,30 +284,35 @@ def prompt(task: Record, arm: str, sources: Record, version: int = 1) -> str:
     return "\n".join((task["id"], task["request"], material, answer_instructions(version)))
 
 
-def model_call(
-    manifest: Record, messages: list[Record], limit: int, seconds: float
-) -> tuple[str | Record, Record]:
-    body: Record = {
+def completion(manifest: Record, options: Record, seconds: float) -> Record:
+    body = {
         "model": manifest["model"],
-        "messages": messages,
         "temperature": manifest["temperature"],
-        "max_tokens": limit,
         "stream": False,
+        **options,
     }
-    if native(manifest):
-        body.update(tools=NATIVE_TOOLS, tool_choice="required", parallel_tool_calls=False)
     request = Request(
         "http://127.0.0.1:1234/v1/chat/completions",
         data=canonical(body),
         headers={"Content-Type": "application/json"},
     )
     with urlopen(request, timeout=max(0.01, seconds)) as response:
-        data = json.load(response)
-    if (
-        manifest.get("comparison") == discovery.COMPARISON
-        and data.get("model") != manifest["model"]
-    ):
+        data: Record = json.load(response)
+    if manifest.get("comparison") and data.get("model") != manifest["model"]:
         raise ValueError("The provider did not return the registered model")
+    return data
+
+
+def model_call(
+    manifest: Record, messages: list[Record], limit: int, seconds: float
+) -> tuple[str | Record, Record]:
+    body: Record = {
+        "messages": messages,
+        "max_tokens": limit,
+    }
+    if native(manifest):
+        body.update(tools=NATIVE_TOOLS, tool_choice="required", parallel_tool_calls=False)
+    data = completion(manifest, body, seconds)
     message = data["choices"][0]["message"]
     if native(manifest):
         return {
@@ -578,16 +608,16 @@ def main() -> None:
     parser.add_argument(
         "--sealed",
         type=Path,
-        help="Verify the registered private grading commitments for worked retrieval.",
+        help="Verify the registered private grading commitments.",
     )
     args = parser.parse_args()
     tasks, sources, _ = load_pack()
     spec = read(args.spec)
-    if spec.get("comparison") == discovery.COMPARISON:
+    if spec.get("comparison") in (discovery.COMPARISON, direct_search.COMPARISON):
         if args.sealed is None or digest(args.sealed / "commitments.json") != spec.get(
             "grading_commitments_sha256"
         ):
-            raise ValueError("Worked retrieval requires the registered grading commitments")
+            raise ValueError("The comparison requires the registered grading commitments")
         load_pack(args.sealed)
     manifest = freeze(spec, tasks, sources, args.index, args.handles)
     if digest(args.weights) != spec["model_sha256"]:
@@ -627,7 +657,11 @@ def main() -> None:
         raise ValueError("Registered run inputs changed")
     by_id = {t["id"]: t for t in tasks}
     collection = next(t for t in tasks if t["category"] == "collection")
-    comparing = manifest.get("comparison") == discovery.COMPARISON
+    worked = manifest.get("comparison") == discovery.COMPARISON
+    direct = manifest.get("comparison") == direct_search.COMPARISON
+    comparing = worked or direct
+    handles = read(args.handles) if comparing else {}
+    recover = direct_search.recover_usage if direct else recover_usage
     with (
         active_run(run),
         tempfile.TemporaryDirectory(prefix="chatty-public-") as temp,
@@ -655,9 +689,36 @@ def main() -> None:
                 trace_cli=True,
             ) as c:
                 evidence = discovery.preflight(
-                    c, {Path(s["path"]).name for s in sources.values()}, read(args.handles)
+                    c, {Path(s["path"]).name for s in sources.values()}, handles
                 )
-            lesson, evidence["lesson_sha256"] = registered_lesson(run, manifest)
+                if direct:
+                    # Exercise the exact evidence interface, including an original source handle.
+                    probe = direct_search.retrieve(c, "calibration", 60, handles)
+                    if not probe["passages"]:
+                        raise ValueError("The real hybrid search returned no preflight passages")
+                    evidence["hybrid_probe"] = probe["passages"][0]["evidence_handle"]
+            if worked:
+                lesson, evidence["lesson_sha256"] = registered_lesson(run, manifest)
+            if direct:
+                with urlopen("http://127.0.0.1:1234/api/v1/models", timeout=10) as response:
+                    evidence["provider"] = direct_search.verify_provider(
+                        manifest, json.load(response)
+                    )
+                with workspace(
+                    "raw", manifest["images"]["raw"], lab, inputs, args.index, args.models, False
+                ) as c:
+                    if set(docker("exec", c, "ls", "-1", "/inputs").decode().splitlines()) != set(
+                        evidence["sources"]
+                    ):
+                        raise ValueError("The shell arm lacks the registered originals")
+                    docker(
+                        "exec",
+                        c,
+                        "sh",
+                        "-c",
+                        "test ! -e /index && ! command -v chatty && ! command -v litkit",
+                    )
+
         else:
             evidence = preflight(
                 manifest["images"], lab, inputs, args.index, args.models, collection, sources
@@ -676,7 +737,7 @@ def main() -> None:
                     {
                         "job_id": job["id"],
                         "termination": "controller_interrupted",
-                        "usage": recover_usage(out),
+                        "usage": recover(out),
                     },
                 )
                 continue
@@ -685,7 +746,9 @@ def main() -> None:
             setup = time.monotonic()
             start = None
             try:
-                image_arm = "suite" if comparing else job["arm"]
+                image_arm = (
+                    ("raw" if job["arm"] == "shell" else "suite") if comparing else job["arm"]
+                )
                 with workspace(
                     image_arm,
                     manifest["images"][image_arm],
@@ -694,12 +757,12 @@ def main() -> None:
                     args.index,
                     args.models,
                     task["category"] == "collection",
-                    trace_cli=comparing,
+                    trace_cli=worked,
                 ) as c:
-                    container_start = discovery.prepare_job(c) if comparing else 0.0
+                    container_start = (
+                        discovery.prepare_job(c) if worked or job["arm"] == "search" else 0.0
+                    )
                     if job["arm"] == "suite":
-                        from lab import docker
-
                         docker(
                             "exec",
                             c,
@@ -708,17 +771,32 @@ def main() -> None:
                             "cp /opt/chatty-suite/runtimes/*/lib/python*/site-packages/chatty/agent_skill/SKILL.md /work/SKILL.md",
                         )
                     start = time.monotonic()
-                    record = run_job(
-                        job,
-                        task,
-                        sources,
-                        manifest,
-                        c,
-                        out,
-                        start,
-                        lesson=lesson if job["arm"] == "worked" else None,
-                    )
-                    if comparing:
+                    if direct:
+                        record = direct_search.run_job(
+                            job,
+                            task,
+                            sources,
+                            manifest,
+                            c,
+                            out,
+                            start,
+                            handles,
+                            NATIVE_TOOLS[0],
+                            completion,
+                            save,
+                        )
+                    else:
+                        record = run_job(
+                            job,
+                            task,
+                            sources,
+                            manifest,
+                            c,
+                            out,
+                            start,
+                            lesson=lesson if job["arm"] == "worked" else None,
+                        )
+                    if worked:
                         discovery.record_observation(record, c, container_start)
             except Exception as exc:
                 detail = (
@@ -730,7 +808,7 @@ def main() -> None:
                 record = {
                     "termination": "harness_error",
                     "detail": detail,
-                    "usage": recover_usage(out),
+                    "usage": recover(out),
                     "elapsed_seconds": 0 if start is None else time.monotonic() - start,
                 }
             record["setup_seconds"] = (start or time.monotonic()) - setup

@@ -456,14 +456,20 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
     by_task = {t["id"]: t for t in tasks}
     manifest = read(run / "manifest.json")
     version = protocol_version(manifest)
-    from discovery import ARMS, COMPARISON
+    import direct_search
+    import discovery
 
-    comparing = manifest.get("comparison") == COMPARISON
+    comparison = manifest.get("comparison")
+    comparing = comparison in (discovery.COMPARISON, direct_search.COMPARISON)
     if comparing and hashlib.sha256(
         (sealed / "commitments.json").read_bytes()
     ).hexdigest() != manifest.get("grading_commitments_sha256"):
         raise ValueError("Private grading commitments differ from the discovery registration")
-    eligible_arms = ARMS if comparing else ("raw", "suite")
+    eligible_arms = {
+        discovery.COMPARISON: discovery.ARMS,
+        direct_search.COMPARISON: direct_search.ARMS,
+        None: ("raw", "suite"),
+    }[comparison]
     handle_path = run / "handles.json"
     handles = read(handle_path) if handle_path.is_file() else {}
     if (
@@ -531,12 +537,12 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
                 task,
                 keys[job["task"]],
                 available,
-                handles if job["arm"] != "raw" else {},
+                handles if job["arm"] not in ("raw", "shell") else {},
                 decisions,
                 version,
             )
         )
-        if comparing:
+        if comparison == discovery.COMPARISON:
             jobs[-1]["discovery"] = record.get("discovery")
 
     def group(fields: tuple[str, ...]) -> Record:
