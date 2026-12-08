@@ -1,0 +1,259 @@
+{
+  "models": {
+    "gemma": {
+      "mcp": {
+        "counts": {
+          "abstentions": 1,
+          "audited_claims_with_alternate_quote_field": 9,
+          "claims": 9,
+          "claims_audited_from_invalid_answers": 9,
+          "factual_finals": 0,
+          "http_or_transport_errors": 0,
+          "input_tokens": 23416,
+          "jobs_with_alternate_quote_field": 7,
+          "jobs_with_audited_invalid_answer": 7,
+          "jobs_with_claims": 7,
+          "jobs_with_timeout": 0,
+          "output_tokens": 8694,
+          "provider_requests": 38,
+          "quote_in_source": 9,
+          "requests_with_reported_usage": 38,
+          "resolvable": 9,
+          "supported": 9,
+          "valid": 1,
+          "verified_abstentions": 0,
+          "verified_finals": 0,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0
+        },
+        "elapsed_jobs": 12,
+        "first_choice": {
+          "retrieve": 9,
+          "shell": 3
+        },
+        "median_seconds_to_verified_final": null,
+        "median_total_seconds": 20.8607966870768,
+        "planned": 12,
+        "retrieval": {
+          "any_retrieve_attempt_jobs": 12,
+          "any_retrieve_success_jobs": 12,
+          "jobs_with_failed_action": 1,
+          "jobs_without_recorded_action_attempts": 0,
+          "native_attempt_jobs": 12,
+          "native_attempts": 23,
+          "native_success_jobs": 12,
+          "native_successes": 23,
+          "retrieve_identifiable_passage_displays": 62,
+          "retrieve_jobs_with_displayed_passages": 12,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 2,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_success_jobs": 0,
+          "shell_retrieve_successes": 0,
+          "shell_telemetry_missing_jobs": 0,
+          "verified_among_successful_retrieval_jobs": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0
+      },
+      "paired_verified_finals": {
+        "both": 0,
+        "mcp_only": 0,
+        "neither": 10,
+        "shell_only": 2
+      },
+      "shell": {
+        "counts": {
+          "abstentions": 4,
+          "audited_claims_with_alternate_quote_field": 9,
+          "claims": 9,
+          "claims_audited_from_invalid_answers": 9,
+          "factual_finals": 0,
+          "http_or_transport_errors": 0,
+          "input_tokens": 24233,
+          "jobs_with_alternate_quote_field": 7,
+          "jobs_with_audited_invalid_answer": 7,
+          "jobs_with_claims": 7,
+          "jobs_with_timeout": 0,
+          "output_tokens": 11110,
+          "provider_requests": 56,
+          "quote_in_source": 6,
+          "requests_with_reported_usage": 56,
+          "resolvable": 9,
+          "supported": 7,
+          "valid": 4,
+          "verified_abstentions": 2,
+          "verified_finals": 2,
+          "wrong_citation_claims": 3,
+          "wrong_citation_jobs": 2
+        },
+        "elapsed_jobs": 12,
+        "first_choice": {
+          "shell": 12
+        },
+        "median_seconds_to_verified_final": 30.954495354089886,
+        "median_total_seconds": 29.281338082975708,
+        "planned": 12,
+        "retrieval": {
+          "any_retrieve_attempt_jobs": 0,
+          "any_retrieve_success_jobs": 0,
+          "jobs_with_failed_action": 8,
+          "jobs_without_recorded_action_attempts": 0,
+          "native_attempt_jobs": 0,
+          "native_attempts": 0,
+          "native_success_jobs": 0,
+          "native_successes": 0,
+          "retrieve_identifiable_passage_displays": 0,
+          "retrieve_jobs_with_displayed_passages": 0,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 11,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_success_jobs": 0,
+          "shell_retrieve_successes": 0,
+          "shell_telemetry_missing_jobs": 0,
+          "verified_among_successful_retrieval_jobs": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "wrong_citation_claim_rate": 0.3333333333333333,
+        "wrong_citation_job_rate": 0.16666666666666666
+      }
+    },
+    "gpt": {
+      "mcp": {
+        "counts": {
+          "abstentions": 1,
+          "audited_claims_with_alternate_quote_field": 0,
+          "claims": 8,
+          "claims_audited_from_invalid_answers": 0,
+          "factual_finals": 6,
+          "http_or_transport_errors": 0,
+          "input_tokens": 19081,
+          "jobs_with_alternate_quote_field": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "jobs_with_claims": 6,
+          "jobs_with_timeout": 0,
+          "output_tokens": 2264,
+          "provider_requests": 33,
+          "quote_in_source": 8,
+          "requests_with_reported_usage": 33,
+          "resolvable": 8,
+          "supported": 8,
+          "valid": 7,
+          "verified_abstentions": 1,
+          "verified_finals": 7,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0
+        },
+        "elapsed_jobs": 12,
+        "first_choice": {
+          "retrieve": 12
+        },
+        "median_seconds_to_verified_final": 9.664233667077497,
+        "median_total_seconds": 9.866167437518016,
+        "planned": 12,
+        "retrieval": {
+          "any_retrieve_attempt_jobs": 12,
+          "any_retrieve_success_jobs": 12,
+          "jobs_with_failed_action": 2,
+          "jobs_without_recorded_action_attempts": 0,
+          "native_attempt_jobs": 12,
+          "native_attempts": 15,
+          "native_success_jobs": 12,
+          "native_successes": 15,
+          "retrieve_identifiable_passage_displays": 45,
+          "retrieve_jobs_with_displayed_passages": 12,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 2,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_success_jobs": 0,
+          "shell_retrieve_successes": 0,
+          "shell_telemetry_missing_jobs": 0,
+          "verified_among_successful_retrieval_jobs": 7
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0
+      },
+      "paired_verified_finals": {
+        "both": 1,
+        "mcp_only": 6,
+        "neither": 4,
+        "shell_only": 1
+      },
+      "shell": {
+        "counts": {
+          "abstentions": 5,
+          "audited_claims_with_alternate_quote_field": 0,
+          "claims": 2,
+          "claims_audited_from_invalid_answers": 0,
+          "factual_finals": 2,
+          "http_or_transport_errors": 0,
+          "input_tokens": 25534,
+          "jobs_with_alternate_quote_field": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "jobs_with_claims": 2,
+          "jobs_with_timeout": 0,
+          "output_tokens": 2785,
+          "provider_requests": 64,
+          "quote_in_source": 2,
+          "requests_with_reported_usage": 64,
+          "resolvable": 2,
+          "supported": 2,
+          "valid": 7,
+          "verified_abstentions": 0,
+          "verified_finals": 2,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0
+        },
+        "elapsed_jobs": 12,
+        "first_choice": {
+          "shell": 12
+        },
+        "median_seconds_to_verified_final": 4.692640750086866,
+        "median_total_seconds": 7.6083687709178776,
+        "planned": 12,
+        "retrieval": {
+          "any_retrieve_attempt_jobs": 0,
+          "any_retrieve_success_jobs": 0,
+          "jobs_with_failed_action": 9,
+          "jobs_without_recorded_action_attempts": 0,
+          "native_attempt_jobs": 0,
+          "native_attempts": 0,
+          "native_success_jobs": 0,
+          "native_successes": 0,
+          "retrieve_identifiable_passage_displays": 0,
+          "retrieve_jobs_with_displayed_passages": 0,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 12,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_success_jobs": 0,
+          "shell_retrieve_successes": 0,
+          "shell_telemetry_missing_jobs": 0,
+          "verified_among_successful_retrieval_jobs": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0
+      }
+    }
+  },
+  "study": "choice",
+  "usd": 0
+}

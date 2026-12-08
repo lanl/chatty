@@ -78,6 +78,10 @@ def summarize_arm(
             and r["status"] == "completed"
         )
         counts["valid"] += valid
+        if study == "choice":
+            recovered = row.get("recovered_quote_fields", 0)
+            counts["audited_claims_with_alternate_quote_field"] += recovered
+            counts["jobs_with_alternate_quote_field"] += bool(recovered)
         claims = d["claims"] if d else []
         counts["claims"] += len(claims)
         counts["jobs_with_claims"] += bool(claims)

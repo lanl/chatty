@@ -1,0 +1,80 @@
+{
+  "current": {
+    "counts": {
+      "planned_factual": 5,
+      "index_all_requirements": 5,
+      "candidates_all_requirements": 4,
+      "packed_all_requirements": 4,
+      "prompt_all_requirements": 4,
+      "planned_absence": 1,
+      "index_absence_source_seen": 1,
+      "index_absence_all_source_chunks": 1,
+      "candidates_absence_source_seen": 0,
+      "candidates_absence_all_source_chunks": 0,
+      "packed_absence_source_seen": 0,
+      "packed_absence_all_source_chunks": 0,
+      "prompt_absence_source_seen": 0,
+      "prompt_absence_all_source_chunks": 0
+    },
+    "queries": 6,
+    "completed_queries": 6,
+    "jobs_with_unknown_query_counts": 0,
+    "timed_jobs": 6,
+    "candidate_passages": 18,
+    "prompt_passages": 16,
+    "prompt_text_characters": 2915,
+    "median_retrieval_seconds": 0.5638916665920988
+  },
+  "wider": {
+    "counts": {
+      "planned_factual": 5,
+      "index_all_requirements": 5,
+      "candidates_all_requirements": 5,
+      "packed_all_requirements": 4,
+      "prompt_all_requirements": 4,
+      "planned_absence": 1,
+      "index_absence_source_seen": 1,
+      "index_absence_all_source_chunks": 1,
+      "candidates_absence_source_seen": 1,
+      "candidates_absence_all_source_chunks": 0,
+      "packed_absence_source_seen": 1,
+      "packed_absence_all_source_chunks": 0,
+      "prompt_absence_source_seen": 1,
+      "prompt_absence_all_source_chunks": 0
+    },
+    "queries": 6,
+    "completed_queries": 6,
+    "jobs_with_unknown_query_counts": 0,
+    "timed_jobs": 6,
+    "candidate_passages": 48,
+    "prompt_passages": 30,
+    "prompt_text_characters": 5308,
+    "median_retrieval_seconds": 0.5566422078991309
+  },
+  "followup": {
+    "counts": {
+      "planned_factual": 5,
+      "index_all_requirements": 5,
+      "candidates_all_requirements": 4,
+      "packed_all_requirements": 4,
+      "prompt_all_requirements": 4,
+      "planned_absence": 1,
+      "index_absence_source_seen": 1,
+      "index_absence_all_source_chunks": 1,
+      "candidates_absence_source_seen": 0,
+      "candidates_absence_all_source_chunks": 0,
+      "packed_absence_source_seen": 0,
+      "packed_absence_all_source_chunks": 0,
+      "prompt_absence_source_seen": 0,
+      "prompt_absence_all_source_chunks": 0
+    },
+    "queries": 12,
+    "completed_queries": 12,
+    "jobs_with_unknown_query_counts": 0,
+    "timed_jobs": 6,
+    "candidate_passages": 28,
+    "prompt_passages": 24,
+    "prompt_text_characters": 3668,
+    "median_retrieval_seconds": 1.0625826044706628
+  }
+}

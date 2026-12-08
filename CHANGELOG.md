@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Laptop evaluations of cited answers, evidence coverage and optional MCP retrieval with Gemma 4 and GPT-OSS. [Methods and aggregate results](benchmarks/series/2026-12-08-laptop-followups/)
+
 ### Fixed
 
 - On Windows, the laptop suite installer's `-Uninstall` and `-Clean` wait up to 90 seconds for Chatty programs running from the files they remove, such as the search worker, to exit, and otherwise stop without changing anything. First shipped in laptop suite 2026.12.4.

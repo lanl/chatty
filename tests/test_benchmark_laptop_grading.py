@@ -188,3 +188,28 @@ def test_audit_keeps_visible_citations_and_bounds_model_supplied_keys(
         counts["first_choice"] == {"invalid": 1}
         and counts["retrieval"]["jobs_without_recorded_action_attempts"] == 0
     )
+
+
+@pytest.mark.parametrize("alias", ["verbatim_quote", "verbatim"])
+def test_malformed_choice_exposes_its_actual_quotation_without_becoming_valid(
+    monkeypatch: pytest.MonkeyPatch, alias: str
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_choice import decode
+    from laptop_grading import packet
+
+    raw = json.dumps(
+        {
+            "claims": [
+                {"statement": "A finding.", "source": "field.xml", alias: "A direct quotation."}
+            ]
+        }
+    )
+    assert decode(raw) is None
+    case = packet(
+        {"study": "choice", "question": "Question"},
+        {"raw_answer": raw, "answer": None},
+        [],
+        {"requirements": [{"fact": "required"}], "absence_sources": []},
+    )
+    assert case and case["claims"][0]["quote"] == "A direct quotation."

@@ -1,0 +1,8 @@
+{
+  "absence_jobs": 3,
+  "factual_jobs": 24,
+  "all_reference_quotes_in_returned_feedback": 18,
+  "all_reference_quotes_in_final_prompt": 18,
+  "verified_with_all_reference_quotes": 3,
+  "all_reference_quotes_in_index": 24
+}

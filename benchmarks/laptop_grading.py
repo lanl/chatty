@@ -103,7 +103,8 @@ def identifiable_claims(data: Any) -> list[Record]:
                 isinstance(node.get("source"), str)
                 and node["source"].strip()
                 and any(
-                    isinstance(node.get(k), str) and node[k].strip() for k in ("statement", "quote")
+                    isinstance(node.get(k), str) and node[k].strip()
+                    for k in ("statement", "quote", "verbatim_quote", "verbatim")
                 )
             ):
                 found.append(node)
@@ -128,6 +129,25 @@ def source_identity(raw: str) -> Record:
         in {k, Path(v["path"]).name, "/inputs/" + Path(v["path"]).name, *v.get("aliases", [])}
     ]
     return {"document": matches[0]} if len(matches) == 1 else {"unresolved_source": raw}
+
+
+def malformed_claims(raw: str) -> list[Record]:
+    try:
+        data = json.loads(unfence(raw))
+    except (ValueError, RecursionError):
+        return []
+    return identifiable_claims(data)
+
+
+def recovered_quote(original: Record) -> str | None:
+    if isinstance(original.get("quote"), str) and original["quote"].strip():
+        return None
+    alternatives = {
+        original[k]
+        for k in ("verbatim_quote", "verbatim")
+        if isinstance(original.get(k), str) and original[k].strip()
+    }
+    return alternatives.pop() if len(alternatives) == 1 else None
 
 
 def grading_fields(original: Record) -> Record:
@@ -175,6 +195,11 @@ def grading_fields(original: Record) -> Record:
         return value
 
     fields = {k: clean(original[k], k == "conditions") for k in allowed if k in original}
+    # The registered parser still requires 'quote'. The citation audit must show
+    # the grader an identifiable verbatim quotation even if the field was misnamed.
+    alternate = recovered_quote(original)
+    if alternate is not None:
+        fields["quote"] = alternate
     fields["citation"] = source_identity(original["source"])
     return fields
 
@@ -187,12 +212,7 @@ def packet(job: Record, result: Record, events: list[Record], ref: Record) -> Re
     elif not fixed:
         # A malformed visible envelope can still expose scorable citations. It can
         # never earn a verified final. Product errors expose no claims to the user.
-        raw = (result.get("raw_answer") or "").strip()
-        try:
-            data = json.loads(unfence(raw))
-        except (ValueError, RecursionError):
-            return None
-        claims = identifiable_claims(data)
+        claims = malformed_claims(result.get("raw_answer") or "")
         if not claims:
             return None
     else:
@@ -254,7 +274,21 @@ def collect(study: str, run: Path, refs: Record) -> tuple[Record, list[Record]]:
             if item is not None:
                 key = digest(json.dumps(item, sort_keys=True, ensure_ascii=False).encode())
                 pending[key] = item
-            rows.append({"job": job, "result": rec, "events": events, "key": key})
+            recovered = 0
+            if study == "choice" and rec.get("answer") is None:
+                recovered = sum(
+                    recovered_quote(c) is not None
+                    for c in malformed_claims(rec.get("raw_answer") or "")
+                )
+            rows.append(
+                {
+                    "job": job,
+                    "result": rec,
+                    "events": events,
+                    "key": key,
+                    "recovered_quote_fields": recovered,
+                }
+            )
     return dict(sorted(pending.items())), rows
 
 
