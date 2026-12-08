@@ -46,6 +46,8 @@ The nine public document questions run in 27 randomized pairs. One arm gets ordi
 
 The first evidence action is required. A worker can follow up with its assigned tool or return a plain JSON answer. Both arms receive identical question, catalog and answer instructions. The controller saves the original visible answer bytes and records the provider finish reason, prompt tokens, output tokens, reported reasoning tokens, failed actions and returned passage counts. Reasoning tokens count against the response allowance. A successful search can return zero passages. Records distinguish jobs that actually obtained passages.
 
+Each request keeps the question, tool and latest evidence. The controller adds recent complete exchanges while their conservatively estimated size fits the loaded context alongside the requested output. If the latest exchange is too long, the next request receives an explicitly marked excerpt of its actual output. The transcript records omissions and excerpt lengths. This byte-based bound can remove evidence before a tokenizer would need to.
+
 The last 75 seconds, one context window of cumulative input budget and one full per-response output allowance are reserved for a final answer after an evidence action. A worker that exhausts its tool allowance gets the same final-answer opportunity. Incomplete, truncated and missing answers retain their registered denominator. The custodian uses answer protocol 2 and publishes the pooled and per-arm aggregates alongside the pre-grading records. This comparison estimates the effect of the assigned evidence interface on this model and document set.
 
 ## Grade submissions

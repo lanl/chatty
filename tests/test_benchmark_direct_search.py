@@ -66,9 +66,9 @@ def test_assigned_evidence_then_plain_answer(
     manifest = {
         "budgets": {
             "seconds": 200,
-            "context_length": 40,
+            "context_length": 8192,
             "per_call_output": 30,
-            "input_tokens": 400,
+            "input_tokens": 65536,
             "output_tokens": 200,
             "tool_calls": 2,
         }
@@ -93,6 +93,7 @@ def test_assigned_evidence_then_plain_answer(
     )
     assert record["usage"] == direct_search.recover_usage(tmp_path)
     assert record["usage"]["successful_calls"] == 1 and record["usage"]["evidence_calls"] == 1
+    assert record["usage"]["rejected_actions"] == 1 and record["usage"]["tool_errors"] == 0
     assert record["usage"]["reasoning_tokens"] == 6 and record["usage"]["tool_calls"] == 2
 
 
@@ -154,4 +155,184 @@ def test_provider_requires_registered_loaded_instance(monkeypatch: pytest.Monkey
     with pytest.raises(ValueError, match="context"):
         direct_search.verify_provider(
             {**manifest, "budgets": {"context_length": 4096}}, {"models": [model]}
+        )
+
+
+@pytest.mark.parametrize("partial", ["", '{"task":'])
+def test_reserved_answer_after_a_truncated_research_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, partial: str
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import direct_search
+    from pilot import NATIVE_TOOLS, save
+
+    choices: list[str] = []
+    now = 0.0
+
+    def clock() -> float:
+        nonlocal now
+        result = now
+        now += 0.001
+        return result
+
+    monkeypatch.setattr(direct_search, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(
+        direct_search, "evidence_call", lambda *_: {"feedback": "a passage", "tool_success": True}
+    )
+    answer = '{"task":"toy","status":"not_found","reason":"r","searched":["q"]}'
+
+    def model(_spec: Any, options: Any, _seconds: float) -> dict[str, Any]:
+        nonlocal now
+        choices.append(options["tool_choice"])
+        finish = "stop"
+        msg: dict[str, Any] = {"content": answer}
+        if len(choices) == 1:
+            msg = {
+                "tool_calls": [
+                    {
+                        "type": "function",
+                        "id": "1",
+                        "function": {"name": "retrieve", "arguments": '{"query":"q"}'},
+                    }
+                ]
+            }
+        elif len(choices) == 2:
+            msg = {"content": partial}
+            finish = "length"
+        else:
+            now = 239.9999
+        return {
+            "choices": [{"message": msg, "finish_reason": finish}],
+            "usage": {"prompt_tokens": 8, "completion_tokens": 5},
+        }
+
+    spec = {
+        "budgets": {
+            "seconds": 240,
+            "input_tokens": 65536,
+            "output_tokens": 200,
+            "context_length": 8192,
+            "per_call_output": 30,
+            "tool_calls": 12,
+        }
+    }
+    record = direct_search.run_job(
+        {"id": "t", "arm": "search"},
+        {"id": "toy", "request": "q"},
+        {},
+        spec,
+        "unused",
+        tmp_path,
+        0,
+        {},
+        NATIVE_TOOLS[0],
+        model,
+        save,
+    )
+    receipts = [json.loads(p.read_text()) for p in sorted(tmp_path.glob("receipt-*.json"))]
+    assert choices == ["required", "auto", "none"] and record["termination"] == "completed"
+    assert [r["answer"] for r in receipts] == ([partial, answer] if partial else [answer])
+    assert (
+        receipts[-1]["elapsed"] == 239.9999
+        and receipts[-1]["elapsed"] <= spec["budgets"]["seconds"]
+    )
+    assert (
+        direct_search.recover_usage(tmp_path) == record["usage"]
+        and record["usage"]["length_stops"] == 1
+    )
+
+
+def test_window_retains_bounded_latest_evidence_and_complete_older_exchanges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import direct_search
+
+    base = [{"role": "system", "content": "system"}, {"role": "user", "content": "task"}]
+    turns: list[list[dict[str, Any]]] = [
+        [
+            {"role": "assistant", "tool_calls": [{"id": str(i)}]},
+            {"role": "tool", "tool_call_id": str(i), "content": str(i) * 2000},
+        ]
+        for i in range(5)
+    ]
+    original = json.dumps(turns)
+    messages, desc = direct_search.fit_window(base, turns, 4, True, direct_search.SEARCH, 5120)
+    assert messages[:2] == base and messages[-1]["content"] == direct_search.FINAL
+    assert turns[4][-1] in messages and desc["omitted_turns"] and desc["input_upper_bound"] <= 5120
+    turns[4][-1]["content"] = "🦉" * 3000
+    messages, desc = direct_search.fit_window(base, turns, 4, False, direct_search.SEARCH, 5120)
+    n = desc["excerpt"]["retained_characters"]
+    assert (
+        0 < n < 3000
+        and messages[-1]["content"].endswith("🦉" * n)
+        and desc["input_upper_bound"] <= 5120
+    )
+    assert (
+        json.dumps(turns[:4]) == json.dumps(json.loads(original)[:4])
+        and len(turns[4][-1]["content"]) == 3000
+    )
+
+
+def test_atomic_receipts_are_complete_and_never_overwritten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from pilot import save
+
+    path = tmp_path / "result.json"
+    with pytest.raises(TypeError):
+        save(path, object())
+    assert not path.exists()
+    save(path, {"round": 1})
+    with pytest.raises(FileExistsError):
+        save(path, {"round": 2})
+    assert json.loads(path.read_text()) == {"round": 1}
+
+
+@pytest.mark.parametrize("paraphrase", [False, True])
+def test_requested_table_cell_requires_submitted_locator_in_both_grading_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, paraphrase: bool
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from score import score_claim
+
+    original = tmp_path / "fixture.xml"
+    original.write_text(
+        "<article><body><sec><title>Sizes</title><table-wrap><label>Table 1</label><table><tr><th>Row</th><th>Length</th></tr><tr><td>A</td><td>17</td></tr><tr><td>B</td><td>23</td></tr></table></table-wrap></sec></body></article>"
+    )
+    a = {"label": "Table 1", "row": "A", "column": "Length"}
+    b = {**a, "row": "B"}
+    loc = {"xml_section": ["Sizes"], "table": a}
+    source = {"paper": {"path": str(original)}}
+    handles = {
+        "fixture": {"source": "paper", "locators": [loc, {**loc, "table": b}], "text": "A 17 B 23"}
+    }
+    key = {
+        "claims": [{"source": "paper", "locator": loc, "quote": "17", "answer": "Length A is 17."}]
+    }
+    claim = {
+        "source": "paper",
+        "locator": {"handle": "fixture"},
+        "quote": "17",
+        "statement": "A has length 17." if paraphrase else "Length A is 17.",
+    }
+    decisions = {
+        "row": {
+            "verdict": "supported",
+            "reason": "The cited original supports the paraphrase.",
+            "key_index": 0,
+        }
+    }
+    assert score_claim(claim, key, source, handles, decisions, "row")["verdict"] == "supported"
+    strict = {**key, "require_table_cell": True}
+    assert score_claim(claim, strict, source, handles, decisions, "row")["verdict"] == "incomplete"
+    for explicit in (loc, {"handle": "fixture", "table": a}):
+        assert (
+            score_claim({**claim, "locator": explicit}, strict, source, handles, decisions, "row")[
+                "verdict"
+            ]
+            == "supported"
         )

@@ -101,14 +101,23 @@ def counters() -> dict[str, int]:
         "tool_errors": 0,
         "tool_calls": 0,
         "evidence_calls": 0,
+        "rejected_actions": 0,
         "successful_calls": 0,
         "passages_returned": 0,
         "length_stops": 0,
+        "compacted_requests": 0,
+        "excerpted_requests": 0,
     }
 
 
 def account(event: Record, usage: dict[str, int]) -> None:
     """Use the same accounting for live jobs and interrupted transcripts."""
+    if "request" in event:
+        window = event["request"]["window"]
+        usage["compacted_requests"] += int(
+            bool(window["omitted_turns"]) or window["excerpt"] is not None
+        )
+        usage["excerpted_requests"] += int(window["excerpt"] is not None)
     if "billed" in event:
         billed = event["billed"]
         usage["input_tokens"] += billed["prompt_tokens"]
@@ -120,6 +129,7 @@ def account(event: Record, usage: dict[str, int]) -> None:
     if "action" in event:
         usage["tool_calls"] += 1
         usage["evidence_calls"] += int(bool(event["action"]))
+        usage["rejected_actions"] += int(not event["action"])
     if "tool_success" in event:
         usage["successful_calls"] += int(event["tool_success"])
         usage["tool_errors"] += int(not event["tool_success"])
@@ -178,6 +188,65 @@ def evidence_call(container: str, name: str, value: str, seconds: float, handles
         }
 
 
+def input_bound(messages: list[Record], tool: Record) -> int:
+    # Gemma 4 uses byte fallback. ASCII serialization also upper-bounds the UTF-8
+    # payload after escaping. Allow for the pinned template's tool and role markers.
+    payload = json.dumps([messages, tool], ensure_ascii=True, separators=(",", ":"))
+    return len(payload) + 512 + 32 * len(messages)
+
+
+def fit_window(
+    base: list[Record],
+    turns: list[list[Record]],
+    last_evidence: int | None,
+    final: bool,
+    tool: Record,
+    capacity: int,
+) -> tuple[list[Record], Record]:
+    tail = [{"role": "user", "content": FINAL}] if final else []
+    kept: dict[int, list[Record]] = {}
+
+    def render() -> list[Record]:
+        return [*base, *(m for i in sorted(kept) for m in kept[i]), *tail]
+
+    if input_bound(render(), tool) > capacity:
+        raise ValueError("Registered window cannot fit the question and response allowance")
+    shortened = None
+    if last_evidence is not None:
+        kept[last_evidence] = turns[last_evidence]
+        if input_bound(render(), tool) > capacity:
+            # Preserve the authority of the observation and the full history on disk.
+            # An explicit excerpt quotes actual output if its native exchange is too large.
+            output = turns[last_evidence][-1]["content"]
+            intro = "Quoted output from the most recent evidence call (partial):\n"
+            excerpt = {"role": "user", "content": intro}
+            kept[last_evidence] = [excerpt]
+            if input_bound(render(), tool) > capacity:
+                raise ValueError("No context room for the latest evidence")
+            low, high = 0, len(output)
+            while low < high:
+                mid = (low + high + 1) // 2
+                excerpt["content"] = intro + output[:mid]
+                if input_bound(render(), tool) <= capacity:
+                    low = mid
+                else:
+                    high = mid - 1
+            excerpt["content"] = intro + output[:low]
+            shortened = {"turn": last_evidence + 1, "retained_characters": low}
+    for i in reversed(range(len(turns))):
+        if i == last_evidence:
+            continue
+        kept[i] = turns[i]
+        if input_bound(render(), tool) > capacity:
+            del kept[i]
+    messages = render()
+    return messages, {
+        "input_upper_bound": input_bound(messages, tool),
+        "omitted_turns": [i + 1 for i in range(len(turns)) if i not in kept],
+        "excerpt": shortened,
+    }
+
+
 def run_job(
     job: Record,
     task: Record,
@@ -206,13 +275,16 @@ def run_job(
             EXAMPLE_RECORD,
         )
     )
-    messages: list[Record] = [
+    base: list[Record] = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": question},
     ]
+    turns: list[list[Record]] = []
+    last_evidence = None
     usage = counters()
     attempted = False
-    research_timed_out = False
+    force_final = False
+    receipt_count = 0
 
     def log(event: Record) -> None:
         account(event, usage)
@@ -222,7 +294,7 @@ def run_job(
                 + "\n"
             )
 
-    log({"messages": messages, "tool": tool})
+    log({"messages": base, "tool": tool})
     while True:
         remaining = deadline - time.monotonic()
         room = budgets["output_tokens"] - usage["output_tokens"]
@@ -231,7 +303,7 @@ def run_job(
             reason = "timeout" if remaining <= 0 else "token_budget"
             break
         final = (
-            research_timed_out
+            force_final
             or usage["tool_calls"] >= budgets["tool_calls"]
             or remaining <= ANSWER_SECONDS
             or room <= budgets["per_call_output"]
@@ -244,9 +316,10 @@ def run_job(
         allowance = min(
             budgets["per_call_output"], room if final else room - budgets["per_call_output"]
         )
-        if final:
-            messages.append({"role": "user", "content": FINAL})
-        log({"request": {"tool_choice": choice, "max_tokens": allowance}})
+        messages, window = fit_window(
+            base, turns, last_evidence, final, tool, budgets["context_length"] - allowance
+        )
+        log({"request": {"tool_choice": choice, "max_tokens": allowance, "window": window}})
         try:
             response = completion(
                 manifest,
@@ -265,10 +338,11 @@ def run_job(
                 isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError)
             )
             if timeout and attempted and not final and time.monotonic() < deadline:
-                research_timed_out = True
+                force_final = True
                 continue
             reason = "timeout" if timeout or time.monotonic() >= deadline else "provider_error"
             break
+        received = time.monotonic()
         turn = response["choices"][0]
         raw = turn["message"]
         billed = response["usage"]
@@ -278,11 +352,16 @@ def run_job(
             message["tool_calls"] = calls
         log({"assistant": message, "billed": billed, "finish": turn.get("finish_reason")})
         if (
-            time.monotonic() > deadline
+            billed["prompt_tokens"] > window["input_upper_bound"]
+            or billed["prompt_tokens"] + allowance > budgets["context_length"]
+        ):
+            raise ValueError("Observed prompt exceeds the registered context bound")
+        if (
+            received > deadline
             or usage["input_tokens"] > budgets["input_tokens"]
             or usage["output_tokens"] > budgets["output_tokens"]
         ):
-            reason = "timeout" if time.monotonic() > deadline else "token_budget"
+            reason = "timeout" if received > deadline else "token_budget"
             break
         if (
             not calls
@@ -290,16 +369,22 @@ def run_job(
             and (message["content"] or final or turn.get("finish_reason") == "length")
         ):
             if message["content"]:
+                receipt_count += 1
                 save(
-                    out / "receipt-0001.json",
+                    out / f"receipt-{receipt_count:04d}.json",
                     {
                         "job_id": job["id"],
-                        "sequence": 1,
-                        "elapsed": time.monotonic() - start,
+                        "sequence": receipt_count,
+                        "elapsed": received - start,
                         "answer": message["content"],
                         "files": [],
                     },
                 )
+            if turn.get("finish_reason") == "length" and not final:
+                if message["content"]:
+                    turns.append([message])
+                force_final = True
+                continue
             reason = (
                 "output_limit"
                 if turn.get("finish_reason") == "length"
@@ -311,33 +396,31 @@ def run_job(
         if final:
             reason = "invalid_final"
             break
-        valid_ids = [c.get("id") for c in calls if isinstance(c, dict)]
-        if (
-            not calls
-            or len(valid_ids) != len(calls)
-            or not all(isinstance(i, str) and i for i in valid_ids)
-            or len(set(valid_ids)) != len(valid_ids)
-        ):
-            log({"action": [], "feedback": "Call the single available evidence tool."})
-            if message["content"]:
-                messages.append({"role": "assistant", "content": message["content"]})
-            messages.append({"role": "user", "content": "Call the single available evidence tool."})
-            continue
-        messages.append(message)
         name = tool["function"]["name"]
-        value = tool_argument(calls, name, arg)
+        valid_call = (
+            isinstance(calls, list)
+            and len(calls) == 1
+            and isinstance(calls[0], dict)
+            and isinstance(calls[0].get("id"), str)
+            and bool(calls[0]["id"])
+        )
+        value = tool_argument(calls, name, arg) if valid_call else None
         log({"action": [name] if value is not None else []})
         if value is None:
-            observed = {"feedback": f"Call {name} with a nonempty string in {arg}."}
-        else:
-            attempted = True
-            observed = evidence_call(
-                container, name, value, deadline - ANSWER_SECONDS - time.monotonic(), handles
-            )
+            feedback = f"Call {name} with a nonempty string in {arg}."
+            log({"feedback": feedback})
+            turns.append([{"role": "user", "content": feedback}])
+            continue
+        attempted = True
+        observed = evidence_call(
+            container, name, value, deadline - ANSWER_SECONDS - time.monotonic(), handles
+        )
         log(observed)
-        feedback = observed["feedback"]
-        messages.extend(
-            {"role": "tool", "tool_call_id": identity, "content": feedback}
-            for identity in valid_ids
+        last_evidence = len(turns)
+        turns.append(
+            [
+                message,
+                {"role": "tool", "tool_call_id": calls[0]["id"], "content": observed["feedback"]},
+            ]
         )
     return {"termination": reason, "usage": usage, "elapsed_seconds": time.monotonic() - start}

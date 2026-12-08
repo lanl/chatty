@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -92,8 +93,14 @@ def canonical(data: Any) -> bytes:
 
 
 def save(path: Path, record: Any) -> None:
-    with path.open("xb") as f:
-        f.write(canonical(record) + b"\n")
+    data = canonical(record) + b"\n"
+    with tempfile.TemporaryDirectory(prefix=".publish-", dir=path.parent) as parent:
+        pending = Path(parent) / "record"
+        with pending.open("xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(pending, path)
 
 
 def registered_lesson(run: Path, manifest: Record) -> tuple[list[Record], str]:

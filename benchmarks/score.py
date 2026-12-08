@@ -99,6 +99,8 @@ def score_claim(
         index = automatic
         reason = "Statement and citation match the original"
     expected = required[index]
+    if key.get("require_table_cell") and "table" in expected["locator"] and "table" not in locator:
+        return result("incomplete", "The requested table cell was not identified")
     if expected.get("primary") and source_id != expected["source"]:
         return result("incomplete", "The task requires the primary source")
     if "measurement" in expected:
@@ -530,12 +532,15 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
             for k, v in sources.items()
             if (v["split"] == "held_out") == (task["split"] == "held_out")
         }
+        key = keys[job["task"]]
+        if comparison == direct_search.COMPARISON and task["category"] == "table_measurement":
+            key = {**key, "require_table_cell": True}
         jobs.append(
             score_job(
                 job,
                 record,
                 task,
-                keys[job["task"]],
+                key,
                 available,
                 handles if job["arm"] not in ("raw", "shell") else {},
                 decisions,
