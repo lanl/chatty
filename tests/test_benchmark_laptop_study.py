@@ -92,3 +92,61 @@ def test_interrupted_laptop_job_recovers_reported_usage_without_resampling(
         and result["input_tokens"] == 31
         and result["output_tokens"] == 8
     )
+
+
+def test_coverage_requires_both_the_original_location_and_visible_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_coverage import coverage, fuse
+    from laptop_study import HANDLES
+
+    handle = next(
+        k
+        for k, v in HANDLES.items()
+        if k.startswith("evidence:") and v["text"].startswith("Fit a 40")
+    )
+    actual = HANDLES[handle]
+    req = {
+        "source": actual["source"],
+        "locator": actual["locators"][0],
+        "anchors": ["40 μm screen"],
+    }
+    assert coverage([{"evidence_handle": handle, "text": actual["text"]}], [req]) == [True]
+    assert coverage([{"evidence_handle": handle, "text": "Fit a"}], [req]) == [False]
+    assert coverage(
+        [{"evidence_handle": handle, "text": actual["text"]}], [dict(req, source="wrong")]
+    ) == [False]
+    assert [
+        r["evidence_handle"]
+        for r in fuse(
+            [{"evidence_handle": "a"}, {"evidence_handle": "b"}], [{"evidence_handle": "b"}]
+        )
+    ] == ["b", "a"]
+
+
+def test_free_choice_accepts_an_immediate_answer_without_tool_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_choice import run_job
+    from laptop_study import Provider, plan
+
+    job = next(j for j in plan("choice", "gpt") if j["arm"] == "shell")
+    job["start_monotonic"] = time.monotonic()
+
+    async def respond(_provider: Provider, body: dict[str, Any], **_limits: int) -> httpx.Response:
+        assert body["tool_choice"] == "auto" and [t["function"]["name"] for t in body["tools"]] == [
+            "shell"
+        ]
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", "http://example.test"),
+            json={"choices": [{"finish_reason": "stop", "message": {"content": '{"claims":[]}'}}]},
+        )
+
+    monkeypatch.setattr(Provider, "post", respond)
+    asyncio.run(run_job(job, "unused", tmp_path))
+    assert (
+        job["first_choice"] == "answer" and job["actions"] == [] and job["answer"] == {"claims": []}
+    )

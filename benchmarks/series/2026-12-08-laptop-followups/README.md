@@ -21,3 +21,10 @@ python benchmarks/laptop_fixed.py --stock "$STOCK" --candidate "$CANDIDATE" --mo
 ```
 
 The fixed-evidence wall clock starts before worker startup and revision checks. Receipt time includes these costs. Each model's actual loaded settings and checked GGUF digest are retained locally. Timeouts and HTTP errors retain the reported token usage from completed requests. Input and output costs on an unanswered request are unknown. There are twelve pairs but six distinct questions per model.
+
+Build the MCP image once from the registered base, then use the immutable image ID for both discovery arms and all fresh retrieval measurements. For a new machine, update the registration with the digest of its build before sampling. `INPUTS` contains only the seven public original files and `EMBEDDINGS` is the offline Hugging Face cache from the index registration.
+
+```sh
+python benchmarks/laptop_coverage.py --inputs "$INPUTS" --models "$EMBEDDINGS" --index "$INDEX" --references "$REFERENCES" --out "$PRIVATE_RUN/coverage"
+python benchmarks/laptop_choice.py --model "$MODEL" --weights "$GGUF" --inputs "$INPUTS" --models "$EMBEDDINGS" --index "$INDEX" --references "$REFERENCES" --out "$PRIVATE_RUN/choice"
+```
