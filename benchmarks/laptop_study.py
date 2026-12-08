@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
 import random
 import subprocess
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from urllib.request import urlopen
 
 import httpx
-
 from lab import tree_digest
 
 Record = dict[str, Any]
@@ -49,7 +50,7 @@ def verify_inputs(index: Path, references: Path) -> Record:
     return refs
 
 
-def verify_model(identity: str) -> None:
+def verify_model(identity: str, weights: Path) -> Record:
     with urlopen(ENDPOINT + "/api/v1/models", timeout=10) as response:
         catalog = json.load(response)
     model = next(name for name, key in SPEC["models"].items() if key == identity)
@@ -61,7 +62,17 @@ def verify_model(identity: str) -> None:
                 instance["id"] == identity
                 and instance["config"]["context_length"] == SPEC["context"]
             ):
-                return
+                with weights.open("rb") as stream:
+                    actual = hashlib.file_digest(stream, "sha256").hexdigest()
+                if actual != SPEC["weights_sha256"][model]:
+                    raise ValueError("GGUF weights do not match the selected model")
+                return {
+                    "model": identity,
+                    "variant": row["selected_variant"],
+                    "config": instance["config"],
+                    "weights_sha256": actual,
+                    "provider_revision": SPEC["provider_revision"],
+                }
     raise ValueError("Load the registered model at the registered context before sampling")
 
 
@@ -94,22 +105,63 @@ def new_job(out: Path, job: Record) -> Iterator[Record | None]:
     try:
         folder.mkdir(mode=0o700)
     except FileExistsError:
+        if not (folder / "result.json").exists():
+            previous = dict(job, status="interrupted", elapsed=None)
+            if (folder / "provider.jsonl").exists():
+                previous.update(usage_from_log(folder / "provider.jsonl"))
+            pending = folder / "result.tmp"
+            pending.write_text(json.dumps(previous, ensure_ascii=False))
+            pending.replace(folder / "result.json")
         yield None
         return
-    record = dict(job, status="started", elapsed=0.0)
-    (folder / "job.json").write_text(json.dumps(record))
     start = time.monotonic()
+    record = dict(job, status="started", elapsed=0.0, start_monotonic=start)
+    (folder / "job.json").write_text(json.dumps(record))
     try:
         yield record
-        record["status"] = "completed"
+        if record["status"] == "started":
+            record["status"] = "completed"
     except Exception as exc:
         record.update(status="error", error=f"{type(exc).__name__}: {exc}")
     finally:
         record["elapsed"] = time.monotonic() - start
+        if (folder / "provider.jsonl").exists():
+            record.update(usage_from_log(folder / "provider.jsonl"))
         pending = folder / "result.tmp"
         pending.write_text(json.dumps(record, ensure_ascii=False, allow_nan=False))
         pending.replace(folder / "result.json")
         print(job["id"], record["status"], round(record["elapsed"], 1), flush=True)
+
+
+def usage_from_log(path: Path) -> Record:
+    calls = inputs = outputs = reported = failures = 0
+    lines = path.read_bytes().splitlines(keepends=True)
+    for n, line in enumerate(lines):
+        try:
+            event = json.loads(line)
+        except (ValueError, UnicodeDecodeError):
+            if n == len(lines) - 1 and not line.endswith(b"\n"):
+                break
+            raise
+        calls += int("request" in event)
+        failures += int("transport_error" in event or event.get("http", 200) >= 400)
+        response = event.get("response")
+        usage = response.get("usage") if isinstance(response, dict) else None
+        if (
+            isinstance(usage, dict)
+            and isinstance(usage.get("prompt_tokens"), int)
+            and isinstance(usage.get("completion_tokens"), int)
+        ):
+            reported += 1
+            inputs += usage["prompt_tokens"]
+            outputs += usage["completion_tokens"]
+    return {
+        "provider_requests": calls,
+        "requests_with_reported_usage": reported,
+        "http_or_transport_errors": failures,
+        "input_tokens": inputs,
+        "output_tokens": outputs,
+    }
 
 
 def prepare(
@@ -120,11 +172,19 @@ def prepare(
     parser.add_argument("--out", type=Path, required=True)
     if model:
         parser.add_argument("--model", choices=SPEC["models"], required=True)
+        parser.add_argument("--weights", type=Path, required=True)
     args = parser.parse_args()
     os.umask(0o077)
     args.out.mkdir(parents=True, exist_ok=True, mode=0o700)
     if model:
-        verify_model(SPEC["models"][args.model])
+        checked = verify_model(SPEC["models"][args.model], args.weights)
+        receipt = args.out / f"model-{args.model}.json"
+        if receipt.exists():
+            if json.loads(receipt.read_text()) != checked:
+                raise ValueError("Model deployment changed within the run")
+        else:
+            with receipt.open("x") as stream:
+                json.dump(checked, stream, indent=2)
     return args, verify_inputs(args.index, args.references)
 
 
@@ -154,7 +214,9 @@ class Provider:
 
     def log(self, event: Record) -> None:
         with self.log_path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(event, ensure_ascii=False) + "\n")
+            stream.write(
+                json.dumps(dict(event, monotonic=time.monotonic()), ensure_ascii=False) + "\n"
+            )
 
     async def post(
         self, body: Record, *, reserve_seconds: int = 0, reserve_output: int = 0
@@ -181,13 +243,20 @@ class Provider:
         body[output_name] = output
         self.log({"request": body, "input_bound": input_bound})
         self.calls += 1
-        async with httpx.AsyncClient(trust_env=False) as client:
-            response = await client.post(
-                ENDPOINT + "/v1/chat/completions", json=body, timeout=remaining
-            )
-        self.log({"http": response.status_code, "response": response.json()})
-        if response.is_success:
+        try:
+            async with asyncio.timeout(remaining), httpx.AsyncClient(trust_env=False) as client:
+                response = await client.post(
+                    ENDPOINT + "/v1/chat/completions", json=body, timeout=remaining
+                )
+        except (TimeoutError, httpx.HTTPError, asyncio.CancelledError) as exc:
+            self.log({"transport_error": type(exc).__name__})
+            raise
+        try:
             raw = response.json()
+        except ValueError:
+            raw = response.text
+        self.log({"http": response.status_code, "response": raw})
+        if response.is_success:
             usage = raw["usage"]
             if raw["model"] != self.model or not (
                 0 <= usage["prompt_tokens"] <= input_bound
@@ -196,4 +265,6 @@ class Provider:
                 raise ValueError("Provider returned unexpected model or token accounting")
             self.inputs += usage["prompt_tokens"]
             self.outputs += usage["completion_tokens"]
+        if time.monotonic() > self.deadline - reserve_seconds:
+            raise TimeoutError("Provider reply arrived after the allowed deadline")
         return response

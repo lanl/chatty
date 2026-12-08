@@ -3,6 +3,7 @@
 import asyncio
 import json
 import tarfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,7 @@ def test_fixed_evidence_hits_the_real_verifier(
         laptop_fixed.worker(
             {
                 "job": plan("fixed", "gemma")[0],
+                "deadline": time.monotonic() + 120,
                 "index": str(tmp_path / "index"),
                 "log": str(tmp_path / "calls.jsonl"),
                 "packet": [handle],
@@ -68,3 +70,25 @@ def test_fixed_evidence_hits_the_real_verifier(
     )
     assert result["answer"]["ok"]
     assert result["answer"]["citations"][0]["handle"] == handle
+
+
+def test_interrupted_laptop_job_recovers_reported_usage_without_resampling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_study import new_job, plan
+
+    job = plan("fixed", "gemma")[0]
+    folder = tmp_path / job["id"]
+    folder.mkdir()
+    (folder / "provider.jsonl").write_bytes(
+        b'{"request":{}}\n{"http":200,"response":{"usage":{"prompt_tokens":31,"completion_tokens":8}}}\n{"request":'
+    )
+    with new_job(tmp_path, job) as outcome:
+        assert outcome is None
+    result = json.loads((folder / "result.json").read_text())
+    assert (
+        result["status"] == "interrupted"
+        and result["input_tokens"] == 31
+        and result["output_tokens"] == 8
+    )

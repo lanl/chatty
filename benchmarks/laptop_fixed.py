@@ -8,11 +8,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
 import httpx
-
 from laptop_study import (
     HANDLES,
     SOURCES,
@@ -25,13 +25,14 @@ from laptop_study import (
     prepare,
     verify_revision,
 )
+from pilot import active_run
 
 
 async def worker(options: Record) -> Record:
     from chatty.cli_json import StructuredCLIError
+    from chatty.client.openai_client import OpenAIClient
     from chatty.config import Config
     from chatty.rag import answer
-    from chatty.client.openai_client import OpenAIClient
 
     job = options["job"]
     verify_revision(answer.__file__, SPEC[job["arm"]])
@@ -50,6 +51,7 @@ async def worker(options: Record) -> Record:
         for i, hit in enumerate(hits, 1)
     ]
     provider = Provider("fixed", job["model"], Path(options["log"]))
+    provider.deadline = options["deadline"]
     config = Config(
         base_url="http://127.0.0.1:1234/v1",
         api_key="local-benchmark",
@@ -78,7 +80,7 @@ async def worker(options: Record) -> Record:
             patch.object(OpenAIClient, "_get_client", transport),
         ):
             try:
-                async with asyncio.timeout(SPEC["fixed"]["seconds"]):
+                async with asyncio.timeout(max(0.0, provider.deadline - time.monotonic())):
                     result = await answer.ask_corpus(
                         config,
                         Path(options["index"]),
@@ -106,32 +108,39 @@ def main() -> None:
     parser.add_argument("--stock", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     args, refs = prepare(parser)
-    for job in plan("fixed", args.model):
-        with new_job(args.out, job) as record:
-            if record is None:
-                continue
-            options = {
-                "job": job,
-                "packet": refs[job["task"]]["fixed"],
-                "index": str(args.index),
-                "log": str(args.out / job["id"] / "provider.jsonl"),
-            }
-            env = dict(
-                os.environ,
-                PYTHONPATH=str(getattr(args, job["arm"]).resolve() / "src"),
-                HF_HUB_OFFLINE="1",
-            )
-            proc = subprocess.run(
-                [sys.executable, __file__, "--worker"],
-                input=json.dumps(options),
-                capture_output=True,
-                text=True,
-                env=env,
-                timeout=SPEC["fixed"]["seconds"] + 20,
-            )
-            if proc.returncode:
-                raise RuntimeError(proc.stderr[-800:])
-            record.update(json.loads(proc.stdout))
+    with active_run(args.out):
+        for job in plan("fixed", args.model):
+            with new_job(args.out, job) as record:
+                if record is None:
+                    continue
+                deadline = record["start_monotonic"] + SPEC["fixed"]["seconds"]
+                options = {
+                    "job": job,
+                    "deadline": deadline,
+                    "packet": refs[job["task"]]["fixed"],
+                    "index": str(args.index),
+                    "log": str(args.out / job["id"] / "provider.jsonl"),
+                }
+                env = dict(
+                    os.environ,
+                    PYTHONPATH=str(getattr(args, job["arm"]).resolve() / "src"),
+                    HF_HUB_OFFLINE="1",
+                )
+                proc = subprocess.run(
+                    [sys.executable, __file__, "--worker"],
+                    input=json.dumps(options),
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=max(0.01, deadline - time.monotonic()),
+                )
+                if proc.returncode:
+                    raise RuntimeError(proc.stderr[-800:])
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Fixed answer arrived after the job deadline")
+                record.update(json.loads(proc.stdout))
+                if "error" in record["answer"]:
+                    record["status"] = record["answer"]["error"]["code"]
 
 
 if __name__ == "__main__":
