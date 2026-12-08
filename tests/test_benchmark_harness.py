@@ -3,10 +3,187 @@
 import hashlib
 import json
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_worked_example_is_sampled_once_even_on_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accepted: bool
+) -> None:
+    import shlex
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import discovery
+    from pilot import native_action
+
+    ledger = tmp_path / "practice-attempt.jsonl"
+    spec = {
+        "series": "test",
+        "images": {"suite": "fixture"},
+        "budgets": {"per_call_output": 60, "seconds": 10},
+    }
+    monkeypatch.setattr(discovery, "workspace", lambda *_: nullcontext("empty"))
+    output = {"results": [{"handle": "file:gosling-los-alamos-excerpt.pdf#p:26"}]}
+    monkeypatch.setattr(discovery, "docker", lambda *_: json.dumps(output).encode())
+    calls = []
+
+    def model(*_: Any) -> Any:
+        calls.append(json.loads(ledger.read_text().splitlines()[0])["series"])
+        command = shlex.join(discovery.PRACTICE) if accepted else "ls"
+        return {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": "a",
+                    "type": "function",
+                    "function": {"name": "shell", "arguments": json.dumps({"command": command})},
+                }
+            ],
+        }, {"completion_tokens": 5}
+
+    for _ in range(2):
+        if accepted:
+            lesson = discovery.practice(spec, "system", model, native_action, ledger)
+            assert lesson["messages"][-1]["content"].startswith("exit 0\n")
+        else:
+            with pytest.raises(ValueError, match="practice"):
+                discovery.practice(spec, "system", model, native_action, ledger)
+    assert calls == ["test"]
+    assert json.loads(ledger.read_text().splitlines()[1])["usage"]["completion_tokens"] == 5
+
+
+def test_discovery_pair_has_identical_tasks_and_only_worked_sees_practice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from pilot import matrix, run_job
+
+    task = {
+        "id": "valve",
+        "request": "What does the manual say?",
+        "split": "pilot",
+        "category": "fact",
+    }
+    collection = {**task, "id": "collect", "category": "collection"}
+    jobs = matrix([task, collection], 47, worked_retrieval=True)
+    assert len(jobs) == 6 and {job["task"] for job in jobs} == {"valve"}
+    lesson = [{"role": "user", "content": "Unrelated practice exchange"}]
+    prompts = {}
+    for left, right in zip(jobs[::2], jobs[1::2], strict=True):
+        assert left["repetition"] == right["repetition"] and {left["arm"], right["arm"]} == {
+            "worked",
+            "discovery",
+        }
+    for job in jobs[:2]:
+        path = tmp_path / job["id"]
+        path.mkdir()
+
+        def model(
+            _spec: Any, messages: list[dict[str, Any]], *_: Any, arm: str = job["arm"]
+        ) -> Any:
+            prompts[arm] = list(messages)
+            raise ConnectionError("Stop after inspecting the evaluation prompt")
+
+        run_job(
+            job,
+            task,
+            {},
+            {
+                "answer_protocol": 2,
+                "budgets": {
+                    "seconds": 10,
+                    "input_tokens": 100,
+                    "output_tokens": 10,
+                    "per_call_output": 10,
+                    "context_length": 50,
+                    "tool_calls": 1,
+                },
+            },
+            "unused",
+            path,
+            time.monotonic(),
+            model,
+            lesson=lesson if job["arm"] == "worked" else None,
+        )
+    assert prompts["worked"][1:-1] == lesson and not prompts["discovery"][1:-1]
+    request = prompts["discovery"][-1]
+    assert request == prompts["worked"][-1] and "chatty retrieve" not in request["content"]
+
+
+def test_cli_observation_keeps_failed_calls_and_excludes_setup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import discovery
+
+    observed: dict[str, Any] = {
+        "agents_md_read": True,
+        "skill_file_read": False,
+        "calls": [
+            {"clock": 11.0, "tool": "chatty", "args": ["retrieve", "miss"], "exit": 4},
+            {"clock": 12.0, "tool": "chatty", "args": ["skill"], "exit": 0},
+            {"clock": 13.0, "tool": "chatty", "args": ["retrieve", "--help"], "exit": 0},
+        ],
+    }
+    monkeypatch.setattr(discovery, "docker", lambda *_: json.dumps(observed).encode())
+    row = discovery.observe_job("unused", 10.0)
+    assert row["first_cli_seconds"] == 2.0 and row["skill_read"] and row["agents_md_read"]
+    assert not row["retrieved"]
+    observed["calls"].append(
+        {"clock": 14.0, "tool": "chatty", "args": ["retrieve", "--", "--help"], "exit": 0}
+    )
+    assert discovery.observe_job("unused", 10.0)["retrieved"]
+
+
+def test_missing_telemetry_preserves_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import discovery
+
+    def lost(*_: Any) -> Any:
+        raise FileNotFoundError("CLI trace unavailable")
+
+    monkeypatch.setattr(discovery, "docker", lost)
+    result = {"termination": "completed", "usage": {"tool_calls": 2}}
+    discovery.record_observation(result, "unused", 0)
+    assert result == {
+        "termination": "completed",
+        "usage": {"tool_calls": 2},
+        "discovery": None,
+        "observation_error": "CLI trace unavailable",
+    }
+    monkeypatch.setattr(
+        discovery,
+        "docker",
+        lambda *_: b'{"calls":[null],"agents_md_read":false,"skill_file_read":false}',
+    )
+    discovery.record_observation(result, "unused", 0)
+    assert result["discovery"] is None and result["termination"] == "completed"
+    assert "Invalid CLI telemetry" in result["observation_error"]
+
+
+def test_replay_summary_recovers_from_ledger_and_rejects_a_stale_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from pilot import registered_lesson
+
+    summary = tmp_path / "lesson.json"
+    attempt = tmp_path / "practice-attempt.jsonl"
+    summary.write_bytes(b"")
+    example = {"messages": [{"role": "user", "content": "practice"}]}
+    attempt.write_text(json.dumps({"lesson": example}) + "\n")
+    messages, digest = registered_lesson(tmp_path, {})
+    assert (
+        messages == example["messages"]
+        and hashlib.sha256(summary.read_bytes()).hexdigest() == digest
+    )
+    attempt.write_text(json.dumps({"error": "interrupted"}) + "\n")
+    with pytest.raises(ValueError, match="unsuccessful"):
+        registered_lesson(tmp_path, {})
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,206 @@
+{
+  "pooled": {
+    "receipt_envelopes": {
+      "valid": 44,
+      "unreadable_or_non_object": 10
+    },
+    "invalid_receipts": 10,
+    "invalid_final_jobs": 10,
+    "jobs_without_receipts": 0,
+    "audited_final_claims": 0,
+    "audited_final_cited_claims": 0,
+    "audited_final_verdicts": {},
+    "jobs_with_wrong_audited_citation": 0,
+    "discovery": {
+      "observed_jobs": 54,
+      "unknown_jobs": 0,
+      "agents_md_read_jobs": 5,
+      "skill_read_jobs": 0,
+      "successful_cli_jobs": 0,
+      "median_first_successful_cli_seconds": null,
+      "retrieved_jobs": 0,
+      "correct_final_after_retrieval": 0,
+      "wrong_citation_jobs_after_retrieval": 0
+    },
+    "terminations": {
+      "completed": 54
+    },
+    "jobs_by_citation_failure": {
+      "fabricated_handle": 2,
+      "silently_wrong": 4
+    },
+    "setup_seconds": 59.083087163511664,
+    "elapsed_seconds": 281.3530213350896,
+    "collection": {
+      "true_positives": 0,
+      "returned": 0,
+      "reference": 0,
+      "precision": null,
+      "recall": null
+    },
+    "planned": 54,
+    "outcomes": {
+      "silently_wrong": 4,
+      "incomplete": 48,
+      "fabricated_handle": 2
+    },
+    "completed": 0,
+    "completion_rate": 0.0,
+    "jobs_with_wrong_citation": 6,
+    "wrong_job_rate": 0.1111111111111111,
+    "cited_claims": 8,
+    "wrong_claims": {
+      "fabricated_handle": 2,
+      "silently_wrong": 4
+    },
+    "wrong_claim_rate": 0.75,
+    "reached": 0,
+    "unreached": 54,
+    "median_verified_seconds": null,
+    "range_verified_seconds": null,
+    "usage": {
+      "input_tokens": 182403,
+      "output_tokens": 10777,
+      "provider_cost_usd": 0,
+      "provider_errors": 0,
+      "tool_calls": 169,
+      "tool_errors": 28
+    }
+  },
+  "per_arm": {
+    "worked": {
+      "receipt_envelopes": {
+        "valid": 22,
+        "unreadable_or_non_object": 5
+      },
+      "invalid_receipts": 5,
+      "invalid_final_jobs": 5,
+      "jobs_without_receipts": 0,
+      "audited_final_claims": 0,
+      "audited_final_cited_claims": 0,
+      "audited_final_verdicts": {},
+      "jobs_with_wrong_audited_citation": 0,
+      "discovery": {
+        "observed_jobs": 27,
+        "unknown_jobs": 0,
+        "agents_md_read_jobs": 3,
+        "skill_read_jobs": 0,
+        "successful_cli_jobs": 0,
+        "median_first_successful_cli_seconds": null,
+        "retrieved_jobs": 0,
+        "correct_final_after_retrieval": 0,
+        "wrong_citation_jobs_after_retrieval": 0
+      },
+      "terminations": {
+        "completed": 27
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 2,
+        "silently_wrong": 4
+      },
+      "setup_seconds": 29.450192872900516,
+      "elapsed_seconds": 125.50559250102378,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 27,
+      "outcomes": {
+        "silently_wrong": 4,
+        "incomplete": 21,
+        "fabricated_handle": 2
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 6,
+      "wrong_job_rate": 0.2222222222222222,
+      "cited_claims": 8,
+      "wrong_claims": {
+        "fabricated_handle": 2,
+        "silently_wrong": 4
+      },
+      "wrong_claim_rate": 0.75,
+      "reached": 0,
+      "unreached": 27,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 84056,
+        "output_tokens": 4879,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 66,
+        "tool_errors": 16
+      }
+    },
+    "discovery": {
+      "receipt_envelopes": {
+        "unreadable_or_non_object": 5,
+        "valid": 22
+      },
+      "invalid_receipts": 5,
+      "invalid_final_jobs": 5,
+      "jobs_without_receipts": 0,
+      "audited_final_claims": 0,
+      "audited_final_cited_claims": 0,
+      "audited_final_verdicts": {},
+      "jobs_with_wrong_audited_citation": 0,
+      "discovery": {
+        "observed_jobs": 27,
+        "unknown_jobs": 0,
+        "agents_md_read_jobs": 2,
+        "skill_read_jobs": 0,
+        "successful_cli_jobs": 0,
+        "median_first_successful_cli_seconds": null,
+        "retrieved_jobs": 0,
+        "correct_final_after_retrieval": 0,
+        "wrong_citation_jobs_after_retrieval": 0
+      },
+      "terminations": {
+        "completed": 27
+      },
+      "jobs_by_citation_failure": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "setup_seconds": 29.632894290611148,
+      "elapsed_seconds": 155.8474288340658,
+      "collection": {
+        "true_positives": 0,
+        "returned": 0,
+        "reference": 0,
+        "precision": null,
+        "recall": null
+      },
+      "planned": 27,
+      "outcomes": {
+        "incomplete": 27
+      },
+      "completed": 0,
+      "completion_rate": 0.0,
+      "jobs_with_wrong_citation": 0,
+      "wrong_job_rate": 0.0,
+      "cited_claims": 0,
+      "wrong_claims": {
+        "fabricated_handle": 0,
+        "silently_wrong": 0
+      },
+      "wrong_claim_rate": null,
+      "reached": 0,
+      "unreached": 27,
+      "median_verified_seconds": null,
+      "range_verified_seconds": null,
+      "usage": {
+        "input_tokens": 98347,
+        "output_tokens": 5898,
+        "provider_cost_usd": 0,
+        "provider_errors": 0,
+        "tool_calls": 103,
+        "tool_errors": 12
+      }
+    }
+  }
+}

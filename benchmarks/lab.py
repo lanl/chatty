@@ -143,6 +143,8 @@ def workspace(
     index: Path,
     models: Path,
     collection: bool,
+    *,
+    trace_cli: bool = False,
 ) -> Iterator[str]:
     name = "chatty-job-" + uuid.uuid4().hex
     network, cert = lab
@@ -175,6 +177,8 @@ def workspace(
         "PYTHONIOENCODING=utf-8",
     ]
     volume = name + "-files"
+    if trace_cli:
+        options.extend(["-e", "CHATTY_BENCH_TRACE=/tmp/bench-cli.jsonl"])
     if collection:
         docker(
             "volume",
@@ -235,18 +239,45 @@ def workspace(
             docker("volume", "rm", volume)
 
 
-def shell(container: str, command: str, seconds: float) -> str:
+def shell(
+    container: str,
+    command: str,
+    seconds: float,
+    *,
+    cwd: str = "/work",
+    output_bytes: int | None = None,
+) -> str:
     # The model's shell runs only inside the disposable job container. Limit captured
     # output inside Docker so a long command cannot fill the controller's memory.
+    capture = "import subprocess,sys; p=subprocess.Popen(['/bin/sh','-c',sys.argv[1]],stdout=subprocess.PIPE,stderr=subprocess.STDOUT); b=p.stdout.read(8001); sys.stdout.buffer.write(b[:8000]); p.kill() if len(b)>8000 else None; sys.exit(p.wait())"
+    if output_bytes is not None:
+        # Drain long guides so truncating model-visible text doesn't kill a
+        # successful CLI invocation before it can log its exit status.
+        capture = """
+import subprocess, sys
+p = subprocess.Popen(["/bin/sh", "-c", sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+limit = int(sys.argv[2])
+data = p.stdout.read(limit + 1)
+if len(data) > limit:
+    marker = b"\\n[output truncated]"
+    data = data[:limit-len(marker)] + marker
+    while p.stdout.read(65536):
+        pass
+sys.stdout.buffer.write(data)
+sys.exit(p.wait())
+"""
     p = subprocess.run(
         [
             "docker",
             "exec",
+            "--workdir",
+            cwd,
             container,
             "python",
             "-c",
-            "import subprocess,sys; p=subprocess.Popen(['/bin/sh','-c',sys.argv[1]],stdout=subprocess.PIPE,stderr=subprocess.STDOUT); b=p.stdout.read(8001); sys.stdout.buffer.write(b[:8000]); p.kill() if len(b)>8000 else None; sys.exit(p.wait())",
+            capture,
             command,
+            str(output_bytes or 8000),
         ],
         capture_output=True,
         timeout=max(0.01, seconds),
