@@ -21,7 +21,7 @@ def ask_demo(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 @pytest.mark.parametrize(("quote", "exit_code"), [("Black Beauties", 0), ("invented quotation", 7)])
-def test_ask_runs_one_configured_turn_and_checks_its_evidence(
+def test_ask_checks_its_evidence_and_retries_only_an_unsupported_answer(
     ask_demo: list[str], quote: str, exit_code: int
 ) -> None:
     def respond(request: httpx.Request) -> httpx.Response:
@@ -47,7 +47,7 @@ def test_ask_runs_one_configured_turn_and_checks_its_evidence(
         endpoint = router.post("https://model.test/v1/chat/completions").mock(side_effect=respond)
         result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
     assert result.exit_code == exit_code, (result.output, result.exception)
-    assert endpoint.call_count == 1
+    assert endpoint.call_count == (1 if exit_code == 0 else 2)
     report = json.loads(result.stdout)
     assert report["verification"]["ok"] == (exit_code == 0)
     assert "Black Beauties" in report["answer"]
@@ -227,3 +227,77 @@ def test_ask_cold_tokenizer_falls_back_once_per_prompt(
     )
     assert 0 < len(sources[0]["text"]) < 12000
     assert len(attempts) == expected_attempts
+
+
+def test_ask_corrects_unknown_source_using_the_same_visible_passages(ask_demo: list[str]) -> None:
+    prompts = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        data = json.loads(request.content)
+        prompt = json.loads(data["messages"][-1]["content"])
+        prompts.append(prompt)
+        allowed = [source["handle"] for source in prompt["sources"]]
+        claim_schema = data["response_format"]["json_schema"]["schema"]["properties"]["claims"][
+            "items"
+        ]
+        assert claim_schema["properties"]["handle"]["enum"] == allowed
+        assert data["max_tokens"] == 1024
+        content = json.dumps(
+            {
+                "claims": [
+                    {
+                        "statement": "A nickname.",
+                        "handle": "S999" if len(prompts) == 1 else "S1",
+                        "quote": "Black Beauties",
+                    }
+                ]
+            }
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=respond)
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 0, result.output
+    assert len(prompts) == 2 and prompts[0]["sources"] == prompts[1]["sources"]
+    assert "source ID" in prompts[1]["correction"]
+    assert json.loads(result.stdout)["citations"][0]["handle"].startswith("evidence:")
+
+
+def test_ask_handles_fenced_json_when_provider_rejects_structured_output(
+    ask_demo: list[str],
+) -> None:
+    content = '```json\n{"claims":[{"statement":"A nickname.","handle":"S1","quote":"Black Beauties"}]}\n```'
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").mock(
+            side_effect=[
+                httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "response_format json_schema is not supported on this model"
+                        }
+                    },
+                ),
+                httpx.Response(200, json={"choices": [{"message": {"content": content}}]}),
+            ]
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 0, result.output
+    assert ["response_format" in json.loads(call.request.content) for call in endpoint.calls] == [
+        True,
+        False,
+    ]
+    assert json.loads(result.stdout)["ok"]
+
+
+def test_ask_does_not_treat_an_unrelated_provider_error_as_unsupported_format(
+    ask_demo: list[str],
+) -> None:
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").respond(
+            400, json={"error": {"message": "model not allowed"}}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert endpoint.call_count == 1 and result.exit_code == 1
+    assert json.loads(result.stderr)["error"]["code"] == "endpoint_error"
