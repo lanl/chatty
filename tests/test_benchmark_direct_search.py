@@ -253,7 +253,16 @@ def test_window_retains_bounded_latest_evidence_and_complete_older_exchanges(
     base = [{"role": "system", "content": "system"}, {"role": "user", "content": "task"}]
     turns: list[list[dict[str, Any]]] = [
         [
-            {"role": "assistant", "tool_calls": [{"id": str(i)}]},
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": str(i),
+                        "type": "function",
+                        "function": {"name": "shell", "arguments": '{"command":"ls"}'},
+                    }
+                ],
+            },
             {"role": "tool", "tool_call_id": str(i), "content": str(i) * 2000},
         ]
         for i in range(5)
@@ -267,7 +276,8 @@ def test_window_retains_bounded_latest_evidence_and_complete_older_exchanges(
     n = desc["excerpt"]["retained_characters"]
     assert (
         0 < n < 3000
-        and messages[-1]["content"].endswith("🦉" * n)
+        and messages[-1]["content"].startswith("🦉" * n)
+        and messages[-1]["role"] == "tool"
         and desc["input_upper_bound"] <= 5120
     )
     assert (
@@ -336,3 +346,40 @@ def test_requested_table_cell_requires_submitted_locator_in_both_grading_paths(
             ]
             == "supported"
         )
+
+
+def test_large_query_and_feedback_keep_the_real_passage_and_tool_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import direct_search
+
+    base = [{"role": "system", "content": "system"}, {"role": "user", "content": "question"}]
+    query = "instrument calibration " * 250
+    text = "The cited observation. " * 600
+    call: dict[str, Any] = {
+        "id": "same-id",
+        "type": "function",
+        "function": {"name": "retrieve", "arguments": json.dumps({"query": query})},
+    }
+    feedback = json.dumps(
+        {"passages": [{"source": "study", "evidence_handle": "handle", "text": text}]}
+    )
+    turn: list[dict[str, Any]] = [
+        {"role": "assistant", "content": "", "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "same-id", "content": feedback},
+    ]
+    request, window = direct_search.fit_window(base, [turn], 0, True, direct_search.SEARCH, 5100)
+    msg, obs = request[2:4]
+    assert msg["tool_calls"][0]["id"] == obs["tool_call_id"] == "same-id" and obs["role"] == "tool"
+    assert (
+        "argument truncated" in json.loads(msg["tool_calls"][0]["function"]["arguments"])["query"]
+    )
+    hit = json.loads(obs["content"])["passages"][0]
+    assert (
+        hit["source"] == "study"
+        and hit["evidence_handle"] == "handle"
+        and hit["text"].startswith("The cited observation.")
+    )
+    assert window["input_upper_bound"] <= 5100 and window["excerpt"]["feedback_truncated"]
+    assert json.loads(call["function"]["arguments"])["query"] == query

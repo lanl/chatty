@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
@@ -88,7 +89,7 @@ def retrieve(container: str, query: str, seconds: float, handles: Record) -> Rec
                 "text": hit["text"],
             }
         )
-    return {"query": query, "passages": passages}
+    return {"passages": passages}
 
 
 def counters() -> dict[str, int]:
@@ -117,7 +118,9 @@ def account(event: Record, usage: dict[str, int]) -> None:
         usage["compacted_requests"] += int(
             bool(window["omitted_turns"]) or window["excerpt"] is not None
         )
-        usage["excerpted_requests"] += int(window["excerpt"] is not None)
+        usage["excerpted_requests"] += int(
+            bool(window["excerpt"] and window["excerpt"]["feedback_truncated"])
+        )
     if "billed" in event:
         billed = event["billed"]
         usage["input_tokens"] += billed["prompt_tokens"]
@@ -195,6 +198,69 @@ def input_bound(messages: list[Record], tool: Record) -> int:
     return len(payload) + 512 + 32 * len(messages)
 
 
+def shorten_exchange(
+    turn: list[Record], fits: Callable[[list[Record]], bool]
+) -> tuple[list[Record], Record]:
+    original, response = turn
+    call = original["tool_calls"][0]
+    function = call["function"]
+    args = json.loads(function["arguments"])
+    key, value = next(iter(args.items()))
+    truncated_arg = len(value) > 96
+    if truncated_arg:
+        args[key] = value[:96] + " [argument truncated for context]"
+    function = {**function, "arguments": json.dumps(args, ensure_ascii=False)}
+    assistant = {**original, "content": "", "tool_calls": [{**call, "function": function}]}
+    observation = {**response}
+    exchange = [assistant, observation]
+    info: Record = {"argument_truncated": truncated_arg, "feedback_truncated": False}
+    if fits(exchange):
+        return exchange, info
+    info["feedback_truncated"] = True
+    text: str = response["content"]
+
+    def render_text(length: int) -> str:
+        return text[:length] + "\n[output truncated for context]"
+
+    if function["name"] == "retrieve" and text.startswith("{"):
+        hits = json.loads(text)["passages"]
+        while len(hits) > 1:
+            hits = hits[:-1]
+            observation["content"] = json.dumps(
+                {"passages": hits, "truncated": True}, ensure_ascii=False
+            )
+            if fits(exchange):
+                info["retained_passages"] = len(hits)
+                return exchange, info
+        if not hits:
+            raise ValueError("No context room for the empty search response")
+        first = hits[0]
+        text = first["text"]
+
+        def render_passage(length: int) -> str:
+            return json.dumps(
+                {"passages": [{**first, "text": text[:length]}], "truncated": True},
+                ensure_ascii=False,
+            )
+
+        render_text = render_passage
+        info["retained_passages"] = 1
+    low, high = 0, len(text)
+    observation["content"] = render_text(0)
+    if not fits(exchange):
+        raise ValueError("No context room for the latest evidence and its identifiers")
+    while low < high:
+        mid = (low + high + 1) // 2
+        observation["content"] = render_text(mid)
+        if fits(exchange):
+            low = mid
+        else:
+            high = mid - 1
+    observation["content"] = render_text(low)
+    info["retained_characters"] = low
+    return exchange, info
+
+
 def fit_window(
     base: list[Record],
     turns: list[list[Record]],
@@ -215,24 +281,12 @@ def fit_window(
     if last_evidence is not None:
         kept[last_evidence] = turns[last_evidence]
         if input_bound(render(), tool) > capacity:
-            # Preserve the authority of the observation and the full history on disk.
-            # An explicit excerpt quotes actual output if its native exchange is too large.
-            output = turns[last_evidence][-1]["content"]
-            intro = "Quoted output from the most recent evidence call (partial):\n"
-            excerpt = {"role": "user", "content": intro}
-            kept[last_evidence] = [excerpt]
-            if input_bound(render(), tool) > capacity:
-                raise ValueError("No context room for the latest evidence")
-            low, high = 0, len(output)
-            while low < high:
-                mid = (low + high + 1) // 2
-                excerpt["content"] = intro + output[:mid]
-                if input_bound(render(), tool) <= capacity:
-                    low = mid
-                else:
-                    high = mid - 1
-            excerpt["content"] = intro + output[:low]
-            shortened = {"turn": last_evidence + 1, "retained_characters": low}
+            exchange, details = shorten_exchange(
+                turns[last_evidence],
+                lambda pair: input_bound([*base, *pair, *tail], tool) <= capacity,
+            )
+            kept[last_evidence] = exchange
+            shortened = {"turn": last_evidence + 1, **details}
     for i in reversed(range(len(turns))):
         if i == last_evidence:
             continue
