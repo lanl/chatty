@@ -1,0 +1,68 @@
+{
+  "registered_utc": "2026-12-08T17:05:11.872406+00:00",
+  "prices_date": "2026-12-08",
+  "series": "2026-12-08-worked-retrieval",
+  "release": "Chatty main 03bf683 plus published LitKit and text-fetch 0.5.0 on the prior native pilot runtime",
+  "projects": {
+    "chatty": {
+      "version": "0.6.0",
+      "revision": "03bf6839b4c47af23c08adf03d7acd9bdda595ae"
+    },
+    "text-fetch": {
+      "version": "0.5.0",
+      "revision": "685ee8bc7f8178b035000cd7eb052726410dd2ce"
+    },
+    "litkit": {
+      "version": "0.5.0",
+      "revision": "3b6ee3ac074fc2440db92e5bef6e8a9ea572f340"
+    }
+  },
+  "release_manifest_sha256": "0a9f8784201d0788f34a0c34dfa652e44220a3c382ec902a909748c2479db604",
+  "installer_sha256": "867826e29cdec68e0d532bf657045171ffaa6f2cebbd44ab598f1445375125da",
+  "provider": "local-lm-studio",
+  "provider_revision": "LM Studio 0.4.12+1, lms CLI 0b2a176; loopback chat completions",
+  "model": "openai/gpt-oss-20b",
+  "model_release": "openai/gpt-oss-20b, GGUF MXFP4",
+  "model_sha256": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab",
+  "temperature": 0.3,
+  "model_seed": null,
+  "seed": 20261208,
+  "budgets": {
+    "context_length": 4096,
+    "input_tokens": 65536,
+    "output_tokens": 4096,
+    "per_call_output": 896,
+    "tool_calls": 12,
+    "seconds": 240
+  },
+  "price_per_million": {
+    "input": 0,
+    "output": 0
+  },
+  "spend_cap_usd": 0,
+  "images": {
+    "raw": "sha256:57cef11717b085038eff1b189c91fe9f6c74b3c92d8335434a911270a2268c3f",
+    "suite": "sha256:ad3d0a72a944d0df36d8aa214c871921b6f60fc878335cf36d4a34b4ea4ba63d"
+  },
+  "scorer_revision": "7417f0462f8d34c56691f37dd72572b58165ad6a",
+  "harness_revision": "7417f0462f8d34c56691f37dd72572b58165ad6a",
+  "index_recipe": "benchmarks/build_pilot_index.py; offline CPU; fast PDF, OCR off; flat FAISS; table text enabled; 7 papers, 57 passages",
+  "build_seconds": 60.29421654203907,
+  "model_file_revisions": {
+    "models--allenai--specter2_base": "3447645e1def9117997203454fa4495937bfbd83",
+    "models--sentence-transformers--all-mpnet-base-v2": "e8c3b32edf5434bc2275fc9bab85f82640a19130"
+  },
+  "tool_protocol": "native-functions",
+  "previous_series": "laptop-2026.12.3-local-gpt-oss-20b-native-1",
+  "comparison": "worked-retrieval-v1",
+  "answer_protocol": 2,
+  "base_suite_image": "sha256:b5e633fecdfd83dc23064aa54f190a970a899732cd8c08a1d017fa61ff69948a",
+  "wheel_sha256": {
+    "chatty-0.6.0-py3-none-any.whl": "68967bfd6565765b88a0ade0ed5ca9509000f68795ee09831008db4261f103ea",
+    "litkit-0.5.0-py3-none-any.whl": "78905dcbc315143fb50a3c07ee25de87cc7cb4647305bdb2917ebe58e7751529",
+    "text_fetch-0.5.0-py3-none-any.whl": "4c2de7ae3e0b3f73a19e219b74a25f72c927d97cfd676d036397e575d48efcea"
+  },
+  "grading_commitments_sha256": "23b3c9ff97d96f6c84051a195d64582e885dbfc13454b788ba0ea43b3a690929",
+  "evaluation": "All nine public pilot retrieval tasks, three repetitions, randomized within task-repetition pair. One shared set of weights and worker settings. Practice is excluded from evaluation time, tool counts and discovery. Input budgets count the replayed practice messages. Report planned-job and cited-claim denominators, guide reads, successful CLI use, first CLI completion, and time to a verified submission. Conditional outcomes following retrieval are descriptive.",
+  "index_archive_sha256": "0c1b29656580d7f9b394f542ad4315a0e8c0402f693849f6454459d55d85e682"
+}
