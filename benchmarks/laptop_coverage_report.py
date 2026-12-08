@@ -20,12 +20,22 @@ def report(run: Path, refs: Record, decisions: Record) -> tuple[Record, Record]:
     for arm in ("current", "wider", "followup"):
         count: Counter[str] = Counter()
         metrics: list[Record] = []
+        timings: list[float] = []
+        attempted = completed = unknown = 0
         for q in QUESTIONS:
             ref = refs[q["id"]]
             factual = bool(ref["requirements"])
             count["planned_factual" if factual else "planned_absence"] += 1
             path = run / f"coverage-{q['id']}-{arm}" / "result.json"
-            if not path.exists() or (rec := json.loads(path.read_bytes()))["status"] != "completed":
+            rec = json.loads(path.read_bytes()) if path.exists() else {}
+            if "queries" in rec and "query_rankings" in rec:
+                attempted += len(rec["queries"])
+                completed += len(rec["query_rankings"])
+            else:
+                unknown += 1
+            if "retrieval_seconds" in rec:
+                timings.append(rec["retrieval_seconds"])
+            if rec.get("status") != "completed":
                 count["errors"] += 1
                 continue
             metrics.append(rec)
@@ -77,13 +87,14 @@ def report(run: Path, refs: Record, decisions: Record) -> tuple[Record, Record]:
                 count[f"{stage}_all_requirements"] += int(all(matches))
         stats = {
             "counts": dict(count),
-            "queries": sum(len(r["queries"]) for r in metrics),
+            "queries": attempted,
+            "completed_queries": completed,
+            "jobs_with_unknown_query_counts": unknown,
+            "timed_jobs": len(timings),
             "candidate_passages": sum(r["counts"]["candidates"] for r in metrics),
             "prompt_passages": sum(r["counts"]["prompt"] for r in metrics),
             "prompt_text_characters": sum(r["prompt_text_chars"] for r in metrics),
-            "median_retrieval_seconds": statistics.median(r["retrieval_seconds"] for r in metrics)
-            if metrics
-            else None,
+            "median_retrieval_seconds": statistics.median(timings) if timings else None,
         }
         summary[arm] = stats
     return summary, pending

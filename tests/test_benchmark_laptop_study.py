@@ -344,6 +344,7 @@ def test_coverage_report_counts_absence_and_equivalent_evidence(
             counts={"candidates": 1, "prompt": 1},
             prompt_text_chars=19,
             queries=["q"],
+            query_rankings=[[]],
             retrieval_seconds=1,
         )
         (folder / "result.json").write_text(json.dumps(record))
@@ -398,3 +399,33 @@ def test_reused_provider_call_ids_keep_each_observation_separate(
     asyncio.run(laptop_choice.run_job(job, "unused", tmp_path, {1: "A", 2: "B"}))
     assert [a["shown_handles"] for a in job["actions"]] == [["A"], ["B"]]
     assert job["status"] == "missing_answer" and "receipt_seconds" not in job
+
+
+def test_followup_timeout_counts_both_queries_and_elapsed_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import laptop_coverage as runner
+    import laptop_coverage_report as reducer
+    from laptop_study import new_job
+
+    calls = []
+
+    def retrieve(*args: str, **_kw: Any) -> str:
+        calls.append(args[-1])
+        if len(calls) == 2:
+            raise TimeoutError("second query")
+        return json.dumps({"results": [{"paper_title": "Title"}]})
+
+    monkeypatch.setattr(runner, "docker", retrieve)
+    monkeypatch.setattr(reducer, "QUESTIONS", [{"id": "q", "question": "q"}])
+    refs = {"q": {"requirements": [{"fact": "f"}]}}
+    with new_job(tmp_path, {"id": "coverage-q-followup", "arm": "followup", "question": "q"}) as r:
+        assert r is not None
+        r.update(runner.run_policy("unused", r, refs["q"]))
+    report, _ = reducer.report(tmp_path, refs, {})
+    row = report["followup"]
+    assert len(calls) == row["queries"] == 2 and row["completed_queries"] == 1
+    assert row["counts"]["errors"] == row["timed_jobs"] == 1
+    assert row["median_retrieval_seconds"] >= 0 and row["jobs_with_unknown_query_counts"] == 0
+    assert report["current"]["jobs_with_unknown_query_counts"] == 1

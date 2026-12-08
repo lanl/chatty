@@ -34,6 +34,7 @@ def replay(run: Path, sealed: Path, audit: Path) -> dict[str, int]:
             continue
         turns: list[list[dict[str, Any]]] = []
         last = None
+        returned_hits = []
         final_hits = None
         for line in (run / job["id"] / "transcript.jsonl").read_text().splitlines():
             event = json.loads(line)
@@ -66,6 +67,7 @@ def replay(run: Path, sealed: Path, audit: Path) -> dict[str, int]:
                         turns.append([message])
             elif "feedback" in event:
                 if event.get("tool_success"):
+                    returned_hits.extend(json.loads(event["feedback"])["passages"])
                     last = len(turns)
                     turns.append(
                         [
@@ -96,6 +98,9 @@ def replay(run: Path, sealed: Path, audit: Path) -> dict[str, int]:
                 for r in required
             )
 
+        counts["all_reference_quotes_in_returned_feedback"] += int(
+            contains_all(returned_hits, reqs)
+        )
         reached = contains_all(final_hits or [], reqs)
         counts["all_reference_quotes_in_final_prompt"] += int(reached)
         counts["verified_with_all_reference_quotes"] += int(

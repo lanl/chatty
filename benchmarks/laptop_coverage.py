@@ -163,41 +163,46 @@ def source_visibility(rows: list[Record], source: str) -> Record:
 
 
 def run_policy(container: str, job: Record, reference: Record) -> Record:
+    queries: list[str] = []
+    rankings: list[list[Record]] = []
+    job.update(queries=queries, query_rankings=rankings)
+    started = time.monotonic()
+
     def retrieve(query: str, limit: int) -> list[Record]:
-        payload = json.loads(
-            docker(
-                "exec",
-                container,
-                "chatty",
-                "retrieve",
-                "--mode",
-                "hybrid",
-                "--corpus",
-                "pilot",
-                "--limit",
-                str(limit),
-                "--json",
-                "--",
-                query,
-                timeout=120,
+        queries.append(query)
+        try:
+            payload = json.loads(
+                docker(
+                    "exec",
+                    container,
+                    "chatty",
+                    "retrieve",
+                    "--mode",
+                    "hybrid",
+                    "--corpus",
+                    "pilot",
+                    "--limit",
+                    str(limit),
+                    "--json",
+                    "--",
+                    query,
+                    timeout=120,
+                )
             )
-        )
-        return list(payload["results"])
+            hits = list(payload["results"])
+            rankings.append(hits)
+            return hits
+        finally:
+            job["retrieval_seconds"] = time.monotonic() - started
 
     requirements = reference["requirements"]
     arm = job["arm"]
     question = job["question"]
-    queries = [question]
-    started = time.monotonic()
     candidates = retrieve(question, 8 if arm == "wider" else 3)
-    rankings = [candidates]
     if arm == "followup":
-        queries.append(
-            reformulate(question, (candidates[0]["paper_title"] or "") if candidates else "")
-        )
-        rankings.append(retrieve(queries[-1], 3))
-        candidates = fuse(*rankings)
-    elapsed = time.monotonic() - started
+        query = reformulate(question, (candidates[0]["paper_title"] or "") if candidates else "")
+        second = retrieve(query, 3)
+        candidates = fuse(candidates, second)
     packed = pack(candidates)
     sources = [
         {
@@ -222,15 +227,12 @@ def run_policy(container: str, job: Record, reference: Record) -> Record:
             stage: {src: source_visibility(rows, src) for src in reference["absence_sources"]}
             for stage, rows in stages.items()
         },
-        "query_rankings": rankings,
         "counts": {stage: len(rows) for stage, rows in stages.items()},
         "chars": {stage: sum(len(h["text"]) for h in rows) for stage, rows in stages.items()},
         "stage_matches": {k: coverage(hits, requirements) for k, hits in stages.items()},
         "candidates": candidates,
         "packed": packed,
         "prompt": prompt,
-        "queries": queries,
-        "retrieval_seconds": elapsed,
         "prompt_text_chars": sum(len(h["text"]) for h in prompt),
     }
 
@@ -262,7 +264,7 @@ def main() -> None:
                 }
                 with new_job(args.out, job) as record:
                     if record is not None:
-                        record.update(run_policy(container, job, refs[q["id"]]))
+                        record.update(run_policy(container, record, refs[q["id"]]))
 
 
 if __name__ == "__main__":
