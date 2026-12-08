@@ -221,3 +221,17 @@ def test_malformed_choice_exposes_its_actual_quotation_without_becoming_valid(
         recover_aliases=True,
     )
     assert case and case["claims"][0]["quote"] == "A direct quotation."
+
+
+def test_alias_only_incomplete_claim_is_counted_only_in_supplementary_audit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_grading import packet
+
+    receipt = {"raw_answer": json.dumps({"source": "field.xml", "verbatim": "A direct quotation."})}
+    question = {"study": "choice", "question": "q"}
+    ref: dict[str, Any] = {"requirements": [{}], "absence_sources": []}
+    assert packet(question, receipt, [], ref) is None
+    recovered = packet(question, receipt, [], ref, recover_aliases=True)
+    assert recovered and recovered["claims"][0]["quote"] == "A direct quotation."

@@ -93,7 +93,12 @@ def product_claims(answer: Record, events: list[Record], packet_handles: list[st
     raise ValueError("No typed provider reply matches the product answer and citations")
 
 
-def identifiable_claims(data: Any) -> list[Record]:
+def identifiable_claims(data: Any, recover_aliases: bool) -> list[Record]:
+    keys = (
+        ("statement", "quote", "verbatim_quote", "verbatim")
+        if recover_aliases
+        else ("statement", "quote")
+    )
     found = []
     stack = [data]
     while stack:
@@ -102,10 +107,7 @@ def identifiable_claims(data: Any) -> list[Record]:
             if (
                 isinstance(node.get("source"), str)
                 and node["source"].strip()
-                and any(
-                    isinstance(node.get(k), str) and node[k].strip()
-                    for k in ("statement", "quote", "verbatim_quote", "verbatim")
-                )
+                and any(isinstance(node.get(k), str) and node[k].strip() for k in keys)
             ):
                 found.append(node)
             stack.extend(reversed(list(node.values())))
@@ -131,12 +133,12 @@ def source_identity(raw: str) -> Record:
     return {"document": matches[0]} if len(matches) == 1 else {"unresolved_source": raw}
 
 
-def malformed_claims(raw: str) -> list[Record]:
+def malformed_claims(raw: str, recover_aliases: bool) -> list[Record]:
     try:
         data = json.loads(unfence(raw))
     except (ValueError, RecursionError):
         return []
-    return identifiable_claims(data)
+    return identifiable_claims(data, recover_aliases)
 
 
 def recovered_quote(original: Record) -> str | None:
@@ -214,7 +216,7 @@ def packet(
     elif not fixed:
         # A malformed visible envelope can still expose scorable citations. It can
         # never earn a verified final. Product errors expose no claims to the user.
-        claims = malformed_claims(result.get("raw_answer") or "")
+        claims = malformed_claims(result.get("raw_answer") or "", recover_aliases)
         if not claims:
             return None
     else:
@@ -282,7 +284,7 @@ def collect(
             if recover_aliases and study == "choice" and rec.get("answer") is None:
                 recovered = sum(
                     recovered_quote(c) is not None
-                    for c in malformed_claims(rec.get("raw_answer") or "")
+                    for c in malformed_claims(rec.get("raw_answer") or "", recover_aliases)
                 )
             rows.append(
                 {
