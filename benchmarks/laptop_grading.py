@@ -107,8 +107,7 @@ def identifiable_claims(data: Any) -> list[Record]:
                 )
             ):
                 found.append(node)
-            else:
-                stack.extend(reversed(list(node.values())))
+            stack.extend(reversed(list(node.values())))
         elif isinstance(node, list):
             stack.extend(reversed(node))
     return found
@@ -131,6 +130,47 @@ def source_identity(raw: str) -> Record:
     return {"document": matches[0]} if len(matches) == 1 else {"unresolved_source": raw}
 
 
+def grading_fields(original: Record) -> Record:
+    allowed = {
+        "statement",
+        "quote",
+        "locator",
+        "value",
+        "unit",
+        "table_row",
+        "table_column",
+        "conditions",
+        "measurement",
+    }
+    nested = {
+        "page",
+        "xml_section",
+        "paragraph",
+        "headings",
+        "article_meta",
+        "table",
+        "label",
+        "row",
+        "column",
+        "occurrence",
+        "value",
+        "unit",
+        "conditions",
+        "name",
+    }
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items() if k in nested}
+        if isinstance(value, list):
+            return [clean(child) for child in value]
+        return value
+
+    fields = {k: clean(original[k]) for k in allowed if k in original}
+    fields["citation"] = source_identity(original["source"])
+    return fields
+
+
 def packet(job: Record, result: Record, events: list[Record], ref: Record) -> Record | None:
     answer = result.get("answer")
     fixed = job["study"] == "fixed"
@@ -149,22 +189,7 @@ def packet(job: Record, result: Record, events: list[Record], ref: Record) -> Re
             return None
     else:
         return None
-    entries = []
-    for original in claims:
-        allowed = (
-            "statement",
-            "quote",
-            "locator",
-            "value",
-            "unit",
-            "table_row",
-            "table_column",
-            "conditions",
-            "measurement",
-        )
-        claim = {k: original[k] for k in allowed if k in original}
-        claim["citation"] = source_identity(original["source"])
-        entries.append(claim)
+    entries = [grading_fields(original) for original in claims]
     access: list[str] = []
     if not claims and ref["absence_sources"]:
         if fixed:

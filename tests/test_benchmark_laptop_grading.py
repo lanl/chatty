@@ -134,7 +134,7 @@ def test_production_claim_rendering_preserves_numbered_statements(
     ]
 
 
-@pytest.mark.parametrize("wrap", ["plain", "claimdict", "nested"])
+@pytest.mark.parametrize("wrap", ["plain", "claimdict", "nested", "both"])
 def test_audit_keeps_visible_citations_and_bounds_model_supplied_keys(
     monkeypatch: pytest.MonkeyPatch, wrap: str
 ) -> None:
@@ -149,10 +149,17 @@ def test_audit_keeps_visible_citations_and_bounds_model_supplied_keys(
         "arm": "private-label",
         "model": "private-model",
     }
+    claim["measurement"] = {
+        "value": 8,
+        "unit": "m",
+        "arm": "private-label",
+        "model": "private-model",
+    }
     raw = {
         "plain": claim,
         "claimdict": {"claims": claim},
         "nested": {"answer": {"claims": [claim]}},
+        "both": {**claim, "claims": [claim]},
     }[wrap]
     result = {
         "answer": None,
@@ -167,7 +174,11 @@ def test_audit_keeps_visible_citations_and_bounds_model_supplied_keys(
         [],
         {"absence_sources": [], "requirements": [{}]},
     )
-    assert case and len(case["claims"]) == 1 and "private" not in json.dumps(case)
+    assert (
+        case
+        and len(case["claims"]) == (2 if wrap == "both" else 1)
+        and "private" not in json.dumps(case)
+    )
     counts, _ = summarize_arm("choice", [{"result": result, "events": [], "key": None}], {}, {})
     assert (
         counts["first_choice"] == {"invalid": 1}
