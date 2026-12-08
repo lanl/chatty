@@ -241,7 +241,9 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
                     )
             calls = message.get("tool_calls") or []
             if record["first_choice"] is None:
-                if calls:
+                if final:
+                    record["first_choice"] = "no_action"
+                elif calls:
                     record["first_choice"] = (
                         calls[0].get("function", {}).get("name", "invalid")
                         if isinstance(calls[0], dict)
@@ -272,11 +274,14 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
                 )
                 continue
             call = calls[0]
+            provider_id = call["id"]
+            call = {**call, "id": f"action_{n + 1}"}
             fun = call.get("function") or {}
             name = fun.get("name")
             observation: Record = {
                 "tool": name,
                 "call_id": call["id"],
+                "provider_id": provider_id,
                 "success": False,
                 "shown": False,
             }
@@ -333,13 +338,13 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
                     {
                         "role": "assistant",
                         "content": message.get("content") or "",
-                        "tool_calls": calls,
+                        "tool_calls": [call],
                     },
                     {"role": "tool", "tool_call_id": call["id"], "content": feedback},
                 ]
             )
     record.update(raw_answer=content, answer=decode(content))
-    if not content:
+    if not content.strip():
         record["status"] = "missing_answer"
 
 

@@ -176,6 +176,7 @@ def test_choice_recovers_a_final_answer_after_research_timeout(
     monkeypatch.setattr(Provider, "post", respond)
     asyncio.run(run_job(job, "unused", tmp_path, {}))
     assert choices == ["auto", "none"] and job["answer"] == {"claims": []}
+    assert job["first_choice"] == "no_action"
 
 
 def test_empty_truncated_choice_is_no_action_and_preserves_fitting_evidence(
@@ -355,3 +356,45 @@ def test_coverage_report_counts_absence_and_equivalent_evidence(
     assert not pending and counts["planned_factual"] == counts["planned_absence"] == 1
     assert counts["prompt_all_requirements"] == counts["prompt_absence_source_seen"] == 1
     assert counts["prompt_absence_all_source_chunks"] == 0 and out["wider"]["counts"]["errors"] == 2
+
+
+def test_reused_provider_call_ids_keep_each_observation_separate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import laptop_choice
+    from laptop_study import Provider, plan
+
+    turn = 0
+
+    async def respond(_provider: Provider, _body: dict[str, Any], **_limits: int) -> httpx.Response:
+        nonlocal turn
+        turn += 1
+        msg: dict[str, Any] = {"content": " "}
+        if turn < 3:
+            msg = {
+                "tool_calls": [
+                    {
+                        "id": "reused",
+                        "function": {
+                            "name": "shell",
+                            "arguments": json.dumps({"command": str(turn)}),
+                        },
+                    }
+                ]
+            }
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", "http://example.test"),
+            json={"choices": [{"message": msg, "finish_reason": "stop"}]},
+        )
+
+    monkeypatch.setattr(Provider, "post", respond)
+    monkeypatch.setattr(
+        laptop_choice, "shell", lambda _c, cmd, _s, **_kw: f"exit 0\nTitle [chunk {cmd}]\npassage"
+    )
+    job = next(j for j in plan("choice", "gemma") if j["arm"] == "shell")
+    job["start_monotonic"] = time.monotonic()
+    asyncio.run(laptop_choice.run_job(job, "unused", tmp_path, {1: "A", 2: "B"}))
+    assert [a["shown_handles"] for a in job["actions"]] == [["A"], ["B"]]
+    assert job["status"] == "missing_answer" and "receipt_seconds" not in job
