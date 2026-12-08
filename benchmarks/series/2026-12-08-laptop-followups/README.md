@@ -37,3 +37,12 @@ python benchmarks/laptop_coverage_report.py --run "$PRIVATE_RUN/coverage" --refe
 ```
 
 Each retrieval policy has five factual questions and one absence question. The latter records whether the relevant source appeared and whether all of its indexed text was visible. Latency is descriptive. Each timed retrieval includes CLI and embedding initialization, and each policy is run once per question.
+
+For each answer study, prepare a private blinded packet, have the independent grader read the originals and record a decision per unique answer, then reduce it against the complete plan. The grader records citation resolution, quotation fidelity and support for each statement, whether the answer satisfies all requirements, whether abstention is justified, and a rationale. The custodian retains the packets and decisions locally.
+
+```sh
+python benchmarks/laptop_grading.py --study "$STUDY" --run "$PRIVATE_RUN/$STUDY" --references "$REFERENCES" --packet "$PRIVATE_RUN/$STUDY-blind.json"
+python benchmarks/laptop_answer_report.py --study "$STUDY" --run "$PRIVATE_RUN/$STUDY" --references "$REFERENCES" --decisions "$PRIVATE_RUN/$STUDY-decisions.json"
+```
+
+A product error yields zero user-visible citations. The choice study also audits identifiable claims in a malformed JSON envelope. A citation can be supported while the answer omits a required fact. The wrong-job denominator is all twelve assigned jobs in the arm. The wrong-claim denominator is the total number of scorable citations. Time to a verified answer uses the receipt time for successful jobs. Total time includes failures and cleanup. Token totals include all reported provider requests. Passage counts use identifiable handles in output subsequently shown to the worker, counted once per tool action. Reading an original file directly can answer the question without yielding any Chatty passage identifiers.

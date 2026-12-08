@@ -1,0 +1,124 @@
+"""Exercise the local grading and aggregate reporting commands on incomplete paired runs."""
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+
+def test_private_packet_and_public_report_include_unanswered_pairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import laptop_answer_report as reporting
+    import laptop_grading as grading
+    from laptop_study import QUESTIONS, SPEC, digest, plan
+
+    refs = tmp_path / "references"
+    references: dict[str, Any] = {
+        q["id"]: {"requirements": [{"fact": "required"}], "absence_sources": []} for q in QUESTIONS
+    }
+    jobs = plan("choice", "gpt")
+    job = jobs[0]
+    mate = jobs[1]
+    references[job["task"]] = {"requirements": [], "absence_sources": ["manual"]}
+    refs.write_text(json.dumps(references))
+    monkeypatch.setitem(SPEC, "references_sha256", digest(refs.read_bytes()))
+    evidence = {
+        "messages": [
+            {
+                "role": "assistant",
+                "tool_calls": [{"id": "call", "function": {"arguments": "read manual"}}],
+            },
+            {"role": "tool", "tool_call_id": "call", "content": "full manual"},
+        ]
+    }
+    folder = tmp_path / job["id"]
+    folder.mkdir()
+    (folder / "result.json").write_text(
+        json.dumps(
+            {
+                **job,
+                "status": "completed",
+                "answer": {"claims": []},
+                "receipt_seconds": 2,
+                "elapsed": 3,
+            }
+        )
+    )
+    (folder / "provider.jsonl").write_text(
+        "\n".join(json.dumps(e) for e in [{"request": evidence}, {"http": 200}]) + "\n"
+    )
+    other = tmp_path / mate["id"]
+    other.mkdir()
+    raw = json.dumps(
+        {
+            "claims": [{"statement": "unsupported", "source": "unknown", "quote": "wrong"}],
+            "extra": True,
+        }
+    )
+    (other / "result.json").write_text(
+        json.dumps({**mate, "status": "completed", "raw_answer": raw, "answer": None, "elapsed": 4})
+    )
+    out = tmp_path / "packet"
+    args = ["--study", "choice", "--run", str(tmp_path), "--references", str(refs)]
+    monkeypatch.setattr(sys, "argv", ["grading", *args, "--packet", str(out)])
+    grading.main()
+    items = json.loads(out.read_bytes())
+    assert len(items) == 2 and all("arm" not in v and "model" not in v for v in items.values())
+    decisions: dict[str, Any] = {}
+    for key, case in items.items():
+        empty = not case["claims"]
+        if empty:
+            assert "full manual" in case["evidence_for_abstention"][0]
+        decisions[key] = {
+            "claims": []
+            if empty
+            else [{"resolvable": False, "quote_in_source": False, "supported": False}],
+            "complete": False,
+            "correct_abstention": empty,
+            "reason": "Synthetic reference check.",
+        }
+    grades = tmp_path / "grades"
+    grades.write_text(json.dumps(decisions))
+    monkeypatch.setattr(sys, "argv", ["report", *args, "--decisions", str(grades)])
+    reporting.main()
+    result = json.loads(capsys.readouterr().out)["models"]
+    scored = result["gpt"]
+    assert scored[job["arm"]]["counts"]["verified_abstentions"] == 1
+    assert (
+        scored[mate["arm"]]["counts"]["wrong_citation_jobs"] == 1
+        and scored[mate["arm"]]["counts"]["valid"] == 0
+    )
+    assert scored["paired_verified_finals"][job["arm"] + "_only"] == 1
+    assert scored["paired_verified_finals"]["neither"] == 11
+    assert (
+        result["gemma"]["shell"]["planned"] == 12
+        and result["gemma"]["shell"]["wrong_citation_claim_rate"] is None
+    )
+    grades.write_text("{}")
+    with pytest.raises(ValueError, match="exactly"):
+        reporting.main()
+
+
+def test_production_claim_rendering_preserves_numbered_statements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_grading import product_claims
+
+    result = product_claims(
+        {
+            "answer": "First details. [1] Then the other measurement. [2]",
+            "citations": [
+                {"handle": "A", "quote": "first"},
+                {"handle": "B", "quote": "second", "value": 8},
+            ],
+        }
+    )
+    assert result == [
+        {"source": "A", "quote": "first", "statement": "First details."},
+        {"source": "B", "quote": "second", "value": 8, "statement": "Then the other measurement."},
+    ]
