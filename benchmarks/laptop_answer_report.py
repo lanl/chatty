@@ -122,7 +122,12 @@ def summarize_arm(
             counts["jobs_with_generated_correction"] += bool(corrections)
             counts["jobs_with_repeated_http_request"] += r.get("provider_requests", 0) > 1
         else:
-            first[r.get("first_choice") or "unobserved"] += 1
+            choice = r.get("first_choice") or "unobserved"
+            first[
+                choice
+                if choice in ("unobserved", "no_action", "shell", "retrieve", "answer")
+                else "invalid"
+            ] += 1
             actions = r.get("actions", [])
             native = [a for a in actions if a["tool"] == "retrieve"]
             cli = r.get("cli", {})
@@ -141,7 +146,7 @@ def summarize_arm(
             routes["any_retrieve_success_jobs"] += success
             routes["verified_among_successful_retrieval_jobs"] += success and verified
             routes["jobs_with_failed_action"] += any(not a["success"] for a in actions)
-            routes["jobs_without_executed_actions"] += not bool(actions)
+            routes["jobs_without_recorded_action_attempts"] += not bool(actions)
             for route in ("shell", "retrieve"):
                 shown = [a for a in actions if a["tool"] == route and a.get("shown")]
                 displays = [h for a in shown for h in a.get("shown_handles", [])]

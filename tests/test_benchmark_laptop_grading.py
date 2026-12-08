@@ -109,16 +109,67 @@ def test_production_claim_rendering_preserves_numbered_statements(
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
     from laptop_grading import product_claims
 
+    typed = [
+        {"handle": "S1", "quote": "first", "statement": "First details."},
+        {"handle": "S2", "quote": "second", "statement": "The other [1] measurement.", "value": 8},
+    ]
+    event = {
+        "http": 200,
+        "response": {"choices": [{"message": {"content": json.dumps({"claims": typed})}}]},
+    }
     result = product_claims(
         {
-            "answer": "First details. [1] Then the other measurement. [2]",
+            "answer": "First details. [1] The other [1] measurement. [2]",
             "citations": [
                 {"handle": "A", "quote": "first"},
                 {"handle": "B", "quote": "second", "value": 8},
             ],
-        }
+        },
+        [event],
+        ["A", "B"],
     )
     assert result == [
         {"source": "A", "quote": "first", "statement": "First details."},
-        {"source": "B", "quote": "second", "value": 8, "statement": "Then the other measurement."},
+        {"source": "B", "quote": "second", "value": 8, "statement": "The other [1] measurement."},
     ]
+
+
+@pytest.mark.parametrize("wrap", ["plain", "claimdict", "nested"])
+def test_audit_keeps_visible_citations_and_bounds_model_supplied_keys(
+    monkeypatch: pytest.MonkeyPatch, wrap: str
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_answer_report import summarize_arm
+    from laptop_grading import packet
+
+    claim: dict[str, Any] = {
+        "source": "field.xml",
+        "statement": "test",
+        "quote": "literal",
+        "arm": "private-label",
+        "model": "private-model",
+    }
+    raw = {
+        "plain": claim,
+        "claimdict": {"claims": claim},
+        "nested": {"answer": {"claims": [claim]}},
+    }[wrap]
+    result = {
+        "answer": None,
+        "raw_answer": json.dumps(raw),
+        "status": "completed",
+        "first_choice": "private-name",
+        "actions": [{"tool": "invalid", "success": False}],
+    }
+    case = packet(
+        {"study": "choice", "question": "question"},
+        result,
+        [],
+        {"absence_sources": [], "requirements": [{}]},
+    )
+    assert case and len(case["claims"]) == 1 and "private" not in json.dumps(case)
+    counts, _ = summarize_arm("choice", [{"result": result, "events": [], "key": None}], {}, {})
+    assert (
+        counts["first_choice"] == {"invalid": 1}
+        and counts["retrieval"]["jobs_without_recorded_action_attempts"] == 0
+    )

@@ -6,8 +6,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from laptop_study import HANDLES, SOURCES, SPEC, Record, digest, plan
+from pydantic import ValidationError
+
+from chatty.rag.answer import Reply
 
 
 def checked_refs(path: Path) -> Record:
@@ -47,27 +51,67 @@ def accepted_requests(events: list[Record]) -> list[Record]:
     return accepted
 
 
-def product_claims(answer: Record) -> list[Record]:
-    """Recover verbatim user-visible statements from the production numbered rendering."""
-    citations = answer["citations"]
-    remaining = answer["answer"]
-    claims = []
-    for n in range(len(citations), 0, -1):
-        marker = f" [{n}]"
-        if not remaining.endswith(marker):
-            raise ValueError("Unrecognized production answer rendering")
-        remaining = remaining[: -len(marker)]
-        if n > 1:
-            remaining, sep, statement = remaining.rpartition(f" [{n-1}] ")
-            if not sep:
-                raise ValueError("Missing numbered citation")
-            remaining += sep.rstrip()
-        else:
-            statement = remaining
-        cite = dict(citations[n - 1])
-        cite["source"] = cite.pop("handle")
-        claims.append({**cite, "statement": statement})
-    return list(reversed(claims))
+def unfence(content: str) -> str:
+    lines = content.strip().splitlines()
+    if len(lines) >= 3 and lines[0].lower() in {"```", "```json"} and lines[-1] == "```":
+        return "\n".join(lines[1:-1])
+    return content
+
+
+def product_claims(answer: Record, events: list[Record], packet_handles: list[str]) -> list[Record]:
+    """Match typed statements and resolved citations to the actual production answer."""
+    if not answer["citations"]:
+        return []
+    handles = {f"S{i}": h for i, h in enumerate(packet_handles, 1)}
+    for event in reversed(events):
+        if event.get("http") != 200:
+            continue
+        content = event["response"]["choices"][0]["message"].get("content")
+        if not isinstance(content, str):
+            continue
+        try:
+            reply = Reply.model_validate_json(unfence(content))
+        except ValidationError:
+            continue
+        statements = [c.statement.strip() for c in reply.claims]
+        if " ".join(f"{s} [{n}]" for n, s in enumerate(statements, 1)) != answer["answer"]:
+            continue
+        citations = []
+        for c in reply.claims:
+            fields = c.model_dump(exclude={"statement"}, exclude_defaults=True, exclude_none=True)
+            fields["handle"] = handles.get(c.handle)
+            citations.append(fields)
+        if citations == answer["citations"]:
+            return [
+                {
+                    **{k: v for k, v in c.items() if k != "handle"},
+                    "source": c["handle"],
+                    "statement": statement,
+                }
+                for c, statement in zip(citations, statements, strict=True)
+            ]
+    raise ValueError("No typed provider reply matches the product answer and citations")
+
+
+def identifiable_claims(data: Any) -> list[Record]:
+    found = []
+    stack = [data]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if (
+                isinstance(node.get("source"), str)
+                and node["source"].strip()
+                and any(
+                    isinstance(node.get(k), str) and node[k].strip() for k in ("statement", "quote")
+                )
+            ):
+                found.append(node)
+            else:
+                stack.extend(reversed(list(node.values())))
+        elif isinstance(node, list):
+            stack.extend(reversed(node))
+    return found
 
 
 def source_identity(raw: str) -> Record:
@@ -91,37 +135,35 @@ def packet(job: Record, result: Record, events: list[Record], ref: Record) -> Re
     answer = result.get("answer")
     fixed = job["study"] == "fixed"
     if isinstance(answer, dict) and "error" not in answer:
-        claims = product_claims(answer) if fixed else answer["claims"]
+        claims = product_claims(answer, events, ref["fixed"]) if fixed else answer["claims"]
     elif not fixed:
         # A malformed visible envelope can still expose scorable citations. It can
         # never earn a verified final. Product errors expose no claims to the user.
         raw = (result.get("raw_answer") or "").strip()
-        lines = raw.splitlines()
-        if len(lines) >= 3 and lines[0].lower() in {"```", "```json"} and lines[-1] == "```":
-            raw = "\n".join(lines[1:-1])
         try:
-            data = json.loads(raw)
+            data = json.loads(unfence(raw))
         except (ValueError, RecursionError):
             return None
-        entries_to_audit = data.get("claims") if isinstance(data, dict) else data
-        if not isinstance(entries_to_audit, list):
-            return None
-        claims = [
-            c
-            for c in entries_to_audit
-            if isinstance(c, dict)
-            and isinstance(c.get("source"), str)
-            and c["source"].strip()
-            and any(isinstance(c.get(k), str) and c[k].strip() for k in ("statement", "quote"))
-        ]
+        claims = identifiable_claims(data)
         if not claims:
             return None
     else:
         return None
     entries = []
     for original in claims:
-        claim = dict(original)
-        claim["citation"] = source_identity(claim.pop("source"))
+        allowed = (
+            "statement",
+            "quote",
+            "locator",
+            "value",
+            "unit",
+            "table_row",
+            "table_column",
+            "conditions",
+            "measurement",
+        )
+        claim = {k: original[k] for k in allowed if k in original}
+        claim["citation"] = source_identity(original["source"])
         entries.append(claim)
     access: list[str] = []
     if not claims and ref["absence_sources"]:
