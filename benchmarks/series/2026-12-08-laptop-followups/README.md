@@ -29,18 +29,18 @@ Replaying the earlier Gemma direct-search study found all required reference quo
 
 ## Voluntary tool choice
 
-| Model and assigned tools | Native search first / 12 | Successful native search / 12 | Valid / 12 | Verified finals / 12 | Jobs with a wrong citation / 12 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Gemma 4, shell | 0 | 0 | 4 | 2 | 2 |
-| Gemma 4, shell + MCP | 9 | 12 | 1 | 0 | 0 |
-| GPT-OSS, shell | 0 | 0 | 7 | 2 | 0 |
-| GPT-OSS, shell + MCP | 12 | 12 | 7 | 7 | 0 |
+| Model and assigned tools | Native search first / 12 | Successful native search / 12 | Valid / 12 | Verified finals / 12 | Strict wrong-citation jobs / 12 | Wrong-citation jobs after quote audit / 12 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gemma 4, shell | 0 | 0 | 4 | 2 | 7 | 2 |
+| Gemma 4, shell + MCP | 9 | 12 | 1 | 0 | 7 | 0 |
+| GPT-OSS, shell | 0 | 0 | 7 | 2 | 0 | 0 |
+| GPT-OSS, shell + MCP | 12 | 12 | 7 | 7 | 0 | 0 |
 
 Both models used the native tool on all 12 runs where it was available. Every other first choice was shell. Neither model invoked Chatty retrieval through the shell in either condition. The native interface displayed 62 identifiable passages to Gemma across 23 calls and 45 to GPT-OSS across 15 calls. The shell could read original files directly. Every assigned job delivered a final response.
 
 GPT-OSS verified one matched pair with both interfaces, six only with MCP, one only with shell and four with neither. Gemma verified two only with shell and ten with neither. Both verified Gemma finals were justified abstentions. Among jobs that successfully used Chatty retrieval, GPT-OSS verified 7/12 and Gemma 0/12. Those descriptive subsets comprise the entire MCP arm here.
 
-Gemma often supplied the requested quotation under `verbatim_quote` or `verbatim`. The registered answer decoder required `quote`, so these answers failed format validation. A post-run citation audit recovered the visible quotations in seven malformed replies per Gemma arm without changing any primary validity or verified-final scores. Independent review found all nine recovered MCP-arm claims had faithful quotations and factual support. In the shell arm, six of nine had faithful quotations and seven of nine had factual support. Discovering a tool, finding the right evidence and delivering it in the caller's format were separately observable outcomes on these six questions. [Voluntary-choice aggregate counts, timings and tokens](choice-aggregates.json)
+Gemma often supplied the requested quotation under `verbatim_quote` or `verbatim`. The registered answer decoder required `quote`, so these answers failed format validation. Under strict scoring, a missing `quote` field fails quotation fidelity. A post-run citation audit recovered the visible quotations in seven malformed replies per Gemma arm without changing any primary validity or verified-final scores. Independent review found all nine recovered MCP-arm claims had faithful quotations and factual support. In the shell arm, six of nine had faithful quotations and seven of nine had factual support. Discovering a tool, finding the right evidence and delivering it in the caller's format were separately observable outcomes on these six questions. [Strict choice scores, timings and tokens](choice-strict-aggregates.json) · [Supplementary quotation audit](choice-aggregates.json)
 
 ## Registration
 
@@ -86,8 +86,10 @@ Each retrieval policy has five factual questions and one absence question. The l
 For each answer study, prepare a private blinded packet, have the independent grader read the originals and record a decision per unique answer, then reduce it against the complete plan. The grader records citation resolution, quotation fidelity and support for each statement, whether the answer satisfies all requirements, whether abstention is justified, and a rationale. The custodian retains the packets and decisions locally.
 
 ```sh
-python benchmarks/laptop_grading.py --study "$STUDY" --run "$PRIVATE_RUN/$STUDY" --references "$REFERENCES" --packet "$PRIVATE_RUN/$STUDY-blind.json"
-python benchmarks/laptop_answer_report.py --study "$STUDY" --run "$PRIVATE_RUN/$STUDY" --references "$REFERENCES" --decisions "$PRIVATE_RUN/$STUDY-decisions.json"
+python benchmarks/laptop_grading.py --study "$STUDY" --run "$PRIVATE_RUN/$STUDY" --references "$REFERENCES" --packet "$BLIND_PACKET"
+python benchmarks/laptop_answer_report.py --study "$STUDY" --run "$PRIVATE_RUN/$STUDY" --references "$REFERENCES" --decisions "$DECISIONS"
 ```
+
+Set `BLIND_PACKET` to the private packet path and `DECISIONS` to the grader’s matching decisions. For the archived runs, fixed evidence uses `fixed-decisions.json`. The choice commands above reproduce the strict-field scores with `choice-decisions-strict-fields.json`. To reproduce the supplementary audit, pass `--recover-quote-aliases` to both commands and supply the separate `choice-decisions.json` for that packet.
 
 A product error yields zero user-visible citations. The choice study also audits identifiable claims in a malformed JSON envelope. A citation can be supported while the answer omits a required fact. The wrong-job denominator is all twelve assigned jobs in the arm. The wrong-claim denominator is the total number of scorable citations. Time to a verified answer uses the receipt time for successful jobs. Total time includes failures and cleanup. Token totals include all reported provider requests. Native attempts count proposals recorded by the controller. Shell retrieval attempts count traced CLI invocations; both counts include failed calls. Passage counts use identifiable handles in output subsequently shown to the worker, counted once per tool action. Reading an original file directly can answer the question without yielding any Chatty passage identifiers.

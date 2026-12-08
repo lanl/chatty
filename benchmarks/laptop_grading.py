@@ -150,7 +150,7 @@ def recovered_quote(original: Record) -> str | None:
     return alternatives.pop() if len(alternatives) == 1 else None
 
 
-def grading_fields(original: Record) -> Record:
+def grading_fields(original: Record, recover_aliases: bool) -> Record:
     allowed = {
         "statement",
         "quote",
@@ -198,13 +198,15 @@ def grading_fields(original: Record) -> Record:
     # The registered parser still requires 'quote'. The citation audit must show
     # the grader an identifiable verbatim quotation even if the field was misnamed.
     alternate = recovered_quote(original)
-    if alternate is not None:
+    if recover_aliases and alternate is not None:
         fields["quote"] = alternate
     fields["citation"] = source_identity(original["source"])
     return fields
 
 
-def packet(job: Record, result: Record, events: list[Record], ref: Record) -> Record | None:
+def packet(
+    job: Record, result: Record, events: list[Record], ref: Record, *, recover_aliases: bool = False
+) -> Record | None:
     answer = result.get("answer")
     fixed = job["study"] == "fixed"
     if isinstance(answer, dict) and "error" not in answer:
@@ -217,7 +219,7 @@ def packet(job: Record, result: Record, events: list[Record], ref: Record) -> Re
             return None
     else:
         return None
-    entries = [grading_fields(original) for original in claims]
+    entries = [grading_fields(original, recover_aliases) for original in claims]
     access: list[str] = []
     if not claims and ref["absence_sources"]:
         if fixed:
@@ -243,7 +245,9 @@ def packet(job: Record, result: Record, events: list[Record], ref: Record) -> Re
     }
 
 
-def collect(study: str, run: Path, refs: Record) -> tuple[Record, list[Record]]:
+def collect(
+    study: str, run: Path, refs: Record, *, recover_aliases: bool = False
+) -> tuple[Record, list[Record]]:
     pending: Record = {}
     rows = []
     for model in SPEC["models"]:
@@ -269,13 +273,13 @@ def collect(study: str, run: Path, refs: Record) -> tuple[Record, list[Record]]:
                     raise ValueError("Returned fixed evidence differed from registered packet")
             elif study == "fixed" and rec.get("answer") is not None:
                 raise ValueError("Missing evidence digest for a fixed response")
-            item = packet(job, rec, events, ref)
+            item = packet(job, rec, events, ref, recover_aliases=recover_aliases)
             key = None
             if item is not None:
                 key = digest(json.dumps(item, sort_keys=True, ensure_ascii=False).encode())
                 pending[key] = item
             recovered = 0
-            if study == "choice" and rec.get("answer") is None:
+            if recover_aliases and study == "choice" and rec.get("answer") is None:
                 recovered = sum(
                     recovered_quote(c) is not None
                     for c in malformed_claims(rec.get("raw_answer") or "")
@@ -294,12 +298,22 @@ def collect(study: str, run: Path, refs: Record) -> tuple[Record, list[Record]]:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--recover-quote-aliases",
+        action="store_true",
+        help="Supplementary audit of visible alternate quote fields.",
+    )
     p.add_argument("--study", choices=["choice", "fixed"], required=True)
     for name in ("run", "references", "packet"):
         p.add_argument("--" + name, type=Path, required=True)
     args = p.parse_args()
     os.umask(0o077)
-    cases, _ = collect(args.study, args.run, checked_refs(args.references))
+    cases, _ = collect(
+        args.study,
+        args.run,
+        checked_refs(args.references),
+        recover_aliases=args.recover_quote_aliases,
+    )
     args.packet.write_text(json.dumps(cases, sort_keys=True, indent=2, ensure_ascii=False) + "\n")
 
 

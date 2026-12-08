@@ -206,10 +206,18 @@ def test_malformed_choice_exposes_its_actual_quotation_without_becoming_valid(
         }
     )
     assert decode(raw) is None
+    strict = packet(
+        {"study": "choice", "question": "Question"},
+        {"raw_answer": raw, "answer": None},
+        [],
+        {"requirements": [{"fact": "required"}], "absence_sources": []},
+    )
+    assert strict and "quote" not in strict["claims"][0]
     case = packet(
         {"study": "choice", "question": "Question"},
         {"raw_answer": raw, "answer": None},
         [],
         {"requirements": [{"fact": "required"}], "absence_sources": []},
+        recover_aliases=True,
     )
     assert case and case["claims"][0]["quote"] == "A direct quotation."

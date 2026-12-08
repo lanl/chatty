@@ -1,4 +1,5 @@
 {
+  "citation_scoring": "supplementary_quote_alias_audit",
   "models": {
     "gemma": {
       "mcp": {

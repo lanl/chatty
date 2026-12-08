@@ -212,17 +212,30 @@ def reduce(study: str, rows: list[Record], cases: Record, grades: Record) -> Rec
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--recover-quote-aliases",
+        action="store_true",
+        help="Use decisions from the supplementary quote-alias audit.",
+    )
     p.add_argument("--study", choices=["choice", "fixed"], required=True)
     for name in ("run", "references", "decisions"):
         p.add_argument("--" + name, type=Path, required=True)
     args = p.parse_args()
-    cases, rows = collect(args.study, args.run, checked_refs(args.references))
-    grades: dict[str, Any] = json.loads(args.decisions.read_bytes())
-    print(
-        json.dumps(
-            reduce(args.study, rows, cases, grades), indent=2, sort_keys=True, allow_nan=False
-        )
+    cases, rows = collect(
+        args.study,
+        args.run,
+        checked_refs(args.references),
+        recover_aliases=args.recover_quote_aliases,
     )
+    grades: dict[str, Any] = json.loads(args.decisions.read_bytes())
+    result = reduce(args.study, rows, cases, grades)
+    if args.study == "choice":
+        result["citation_scoring"] = (
+            "supplementary_quote_alias_audit"
+            if args.recover_quote_aliases
+            else "strict_quote_field"
+        )
+    print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
 
 
 if __name__ == "__main__":
