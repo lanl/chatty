@@ -143,6 +143,8 @@ def grading_fields(original: Record) -> Record:
         "measurement",
     }
     nested = {
+        "handle",
+        "evidence_handle",
         "page",
         "xml_section",
         "paragraph",
@@ -159,14 +161,20 @@ def grading_fields(original: Record) -> Record:
         "name",
     }
 
-    def clean(value: Any) -> Any:
+    identity = {"arm", "model", "study", "job", "job_id", "rep"}
+
+    def clean(value: Any, named_conditions: bool) -> Any:
         if isinstance(value, dict):
-            return {k: clean(v) for k, v in value.items() if k in nested}
+            return {
+                key: clean(item, named_conditions or key == "conditions")
+                for key, item in value.items()
+                if key.casefold() not in identity and (named_conditions or key in nested)
+            }
         if isinstance(value, list):
-            return [clean(child) for child in value]
+            return [clean(child, named_conditions) for child in value]
         return value
 
-    fields = {k: clean(original[k]) for k in allowed if k in original}
+    fields = {k: clean(original[k], k == "conditions") for k in allowed if k in original}
     fields["citation"] = source_identity(original["source"])
     return fields
 

@@ -149,7 +149,9 @@ def test_audit_keeps_visible_citations_and_bounds_model_supplied_keys(
         "arm": "private-label",
         "model": "private-model",
     }
+    claim["locator"] = {"handle": "source-passage"}
     claim["measurement"] = {
+        "conditions": {"wind_speed": "6 m/s", "arm": "private-label"},
         "value": 8,
         "unit": "m",
         "arm": "private-label",
@@ -179,6 +181,8 @@ def test_audit_keeps_visible_citations_and_bounds_model_supplied_keys(
         and len(case["claims"]) == (2 if wrap == "both" else 1)
         and "private" not in json.dumps(case)
     )
+    assert case["claims"][0]["measurement"]["conditions"] == {"wind_speed": "6 m/s"}
+    assert case["claims"][0]["locator"] == {"handle": "source-passage"}
     counts, _ = summarize_arm("choice", [{"result": result, "events": [], "key": None}], {}, {})
     assert (
         counts["first_choice"] == {"invalid": 1}
