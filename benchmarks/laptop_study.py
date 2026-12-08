@@ -1,0 +1,199 @@
+"""Shared registration, local accounting and immutable job receipts for the laptop studies."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import subprocess
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+from urllib.request import urlopen
+
+import httpx
+
+from lab import tree_digest
+
+Record = dict[str, Any]
+BENCH = Path(__file__).resolve().parent
+SERIES = BENCH / "series/2026-12-08-laptop-followups"
+PREVIOUS = BENCH / "series/2026-12-08-gemma-direct-search/run"
+ENDPOINT = "http://127.0.0.1:1234"
+SPEC = json.loads((SERIES / "spec.json").read_bytes())
+QUESTIONS = json.loads((SERIES / "questions.json").read_bytes())
+HANDLES = json.loads((PREVIOUS / "handles.json").read_bytes())
+SOURCES = {r["id"]: r for r in json.loads((BENCH / "v1/sources.json").read_bytes())}
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify_inputs(index: Path, references: Path) -> Record:
+    if digest((SERIES / "questions.json").read_bytes()) != SPEC["questions_sha256"]:
+        raise ValueError("Question commitment mismatch")
+    manifest = json.loads((PREVIOUS / "manifest.json").read_bytes())
+    if tree_digest(index) != manifest["index_sha256"]:
+        raise ValueError("Index differs from the registration")
+    if digest((PREVIOUS / "handles.json").read_bytes()) != manifest["handles_sha256"]:
+        raise ValueError("Passage map differs from the registration")
+    if digest(references.read_bytes()) != SPEC["references_sha256"]:
+        raise ValueError("Reference commitment mismatch")
+    refs: Record = json.loads(references.read_bytes())
+    if set(refs) != {q["id"] for q in QUESTIONS}:
+        raise ValueError("References do not cover the registered questions")
+    return refs
+
+
+def verify_model(identity: str) -> None:
+    with urlopen(ENDPOINT + "/api/v1/models", timeout=10) as response:
+        catalog = json.load(response)
+    model = next(name for name, key in SPEC["models"].items() if key == identity)
+    for row in catalog["models"]:
+        if row.get("selected_variant") != SPEC["variants"][model]:
+            continue
+        for instance in row.get("loaded_instances", []):
+            if (
+                instance["id"] == identity
+                and instance["config"]["context_length"] == SPEC["context"]
+            ):
+                return
+    raise ValueError("Load the registered model at the registered context before sampling")
+
+
+def plan(study: str, model: str) -> list[Record]:
+    arms = {"fixed": ("stock", "candidate"), "choice": ("shell", "mcp")}[study]
+    pairs = [(q, rep) for q in QUESTIONS for rep in range(1, SPEC["repetitions"] + 1)]
+    generator = random.Random(f"{SPEC['order_seed']} {study} {model}")
+    generator.shuffle(pairs)
+    jobs = []
+    for question, rep in pairs:
+        for arm in generator.sample(arms, k=2):
+            jobs.append(
+                {
+                    "id": f"{study}-{model}-{question['id']}-{rep}-{arm}",
+                    "study": study,
+                    "model": model,
+                    "task": question["id"],
+                    "question": question["question"],
+                    "rep": rep,
+                    "arm": arm,
+                }
+            )
+    return jobs
+
+
+@contextmanager
+def new_job(out: Path, job: Record) -> Iterator[Record | None]:
+    """A started job is never resampled, including after a controller interruption."""
+    folder = out / job["id"]
+    try:
+        folder.mkdir(mode=0o700)
+    except FileExistsError:
+        yield None
+        return
+    record = dict(job, status="started", elapsed=0.0)
+    (folder / "job.json").write_text(json.dumps(record))
+    start = time.monotonic()
+    try:
+        yield record
+        record["status"] = "completed"
+    except Exception as exc:
+        record.update(status="error", error=f"{type(exc).__name__}: {exc}")
+    finally:
+        record["elapsed"] = time.monotonic() - start
+        pending = folder / "result.tmp"
+        pending.write_text(json.dumps(record, ensure_ascii=False, allow_nan=False))
+        pending.replace(folder / "result.json")
+        print(job["id"], record["status"], round(record["elapsed"], 1), flush=True)
+
+
+def prepare(
+    parser: argparse.ArgumentParser, *, model: bool = True
+) -> tuple[argparse.Namespace, Record]:
+    parser.add_argument("--index", type=Path, required=True)
+    parser.add_argument("--references", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    if model:
+        parser.add_argument("--model", choices=SPEC["models"], required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    args.out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if model:
+        verify_model(SPEC["models"][args.model])
+    return args, verify_inputs(args.index, args.references)
+
+
+def verify_revision(module_path: str, revision: str) -> None:
+    path = Path(module_path).resolve()
+    root = Path(
+        subprocess.check_output(
+            ["git", "-C", str(path.parent), "rev-parse", "--show-toplevel"], text=True
+        ).strip()
+    )
+    unchanged = subprocess.run(
+        ["git", "-C", str(root), "diff", "--quiet", revision, "--", "src/chatty"]
+    )
+    if unchanged.returncode:
+        raise ValueError("Production source differs from the expected revision")
+
+
+class Provider:
+    """Time, input and generated tokens are capped across all requests in a single job."""
+
+    def __init__(self, study: str, model: str, log_path: Path):
+        self.budget = SPEC[study]
+        self.model = SPEC["models"][model]
+        self.deadline = time.monotonic() + self.budget["seconds"]
+        self.inputs = self.outputs = self.calls = 0
+        self.log_path = log_path
+
+    def log(self, event: Record) -> None:
+        with self.log_path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    async def post(
+        self, body: Record, *, reserve_seconds: int = 0, reserve_output: int = 0
+    ) -> httpx.Response:
+        remaining = self.deadline - time.monotonic() - reserve_seconds
+        output_name = "max_completion_tokens" if "max_completion_tokens" in body else "max_tokens"
+        output = min(
+            body.get(output_name, self.budget["per_call_output"]),
+            self.budget["per_call_output"],
+            self.budget["output_tokens"] - self.outputs - reserve_output,
+        )
+        input_bound = (
+            len(json.dumps([body["messages"], body.get("tools", [])], ensure_ascii=True).encode())
+            + 512
+        )
+        if (
+            remaining <= 0
+            or output < 1
+            or input_bound > self.budget["input_tokens"] - self.inputs
+            or input_bound + output > SPEC["context"]
+        ):
+            raise TimeoutError("Insufficient time or token budget")
+        body = dict(body, model=self.model, temperature=SPEC["temperature"], stream=False)
+        body[output_name] = output
+        self.log({"request": body, "input_bound": input_bound})
+        self.calls += 1
+        async with httpx.AsyncClient(trust_env=False) as client:
+            response = await client.post(
+                ENDPOINT + "/v1/chat/completions", json=body, timeout=remaining
+            )
+        self.log({"http": response.status_code, "response": response.json()})
+        if response.is_success:
+            raw = response.json()
+            usage = raw["usage"]
+            if raw["model"] != self.model or not (
+                0 <= usage["prompt_tokens"] <= input_bound
+                and 0 <= usage["completion_tokens"] <= output
+            ):
+                raise ValueError("Provider returned unexpected model or token accounting")
+            self.inputs += usage["prompt_tokens"]
+            self.outputs += usage["completion_tokens"]
+        return response
