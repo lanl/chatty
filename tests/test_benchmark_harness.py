@@ -155,6 +155,35 @@ def test_missing_telemetry_preserves_evaluation(monkeypatch: pytest.MonkeyPatch)
         "discovery": None,
         "observation_error": "CLI trace unavailable",
     }
+    monkeypatch.setattr(
+        discovery,
+        "docker",
+        lambda *_: b'{"calls":[null],"agents_md_read":false,"skill_file_read":false}',
+    )
+    discovery.record_observation(result, "unused", 0)
+    assert result["discovery"] is None and result["termination"] == "completed"
+    assert "Invalid CLI telemetry" in result["observation_error"]
+
+
+def test_replay_summary_recovers_from_ledger_and_rejects_a_stale_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from pilot import registered_lesson
+
+    summary = tmp_path / "lesson.json"
+    attempt = tmp_path / "practice-attempt.jsonl"
+    summary.write_bytes(b"")
+    example = {"messages": [{"role": "user", "content": "practice"}]}
+    attempt.write_text(json.dumps({"lesson": example}) + "\n")
+    messages, digest = registered_lesson(tmp_path, {})
+    assert (
+        messages == example["messages"]
+        and hashlib.sha256(summary.read_bytes()).hexdigest() == digest
+    )
+    attempt.write_text(json.dumps({"error": "interrupted"}) + "\n")
+    with pytest.raises(ValueError, match="unsuccessful"):
+        registered_lesson(tmp_path, {})
 
 
 @pytest.mark.parametrize(

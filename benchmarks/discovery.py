@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shlex
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -74,6 +74,17 @@ print(json.dumps({
 """
     observed = json.loads(docker("exec", container, "python", "-c", inspect, CORPUS, SKILL, TRACE))
     for call in observed["calls"]:
+        if (
+            not isinstance(call, dict)
+            or call.get("tool") not in ("chatty", "litkit", "text-fetch")
+            or type(call.get("exit")) is not int
+            or not isinstance(call.get("args"), list)
+            or not all(isinstance(arg, str) for arg in call["args"])
+            or type(call.get("clock")) not in (int, float)
+            or not math.isfinite(call["clock"])
+            or call["clock"] < start
+        ):
+            raise ValueError("Invalid CLI telemetry event")
         call["seconds"] = call.pop("clock") - start
     successes = [c for c in observed["calls"] if c["exit"] == 0]
     observed["first_cli_seconds"] = min((c["seconds"] for c in successes), default=None)
@@ -97,7 +108,7 @@ def record_observation(record: Record, container: str, start: float) -> None:
     """Keep an evaluation's receipts and termination even if its telemetry was lost."""
     try:
         record["discovery"] = observe_job(container, start)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+    except Exception as exc:
         record["discovery"] = None
         record["observation_error"] = str(exc)
 

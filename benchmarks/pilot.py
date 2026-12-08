@@ -94,6 +94,26 @@ def save(path: Path, record: Any) -> None:
         f.write(canonical(record) + b"\n")
 
 
+def registered_lesson(run: Path, manifest: Record) -> tuple[list[Record], str]:
+    """Read the authoritative attempt on every restart and publish its replayable summary."""
+    attempt = run / "practice-attempt.jsonl"
+    summary = run / "lesson.json"
+    preflight_path = run / "preflight.json"
+    if not attempt.exists() and (summary.exists() or preflight_path.exists()):
+        raise ValueError("Missing original practice attempt")
+    lesson = discovery.practice(manifest, NATIVE_SYSTEM, model_call, native_action, attempt)
+    data = canonical(lesson) + b"\n"
+    checksum = hashlib.sha256(data).hexdigest()
+    if preflight_path.exists() and read(preflight_path).get("lesson_sha256") != checksum:
+        raise ValueError("The practice exchange differs from the original preflight")
+    if not summary.exists() or summary.read_bytes() != data:
+        # The run lock serializes writers. An interruption leaves the ledger intact.
+        tmp = run / ".lesson.tmp"
+        tmp.write_bytes(data)
+        tmp.replace(summary)
+    return lesson["messages"], checksum
+
+
 def matrix(tasks: list[Record], seed: int, *, worked_retrieval: bool = False) -> list[Record]:
     rng = random.Random(seed)
     if worked_retrieval:
@@ -637,22 +657,7 @@ def main() -> None:
                 evidence = discovery.preflight(
                     c, {Path(s["path"]).name for s in sources.values()}, read(args.handles)
                 )
-            lesson_file = run / "lesson.json"
-            if not lesson_file.is_file():
-                if (run / "preflight.json").exists():
-                    raise ValueError("The registered run lost its original practice exchange")
-                save(
-                    lesson_file,
-                    discovery.practice(
-                        manifest,
-                        NATIVE_SYSTEM,
-                        model_call,
-                        native_action,
-                        run / "practice-attempt.jsonl",
-                    ),
-                )
-            lesson = read(lesson_file)["messages"]
-            evidence["lesson_sha256"] = digest(lesson_file)
+            lesson, evidence["lesson_sha256"] = registered_lesson(run, manifest)
         else:
             evidence = preflight(
                 manifest["images"], lab, inputs, args.index, args.models, collection, sources
