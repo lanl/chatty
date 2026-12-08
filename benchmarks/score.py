@@ -99,6 +99,8 @@ def score_claim(
         index = automatic
         reason = "Statement and citation match the original"
     expected = required[index]
+    if key.get("require_table_cell") and "table" in expected["locator"] and "table" not in locator:
+        return result("incomplete", "The requested table cell was not identified")
     if expected.get("primary") and source_id != expected["source"]:
         return result("incomplete", "The task requires the primary source")
     if "measurement" in expected:
@@ -456,14 +458,20 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
     by_task = {t["id"]: t for t in tasks}
     manifest = read(run / "manifest.json")
     version = protocol_version(manifest)
-    from discovery import ARMS, COMPARISON
+    import direct_search
+    import discovery
 
-    comparing = manifest.get("comparison") == COMPARISON
+    comparison = manifest.get("comparison")
+    comparing = comparison in (discovery.COMPARISON, direct_search.COMPARISON)
     if comparing and hashlib.sha256(
         (sealed / "commitments.json").read_bytes()
     ).hexdigest() != manifest.get("grading_commitments_sha256"):
         raise ValueError("Private grading commitments differ from the discovery registration")
-    eligible_arms = ARMS if comparing else ("raw", "suite")
+    eligible_arms = {
+        discovery.COMPARISON: discovery.ARMS,
+        direct_search.COMPARISON: direct_search.ARMS,
+        None: ("raw", "suite"),
+    }[comparison]
     handle_path = run / "handles.json"
     handles = read(handle_path) if handle_path.is_file() else {}
     if (
@@ -524,19 +532,22 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
             for k, v in sources.items()
             if (v["split"] == "held_out") == (task["split"] == "held_out")
         }
+        key = keys[job["task"]]
+        if comparison == direct_search.COMPARISON and task["category"] == "table_measurement":
+            key = {**key, "require_table_cell": True}
         jobs.append(
             score_job(
                 job,
                 record,
                 task,
-                keys[job["task"]],
+                key,
                 available,
-                handles if job["arm"] != "raw" else {},
+                handles if job["arm"] not in ("raw", "shell") else {},
                 decisions,
                 version,
             )
         )
-        if comparing:
+        if comparison == discovery.COMPARISON:
             jobs[-1]["discovery"] = record.get("discovery")
 
     def group(fields: tuple[str, ...]) -> Record:

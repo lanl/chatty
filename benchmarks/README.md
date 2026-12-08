@@ -38,6 +38,18 @@ Report verified outcomes, both wrong-citation rates, malformed envelopes and tim
 
 The December 8 GPT-OSS 20B study includes the aggregate scores and all 54 evaluation transcripts. [Worked retrieval study](series/2026-12-08-worked-retrieval/)
 
+### Compare direct Chatty search with ordinary shell access
+
+Set `comparison` to `direct-search-v1` in a separate registration. Use the same planning, registration and run commands as the worked-retrieval comparison, including the matching private grading commitments. Specify the loaded LM Studio `model_variant` and complete `load_config` from its `/api/v1/models` catalog. Preflight checks the loaded model, its context, the shell's public inputs and a live hybrid search.
+
+The nine public document questions run in 27 randomized pairs. One arm gets ordinary shell access to the original files in the raw image. The other gets a native `retrieve(query)` function backed by `chatty retrieve --mode hybrid` on the same seven documents in the suite image. Each search returns up to three passages with a combined 1,200-character text budget, the catalog source ID, title, section, page and stable evidence handle. Shell output is capped at 2,400 bytes per call. The worker chooses the query or command. Every job starts in a new offline container.
+
+The first evidence action is required. A worker can follow up with its assigned tool or return a plain JSON answer. Both arms receive identical question, catalog and answer instructions. The controller saves the original visible answer bytes and records the provider finish reason, prompt tokens, output tokens, reported reasoning tokens, failed actions and returned passage counts. Reasoning tokens count against the response allowance. A successful search can return zero passages. Records distinguish jobs that actually obtained passages.
+
+Each request keeps the question, tool and latest evidence. The controller adds recent complete exchanges while their conservatively estimated size fits the loaded context alongside the requested output. If the latest exchange is too long, the controller keeps its native call and tool response paired. It marks shortened arguments and feedback and preserves the leading search hit’s source, evidence handle and text. The transcript records omissions and excerpt lengths. This byte-based bound can remove evidence before a tokenizer would need to.
+
+The last 75 seconds, one context window of cumulative input budget and one full per-response output allowance are reserved for a final answer after an evidence action. A worker that exhausts its tool allowance gets the same final-answer opportunity. Incomplete, truncated and missing answers retain their registered denominator. The custodian uses answer protocol 2 and publishes the pooled and per-arm aggregates alongside the pre-grading records. This comparison estimates the effect of the assigned evidence interface on this model and document set.
+
 ## Grade submissions
 
 The two December 2026 pilot registrations use LF bytes for their passage maps, scripts and installer. To reproduce those historical revisions on Windows, use `git clone -c core.autocrlf=false https://github.com/lanl/chatty.git` before checking out the registered commit. This preserves the SHA-256 inputs even on revisions that predate the benchmark's checkout rules.
