@@ -26,6 +26,7 @@ from laptop_study import (
     verify_revision,
 )
 from pilot import active_run
+from pydantic import SecretStr
 
 
 async def worker(options: Record) -> Record:
@@ -54,7 +55,7 @@ async def worker(options: Record) -> Record:
     provider.deadline = options["deadline"]
     config = Config(
         base_url="http://127.0.0.1:1234/v1",
-        api_key="local-benchmark",
+        api_key=SecretStr("local-benchmark"),
         model=provider.model,
         context_window=SPEC["context"],
         timeout_s=SPEC["fixed"]["seconds"],
