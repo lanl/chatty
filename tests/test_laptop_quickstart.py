@@ -14,6 +14,29 @@ from chatty.rag.models import EmbeddingModel
 runner = CliRunner()
 
 
+@pytest.mark.parametrize("advanced", [False, True])
+def test_quickstart_checker_preserves_workspace_neighbors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, advanced: bool
+) -> None:
+    import runpy
+
+    checker = Path(__file__).resolve().parents[1] / "ci/check_quickstart.py"
+    workspace = tmp_path / "new workspace"
+    neighbors = [tmp_path / "profile.toml", tmp_path / "quickstart.ps1"]
+    for path in neighbors:
+        path.write_text("keep this file")
+
+    def stop_at_first_command(*_args: object, **kwargs: object) -> None:
+        assert kwargs["cwd"] != tmp_path
+        assert all(path.read_text() == "keep this file" for path in neighbors)
+        raise InterruptedError
+
+    monkeypatch.setattr("subprocess.run", stop_at_first_command)
+    with pytest.raises(InterruptedError):
+        runpy.run_path(str(checker))["check"](workspace, advanced=advanced)
+    assert set(tmp_path.iterdir()) == set(neighbors)
+
+
 def test_workspace_selection_and_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "settings.toml"  # An explicit config can have any filename.

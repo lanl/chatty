@@ -392,10 +392,15 @@ async def _choose_papers(
             continue
         title = paper.title[: min(180, share)]
         excerpt = paper.description[: min(420, share - len(title))]
-        samples = _excerpts(workspace, paper, question, 3)
-        sample = " ".join(c.quote for c in samples[:2])[
-            : min(600, share - len(title) - len(excerpt))
-        ]
+        # Keep the leading passage intact when it fits. For a long passage,
+        # a matching sentence may occur beyond the catalog preview's cutoff.
+        sample_limit = min(600, share - len(title) - len(excerpt))
+        lead = paper.passages[0]["text"] if paper.passages else ""
+        if lead and len(lead) <= sample_limit:
+            sample = lead
+        else:
+            ranked = _excerpts(workspace, paper, question, 2)
+            sample = " ".join(c.quote for c in ranked)[:sample_limit]
         if not (title or excerpt or sample):
             continue
         entry = {

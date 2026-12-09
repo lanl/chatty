@@ -74,6 +74,70 @@ def select_papers(payload: dict[str, Any], *titles: str) -> dict[str, Any]:
     return {"selections": [[ids[title]] for title in titles]}
 
 
+@pytest.mark.usefixtures("workspace")
+def test_bundled_demo_exposes_the_answer_before_choosing_a_report() -> None:
+    created = CliRunner().invoke(app, ["corpus", "create", "demo", "--example"])
+    assert created.exit_code == 0, created.output
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {
+                "selections": [
+                    [p["id"] for p in payload["papers"] if "antiquated stoves" in p["matched_text"]]
+                ]
+            }
+        if "sources" in payload:
+            return {
+                "selections": [
+                    [
+                        e["id"]
+                        for source in payload["sources"]
+                        for e in source["excerpts"]
+                        if "antiquated stoves" in e["quote"]
+                    ]
+                ]
+            }
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke(
+        "What were the Black Beauties in Los Alamos kitchens?", respond, "--corpus", "demo"
+    )
+    assert rc == 0, result
+    assert "antiquated stoves" in result["answer"]
+    assert result["verification"]["claims"][0]["quote_match"] == "exact"
+
+
+def test_long_report_preview_includes_matching_sentence_after_cutoff(workspace: Path) -> None:
+    answer = "The photon filter used an amber coating."
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute(
+            "UPDATE chunks SET text=? WHERE paper_id=3", ("An introductory note. " * 50 + answer,)
+        )
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {
+                "selections": [[p["id"] for p in payload["papers"] if answer in p["matched_text"]]]
+            }
+        if "sources" in payload:
+            return {
+                "selections": [
+                    [
+                        e["id"]
+                        for source in payload["sources"]
+                        for e in source["excerpts"]
+                        if e["quote"] == answer
+                    ]
+                ]
+            }
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("Which color was used for the photon filter?", respond)
+    assert rc == 0, result
+    assert result["citations"][0]["quote"] == answer
+
+
 @pytest.mark.parametrize("withheld", [False, True])
 def test_two_reports_require_a_verified_excerpt_from_each(workspace: Path, withheld: bool) -> None:
     if withheld:
