@@ -177,11 +177,11 @@ def check_windows_no_modify_path(command: str, root: Path, cwd: Path, env: dict[
             text=True,
         )
         assert busy.returncode and "operation is in progress" in busy.stderr, busy
-        status = proc.wait(timeout=1200)
+        exit_code = proc.wait(timeout=1200)
         log.seek(0)
         output = log.read().decode(errors="replace")
         print(output, flush=True)
-        assert status == 0
+        assert exit_code == 0
     # Under -NoModifyPath the printed commands must work in the original shell.
     commands = [line.strip() for line in output.splitlines() if line.startswith("  & '")]
     assert len(commands) == 2, commands
