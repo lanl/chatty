@@ -177,6 +177,76 @@ def test_ask_uses_advertised_context_window_before_completion(
     assert json.loads(result.stderr)["error"]["code"] == "context_too_small"
 
 
+@pytest.mark.parametrize(
+    ("max_chars", "window", "oversized_title"),
+    [(120, 8192, False), (12000, 1792, False), (12000, 1792, True)],
+)
+def test_ask_preserves_later_evidence_and_its_citation_under_either_limit(
+    monkeypatch: pytest.MonkeyPatch, max_chars: int, window: int, oversized_title: bool
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from chatty.rag.litkit_provider import database_path
+
+    cli = CliRunner()
+    create = cli.invoke(app, ["corpus", "create", "logbook", "--json"])
+    texts = [
+        "Clockwork starts at dawn.",
+        "Clockwork " + "w" * 78,
+        "Clockwork " + "時" * 2500,
+        "Clockwork stops at dusk.",
+    ]
+    with closing(sqlite3.connect(database_path(Path(json.loads(create.stdout)["path"])))) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, ord INTEGER, text TEXT, paper_id INTEGER);
+            INSERT INTO papers VALUES(1,'Logbook','logbook');
+        """)
+        db.executemany(
+            "INSERT INTO chunks VALUES(?, ?, ?, 1)", [(n + 1, n, t) for n, t in enumerate(texts)]
+        )
+        if oversized_title:
+            db.execute("INSERT INTO papers VALUES(2, ?, 'appendix')", ("時" * window,))
+            # The strongest keyword match has no room even for its title.
+            db.execute("INSERT INTO chunks VALUES(5, 0, 'Clockwork Clockwork', 2)")
+        db.commit()
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+    monkeypatch.setenv("CHATTY_MODEL", "test-model")
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", str(window))
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    flags = ["--corpus", "logbook", "--mode", "exact", "--max-chars", str(max_chars), "--json"]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        messages = payload["messages"]
+        assert (
+            sum(len(m["content"].encode()) + 4 for m in messages) + payload["max_tokens"] <= window
+        )
+        sources = json.loads(messages[-1]["content"])["sources"]
+        assert sum(len(s["text"]) for s in sources) <= max_chars
+        assert sources[0]["text"] == texts[0] and sources[-1]["text"] == texts[-1]
+        claims = [
+            {"statement": s["text"], "quote": s["text"], "handle": s["handle"]}
+            for s in [sources[0], sources[-1]]
+        ]
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps({"claims": claims})}}]}
+        )
+
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=respond)
+        result = cli.invoke(app, ["ask", "Clockwork", *flags])
+        assert result.exit_code == 0, (result.output, result.exception)
+    second = json.loads(result.stdout)["citations"][1]["handle"]
+    reopened = cli.invoke(
+        app, ["context", second, "3", "--window", "0", "--corpus", "logbook", "--json"]
+    )
+    assert reopened.exit_code == 0, reopened.output
+    assert json.loads(reopened.stdout)["chunks"][0]["text"] == texts[-1]
+
+
 def test_ask_reports_conditions_supplied_by_model(ask_demo: list[str]) -> None:
     content = json.dumps(
         {
@@ -227,6 +297,27 @@ def test_ask_cold_tokenizer_falls_back_once_per_prompt(
     )
     assert 0 < len(sources[0]["text"]) < 12000
     assert len(attempts) == expected_attempts
+
+
+@pytest.mark.parametrize("text", ["状态", "状态描述"])
+def test_ask_can_fit_a_token_even_when_its_first_character_costs_more(text: str) -> None:
+    from chatty.config import Config
+    from chatty.core.compression import estimate_messages_tokens
+    from chatty.rag.answer import _fit_messages
+
+    config = Config(model="gpt-4")
+    question = "What was the status?" + " Parameter m." * 50
+    expected = {"handle": "S1", "title": "sample", "text": "状态"}
+    messages, _ = _fit_messages(config, question, [expected], 8192)
+    budget = estimate_messages_tokens(messages, config.model)
+    window = 4 * budget // 3
+    sources = [
+        {**expected, "text": text},
+        {"handle": "S2", "title": "Other title " * 500, "text": "no"},
+    ]
+    fitted, shown = _fit_messages(config, question, sources, window)
+    assert shown == [expected]
+    assert estimate_messages_tokens(fitted, config.model) <= budget
 
 
 def test_ask_corrects_unknown_source_using_the_same_visible_passages(ask_demo: list[str]) -> None:

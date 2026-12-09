@@ -1067,39 +1067,43 @@ def _exact_search_chunks(
     return scored[:limit], warnings
 
 
-def _apply_chunk_char_budget(
-    hits: list[PassageHit], max_chars: int | None
+def _budgeted_passages(
+    conn: sqlite3.Connection, hits: list[PassageHit], max_chars: int | None
 ) -> tuple[list[dict[str, Any]], bool]:
-    results: list[dict[str, Any]] = []
-    if max_chars is None:
-        return [h.to_dict(rank=i) for i, h in enumerate(hits, start=1)], False
+    lengths = [len(hit.text) for hit in hits]
+    truncated = max_chars is not None and sum(lengths) > max_chars
+    if max_chars is not None and truncated:
+        # Reserve up to half for whole complementary passages, in rank order.
+        # Spend everything left on the highest ranks, including one prefix.
+        reserved = max_chars // 2
+        limits = [0] * len(hits)
+        for i in range(1, len(hits)):
+            if lengths[i] <= reserved:
+                limits[i] = lengths[i]
+                reserved -= lengths[i]
+        remaining = max_chars - sum(limits)
+        for i, length in enumerate(lengths):
+            extra = min(length - limits[i], remaining)
+            limits[i] += extra
+            remaining -= extra
+    else:
+        limits = lengths
 
-    used = 0
-    truncated = False
-    for hit in hits:
-        text_len = len(hit.text)
-        if results and used + text_len > max_chars:
-            truncated = True
-            break
-        if not results and text_len > max_chars:
-            clipped = (
-                hit.text[: max(0, max_chars - 3)].rstrip() + "..."
-                if max_chars >= 4
-                else hit.text[:max_chars]
-            )
-            results.append(hit.to_dict(rank=1, text=clipped, text_truncated=True))
-            truncated = True
-            break
-        results.append(hit.to_dict(rank=len(results) + 1))
-        used += text_len
-    return results, truncated
+    results = []
+    selected_hits = []
+    for rank, (hit, limit) in enumerate(zip(hits, limits, strict=True), 1):
+        if limit == 0 and hit.text:
+            continue
+        if limit < len(hit.text):
+            prefix = hit.text[: limit - 3] + "..." if limit >= 4 else hit.text[:limit]
+            result = hit.to_dict(rank=rank, text=prefix, text_truncated=True)
+        else:
+            result = hit.to_dict(rank=rank)
+        results.append(result)
+        selected_hits.append(hit)
 
-
-def _add_passage_handles(
-    conn: sqlite3.Connection, results: list[dict[str, Any]], hits: list[PassageHit]
-) -> None:
     _disambiguate_file_handles(conn, results)
-    for result, hit in zip(results, hits, strict=False):
+    for result, hit in zip(results, selected_hits, strict=True):
         if hit.chunk_ord is not None:
             result["evidence_handle"] = evidence_handle(
                 result["handle"],
@@ -1107,6 +1111,7 @@ def _add_passage_handles(
                 hit.text,
                 source_digest(hit.doc_id, hit.doi, hit.source_path, hit.paper_title),
             )
+    return results, truncated
 
 
 def retrieve_passages(
@@ -1342,8 +1347,7 @@ def _passage_payload(
     final_hits: list[PassageHit],
     warnings: list[str],
 ) -> dict[str, Any]:
-    results, truncated = _apply_chunk_char_budget(final_hits, max_chars)
-    _add_passage_handles(conn, results, final_hits)
+    results, truncated = _budgeted_passages(conn, final_hits, max_chars)
     payload: dict[str, Any] = {
         "corpus": corpus,
         "workspace": str(workspace),
