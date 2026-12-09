@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Collection
+from collections.abc import AsyncIterator, Collection
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -246,6 +247,16 @@ def _citation_error(result: dict[str, Any], reply: Reply) -> str:
     return ""
 
 
+async def answer_window(client: OpenAIClient, config: Config) -> int:
+    window = config.context_window
+    if not isinstance(window, int):
+        try:
+            window = await client.get_model_context_length(config.model) or FALLBACK_CONTEXT_WINDOW
+        except (ChattyClientError, ValueError, AttributeError, TypeError):
+            window = FALLBACK_CONTEXT_WINDOW
+    return window
+
+
 async def _answer_from_sources(
     client: OpenAIClient,
     config: Config,
@@ -255,12 +266,7 @@ async def _answer_from_sources(
     sources: list[dict[str, str]],
     handles: dict[str, str],
 ) -> dict[str, Any]:
-    window = config.context_window
-    if not isinstance(window, int):
-        try:
-            window = await client.get_model_context_length(config.model) or FALLBACK_CONTEXT_WINDOW
-        except (ChattyClientError, ValueError, AttributeError, TypeError):
-            window = FALLBACK_CONTEXT_WINDOW
+    window = await answer_window(client, config)
     # Leave space for a bounded validation message even when passages fill the window.
     reserve = min(256, window // 8)
     try:
@@ -339,6 +345,14 @@ async def ask_corpus(
         sources.append({"handle": key, "title": hit["paper_title"] or "", "text": text})
     if not sources:
         return _checked_answer(config, workspace, corpus, handles, [], Reply(claims=[]))
+    async with answer_client(config) as client:
+        return await _answer_from_sources(
+            client, config, workspace, corpus, question, sources, handles
+        )
+
+
+@asynccontextmanager
+async def answer_client(config: Config) -> AsyncIterator[OpenAIClient]:
     if not config.base_url.strip():
         raise StructuredCLIError(
             "invalid_config", "Configure OPENAI_BASE_URL or base_url for chatty ask."
@@ -346,9 +360,7 @@ async def ask_corpus(
     client = OpenAIClient(config)
     try:
         async with asyncio.timeout(config.timeout_s):
-            return await _answer_from_sources(
-                client, config, workspace, corpus, question, sources, handles
-            )
+            yield client
     except TimeoutError as exc:
         raise StructuredCLIError(
             "endpoint_error", "Cited answer exceeded the configured timeout."

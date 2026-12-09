@@ -98,12 +98,14 @@ class TestOpenAIClientNonStreaming:
 
         await client.close()
 
+    @pytest.mark.parametrize("effort", [None, "none"])
     @respx.mock
     @pytest.mark.asyncio
     async def test_chat_request_format(
-        self, client: OpenAIClient, sample_messages: list[Message]
+        self, client: OpenAIClient, sample_messages: list[Message], effort: str | None
     ) -> None:
         """Test that request is formatted correctly."""
+        client.config.reasoning_effort = effort
         route = respx.post("https://api.test.com/v1/chat/completions").mock(
             return_value=httpx.Response(
                 200,
@@ -117,6 +119,10 @@ class TestOpenAIClientNonStreaming:
         request = route.calls.last.request
         body = json.loads(request.content)
 
+        if effort is None:
+            assert "reasoning_effort" not in body
+        else:
+            assert body["reasoning_effort"] == effort
         assert body["model"] == "gpt-4"
         assert body["temperature"] == 0.7
         assert body["stream"] is False

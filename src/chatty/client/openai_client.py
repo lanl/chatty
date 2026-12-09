@@ -247,12 +247,15 @@ class OpenAIClient:
 
     def _build_payload(self, messages: list[Message], stream: bool = False) -> dict[str, Any]:
         """Build the request payload."""
-        return {
+        payload: dict[str, Any] = {
             "model": self.config.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "temperature": self.config.temperature,
             "stream": stream,
         }
+        if self.config.reasoning_effort is not None:
+            payload["reasoning_effort"] = self.config.reasoning_effort
+        return payload
 
     async def _request_with_retry(
         self,

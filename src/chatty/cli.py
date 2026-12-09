@@ -799,6 +799,9 @@ def ask(
     max_chars: Annotated[
         int, typer.Option(min=1, help="Maximum source text characters sent to the model.")
     ] = 16000,
+    extractive: Annotated[
+        bool, typer.Option("--extractive", help="Answer each fact with a verified source excerpt.")
+    ] = False,
     as_json: Annotated[
         bool, typer.Option("--json", help="Return the answer, citations and verification report.")
     ] = False,
@@ -807,12 +810,14 @@ def ask(
     import asyncio
 
     from chatty.rag.answer import ask_corpus
+    from chatty.rag.extractive import ask_extractive
 
     config = _load_config_safe(as_json=as_json).config
     try:
         workspace, record = resolve_workspace(config, corpus)
+        answer = ask_extractive if extractive else ask_corpus
         result = asyncio.run(
-            ask_corpus(
+            answer(
                 config,
                 workspace,
                 record.name if record else corpus,
