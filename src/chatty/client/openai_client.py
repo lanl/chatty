@@ -155,6 +155,14 @@ class APIError(ChattyClientError):
     pass
 
 
+class UnsupportedTokenParameter(APIError):
+    """The endpoint expects max_completion_tokens in place of max_tokens."""
+
+
+class UnsupportedResponseFormat(APIError):
+    """The endpoint explicitly rejected structured output before generating a reply."""
+
+
 def _retry_after_seconds(header: str | None, fallback: float) -> float:
     """Return the server's delay, or the usual backoff for an invalid header."""
     if not header:
@@ -221,6 +229,7 @@ class OpenAIClient:
     def __init__(self, config: Config) -> None:
         """Initialize the client with configuration."""
         self.config = config
+        self._token_parameter = "max_tokens"
         self._client: httpx.AsyncClient | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -249,6 +258,8 @@ class OpenAIClient:
         self,
         method: str,
         url: str,
+        *,
+        max_retries: int = MAX_RETRIES,
         **kwargs: Any,
     ) -> httpx.Response:
         """Make request with exponential backoff retry.
@@ -274,7 +285,7 @@ class OpenAIClient:
         client = await self._get_client()
         last_error: Exception | None = None
 
-        for attempt in range(MAX_RETRIES + 1):
+        for attempt in range(max_retries + 1):
             try:
                 response = await client.request(method, url, **kwargs)
 
@@ -310,17 +321,17 @@ class OpenAIClient:
                             raise RateLimitError(f"Rate limited. {message}")
                         raise APIError(f"Server error {response.status_code}. {message}")
 
-                    if attempt < MAX_RETRIES:
+                    if attempt < max_retries:
                         await asyncio.sleep(wait_time)
                         continue
 
                     # Retries exhausted
                     if response.status_code == 429:
                         raise RateLimitError(
-                            f"Rate limited after {MAX_RETRIES + 1} attempts. Try again later."
+                            f"Rate limited after {max_retries + 1} attempts. Try again later."
                         )
                     raise APIError(
-                        f"Server error {response.status_code} after {MAX_RETRIES + 1} attempts."
+                        f"Server error {response.status_code} after {max_retries + 1} attempts."
                     )
 
                 # Non-retryable error
@@ -330,26 +341,68 @@ class OpenAIClient:
                 except Exception:
                     error_msg = response.text[:200]
 
+                if response.status_code in (400, 422):
+                    payload = kwargs.get("json", {})
+                    error_text = response.text.lower()
+                    unsupported = any(
+                        term in error_text
+                        for term in (
+                            "not supported",
+                            "unsupported",
+                            "does not support",
+                            "unknown parameter",
+                            "unrecognized",
+                            "not permitted",
+                            "not allowed",
+                            "unexpected",
+                            "extra_forbidden",
+                        )
+                    )
+                    if (
+                        "max_tokens" in payload
+                        and "max_tokens" in error_text
+                        and (unsupported or "max_completion_tokens" in error_text)
+                    ):
+                        raise UnsupportedTokenParameter(str(error_msg))
+                    format_named = any(
+                        term in error_text
+                        for term in ("response_format", "json_schema", "structured output")
+                    )
+                    enum_rejected = any(
+                        term in error_text
+                        for term in (
+                            "literal_error",
+                            "input should be",
+                            "must be one of",
+                            "must be '",
+                        )
+                    )
+                    if (
+                        "response_format" in payload
+                        and format_named
+                        and (unsupported or enum_rejected)
+                    ):
+                        raise UnsupportedResponseFormat(str(error_msg))
                 raise APIError(f"API error {response.status_code}: {error_msg}")
 
             except httpx.ConnectError as e:
                 last_error = e
-                if attempt < MAX_RETRIES:
+                if attempt < max_retries:
                     wait_time = BASE_BACKOFF_SECONDS * (2**attempt)
                     await asyncio.sleep(wait_time)
                     continue
                 raise ChattyClientError(
-                    f"Connection failed after {MAX_RETRIES + 1} attempts: {e}"
+                    f"Connection failed after {max_retries + 1} attempts: {e}"
                 ) from e
 
             except httpx.TimeoutException as e:
                 last_error = e
-                if attempt < MAX_RETRIES:
+                if attempt < max_retries:
                     wait_time = BASE_BACKOFF_SECONDS * (2**attempt)
                     await asyncio.sleep(wait_time)
                     continue
                 raise ChattyClientError(
-                    f"Request timed out after {MAX_RETRIES + 1} attempts. "
+                    f"Request timed out after {max_retries + 1} attempts. "
                     f"Try increasing timeout_s (currently {self.config.timeout_s}s)."
                 ) from e
 
@@ -373,17 +426,41 @@ class OpenAIClient:
         """
         if stream:
             return self._chat_stream(messages)
-        return await self._chat_non_stream(messages)
+        return await self.complete(messages)
 
-    async def _chat_non_stream(self, messages: list[Message]) -> AssistantMessage:
-        """Non-streaming chat completion with retry."""
+    async def complete(
+        self,
+        messages: list[Message],
+        *,
+        response_format: dict[str, Any] | None = None,
+        max_tokens: int | None = None,
+        max_retries: int = MAX_RETRIES,
+    ) -> AssistantMessage:
+        """Request one non-streaming completion, optionally constraining its output."""
         url = f"{self.config.base_url}/chat/completions"
         payload = self._build_payload(messages, stream=False)
+        if response_format is not None:
+            payload["response_format"] = response_format
+        if max_tokens is not None:
+            payload[self._token_parameter] = max_tokens
         headers = self._get_headers()
-
-        response = await self._request_with_retry("POST", url, json=payload, headers=headers)
+        while True:
+            try:
+                response = await self._request_with_retry(
+                    "POST", url, json=payload, headers=headers, max_retries=max_retries
+                )
+                break
+            except UnsupportedTokenParameter:
+                self._token_parameter = "max_completion_tokens"
+                payload[self._token_parameter] = payload.pop("max_tokens")
+            except UnsupportedResponseFormat:
+                del payload["response_format"]
         data = response.json()
-
+        choice = data["choices"][0]
+        if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
+            raise TypeError("Expected a chat completion with a message object.")
+        if choice["message"].get("refusal") or choice.get("finish_reason") == "content_filter":
+            raise APIError("The model declined this completion.")
         return AssistantMessage(
             content=data["choices"][0]["message"]["content"],
             usage=data.get("usage"),

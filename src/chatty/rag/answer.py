@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,11 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from chatty.cli_json import EXIT_USAGE, StructuredCLIError
-from chatty.client.openai_client import AssistantMessage, ChattyClientError, Message, OpenAIClient
+from chatty.client.openai_client import (
+    ChattyClientError,
+    Message,
+    OpenAIClient,
+)
 from chatty.config import Config
 from chatty.core.compression import estimate_messages_tokens
 from chatty.core.conversation import FALLBACK_CONTEXT_WINDOW
@@ -36,20 +41,23 @@ If the sources cannot answer, return {"claims":[]}. Return only JSON. The caller
 
 
 def _fit_messages(
-    config: Config, question: str, sources: list[dict[str, str]], window: int
+    config: Config,
+    question: str,
+    sources: list[dict[str, str]],
+    window: int,
+    correction: str = "",
+    reserve: int = 0,
 ) -> tuple[list[Message], list[dict[str, str]]]:
     system = Message("system", config.system_prompt + "\n\n" + _FORMAT)
 
     def messages(selected: list[dict[str, str]]) -> list[Message]:
-        return [
-            system,
-            Message(
-                "user", json.dumps({"question": question, "sources": selected}, ensure_ascii=False)
-            ),
-        ]
+        prompt: dict[str, Any] = {"question": question, "sources": selected}
+        if correction:
+            prompt["correction"] = correction
+        return [system, Message("user", json.dumps(prompt, ensure_ascii=False))]
 
     use_tokenizer = not is_offline_mode()
-    budget = window - min(2048, max(1, window // 4))
+    budget = window - _response_allowance(window) - reserve
 
     def fits(selected: list[dict[str, str]]) -> bool:
         nonlocal use_tokenizer
@@ -96,41 +104,168 @@ def _fit_messages(
     return messages(selected), selected
 
 
-async def _request(
-    config: Config, question: str, sources: list[dict[str, str]]
-) -> tuple[Reply, list[dict[str, str]]]:
-    if not config.base_url.strip():
-        raise StructuredCLIError(
-            "invalid_config", "Configure OPENAI_BASE_URL or base_url for chatty ask."
-        )
-    client = OpenAIClient(config)
+def _response_allowance(window: int) -> int:
+    return min(2048, max(1, window // 4))
+
+
+def _response_format(shown: list[dict[str, str]]) -> dict[str, Any]:
+    # Strict endpoint schemas require all properties, including nullable measurements.
+    claim = CitedStatement.model_json_schema()
+    properties = claim["properties"]
+    for field in properties.values():
+        field.pop("default", None)
+    properties["handle"]["enum"] = [s["handle"] for s in shown]
+    claim["required"] = list(properties)
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["claims"],
+        "properties": {"claims": {"type": "array", "items": claim}},
+    }
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": "cited_answer", "strict": True, "schema": schema},
+    }
+
+
+def _parse_reply(content: str) -> Reply:
+    lines = content.strip().splitlines()
+    if len(lines) >= 3 and lines[0].lower() in {"```json", "```"} and lines[-1] == "```":
+        content = "\n".join(lines[1:-1])
     try:
-        window = config.context_window
-        if not isinstance(window, int):
-            try:
-                window = (
-                    await client.get_model_context_length(config.model) or FALLBACK_CONTEXT_WINDOW
-                )
-            except (ChattyClientError, ValueError, AttributeError, TypeError):
-                window = FALLBACK_CONTEXT_WINDOW
-        messages, selected = _fit_messages(config, question, sources, window)
-        response = await client.chat(messages, stream=False)
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-        raise StructuredCLIError(
-            "invalid_model_response", "Expected a chat completion with message content."
-        ) from exc
-    except (ChattyClientError, httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
-        raise StructuredCLIError("endpoint_error", str(exc)) from exc
-    finally:
-        await client.close()
-    if not isinstance(response, AssistantMessage) or not isinstance(response.content, str):
-        raise StructuredCLIError("invalid_model_response", "Expected text in the chat completion.")
-    try:
-        return Reply.model_validate_json(response.content), selected
+        return Reply.model_validate_json(content)
     except ValidationError as exc:
+        error = exc.errors(include_url=False, include_input=False)[0]
+        field = ".".join(str(k) for k in error["loc"]) or "reply"
         raise StructuredCLIError(
-            "invalid_model_response", "The model did not return the requested JSON claims."
+            "invalid_model_response",
+            f"Invalid {field}: {error['msg']}. Return a JSON object with claims.",
         ) from exc
+
+
+def _checked_answer(
+    config: Config,
+    workspace: Path,
+    corpus: str | None,
+    handles: dict[str, str],
+    shown: list[dict[str, str]],
+    reply: Reply,
+) -> dict[str, Any]:
+    allowed = {s["handle"] for s in shown}
+    visible_ends = {handles[s["handle"]]: len(s["text"]) for s in shown}
+    claims: list[Claim] = []
+    statements = []
+    for n, item in enumerate(reply.claims, 1):
+        if item.handle not in allowed or not item.statement.strip():
+            raise StructuredCLIError(
+                "invalid_model_response",
+                f"Claim {n} (source ID {item.handle[:32]!r}, statement {item.statement[:48]!r}): use a displayed ID and a nonempty statement.",
+            )
+        claims.append(
+            Claim(**{**item.model_dump(exclude={"statement"}), "handle": handles[item.handle]})
+        )
+        statements.append(item.statement.strip())
+    if claims:
+        try:
+            verification = verify_claims(workspace, claims, visible_ends=visible_ends)
+        except StructuredCLIError as exc:
+            if exc.code == "invalid_argument":
+                raise StructuredCLIError("invalid_model_response", exc.message) from exc
+            raise
+    else:
+        verification = {"ok": False, "code": "insufficient_evidence", "claims": []}
+    return {
+        "corpus": corpus,
+        "model": config.model,
+        "ok": verification["ok"],
+        "answer": " ".join(f"{statement} [{n}]" for n, statement in enumerate(statements, 1))
+        or "Insufficient evidence in the retrieved passages.",
+        "citations": [
+            claim.model_dump(exclude_none=True, exclude_defaults=True) for claim in claims
+        ],
+        "verification": verification,
+    }
+
+
+def _citation_error(result: dict[str, Any], reply: Reply) -> str:
+    for n, (row, claim) in enumerate(
+        zip(result["verification"]["claims"], reply.claims, strict=True), 1
+    ):
+        if row["supported"]:
+            continue
+        if row["quote_match"] == "missing":
+            reason = "copy the exact words from that passage"
+        elif row.get("measurement_in_quote") is False:
+            reason = f"check the value {str(claim.value)[:20]} and unit {str(claim.unit)[:16]} in the quote"
+        elif row.get("table_cell_match") is False:
+            reason = "check the cited table row and column"
+        else:
+            reason = "check the conditions and numbers against the source"
+        return f"Claim {n} ({claim.handle}): {reason}. Prior quote: {claim.quote[:60]!r}."
+    return ""
+
+
+async def _answer_from_sources(
+    client: OpenAIClient,
+    config: Config,
+    workspace: Path,
+    corpus: str | None,
+    question: str,
+    sources: list[dict[str, str]],
+    handles: dict[str, str],
+) -> dict[str, Any]:
+    window = config.context_window
+    if not isinstance(window, int):
+        try:
+            window = await client.get_model_context_length(config.model) or FALLBACK_CONTEXT_WINDOW
+        except (ChattyClientError, ValueError, AttributeError, TypeError):
+            window = FALLBACK_CONTEXT_WINDOW
+    # Leave space for a bounded validation message even when passages fill the window.
+    reserve = min(256, window // 8)
+    try:
+        messages, shown = _fit_messages(config, question, sources, window, reserve=reserve)
+    except StructuredCLIError as exc:
+        if exc.code != "context_too_small":
+            raise
+        messages, shown = _fit_messages(config, question, sources, window)
+
+    for attempt in range(2):
+        # Some local reasoning models lose their reasoning channel under a grammar.
+        # Validate their ordinary first answer and constrain generation only for repair.
+        response = await client.complete(
+            messages,
+            response_format=_response_format(shown) if attempt else None,
+            max_tokens=_response_allowance(window),
+            max_retries=0,
+        )
+        try:
+            if not isinstance(response.content, str):
+                raise StructuredCLIError(
+                    "invalid_model_response", "Return a JSON object with claims."
+                )
+            reply = _parse_reply(response.content)
+            result = _checked_answer(config, workspace, corpus, handles, shown, reply)
+            correction = _citation_error(result, reply)
+            if not correction or attempt:
+                return result
+        except StructuredCLIError as exc:
+            if exc.code != "invalid_model_response" or attempt:
+                raise
+            correction = exc.message
+            result = None
+        correction = correction.encode("utf-8")[:192].decode("utf-8", "ignore")
+        # A correction sees the original evidence. Skip it if that evidence would be shortened.
+        try:
+            messages, retry_sources = _fit_messages(config, question, shown, window, correction)
+        except StructuredCLIError as exc:
+            if exc.code != "context_too_small":
+                raise
+            retry_sources = []
+        if retry_sources != shown:
+            if result is not None:
+                return result
+            raise StructuredCLIError("invalid_model_response", correction)
+    raise AssertionError("Unreachable correction attempt")
 
 
 async def ask_corpus(
@@ -161,38 +296,27 @@ async def ask_corpus(
         if hit["text_truncated"] and max_chars >= 4:
             text = text.removesuffix("...")
         sources.append({"handle": key, "title": hit["paper_title"] or "", "text": text})
-    reply, shown = await _request(config, question, sources) if sources else (Reply(claims=[]), [])
-    allowed = {s["handle"] for s in shown}
-    visible_ends = {handles[s["handle"]]: len(s["text"]) for s in shown}
-    claims: list[Claim] = []
-    statements = []
-    for item in reply.claims:
-        if item.handle not in allowed or not item.statement.strip():
-            raise StructuredCLIError(
-                "invalid_model_response",
-                "Each statement needs a supplied source ID and nonempty text.",
-            )
-        claims.append(
-            Claim(**{**item.model_dump(exclude={"statement"}), "handle": handles[item.handle]})
+    if not sources:
+        return _checked_answer(config, workspace, corpus, handles, [], Reply(claims=[]))
+    if not config.base_url.strip():
+        raise StructuredCLIError(
+            "invalid_config", "Configure OPENAI_BASE_URL or base_url for chatty ask."
         )
-        statements.append(item.statement.strip())
-    if claims:
-        try:
-            verification = verify_claims(workspace, claims, visible_ends=visible_ends)
-        except StructuredCLIError as exc:
-            if exc.code == "invalid_argument":
-                raise StructuredCLIError("invalid_model_response", exc.message) from exc
-            raise
-    else:
-        verification = {"ok": False, "code": "insufficient_evidence", "claims": []}
-    return {
-        "corpus": corpus,
-        "model": config.model,
-        "ok": verification["ok"],
-        "answer": " ".join(f"{statement} [{n}]" for n, statement in enumerate(statements, 1))
-        or "Insufficient evidence in the retrieved passages.",
-        "citations": [
-            claim.model_dump(exclude_none=True, exclude_defaults=True) for claim in claims
-        ],
-        "verification": verification,
-    }
+    client = OpenAIClient(config)
+    try:
+        async with asyncio.timeout(config.timeout_s):
+            return await _answer_from_sources(
+                client, config, workspace, corpus, question, sources, handles
+            )
+    except TimeoutError as exc:
+        raise StructuredCLIError(
+            "endpoint_error", "Cited answer exceeded the configured timeout."
+        ) from exc
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        raise StructuredCLIError(
+            "invalid_model_response", "Expected a chat completion with message content."
+        ) from exc
+    except (ChattyClientError, httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        raise StructuredCLIError("endpoint_error", str(exc)) from exc
+    finally:
+        await client.close()
