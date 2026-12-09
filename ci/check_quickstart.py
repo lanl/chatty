@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -14,32 +15,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def check(workspace: Path, *, advanced: bool = False) -> None:
-    guide = (Path(__file__).resolve().parents[1] / "docs/laptop-quickstart.md").read_text("utf-8")
-    primary, custom = guide.split("## Advanced / Custom Pipelines\n")
+def run_commands(section: str, cwd: Path, env: dict[str, str], *, advanced: bool = False) -> str:
     windows = sys.platform == "win32"
     shell = "powershell" if windows else "bash"
-    blocks = re.findall(r"^```(\w+)\n(.*?)^```$", custom if advanced else primary, re.M | re.S)
+    blocks = re.findall(r"^```(\w+)\n(.*?)^```$", section, re.M | re.S)
     lines = [line for lang, code in blocks if lang in (shell, "sh") for line in code.splitlines()]
-    cwd = workspace.parent
-    assert not workspace.exists(), f"Expected a new workspace: {workspace}"
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("OPENAI_", "CHATTY_", "LITKIT_", "HF_", "HUGGING_FACE_"))
-        and key not in {"API_KEY", "BASE_URL", "RAG_WORKSPACE"}
-    }
-    # Exercise an explicit config and a non-ASCII name in an ordinary Windows pipe.
-    config = cwd / "profile.toml"
-    config.write_text(
-        f"rag_workspace = {json.dumps(str(workspace), ensure_ascii=False)}\n"
-        "rag_top_papers = 2\nrag_top_chunks = 1\n",
-        encoding="utf-8",
-    )
-    env["CHATTY_CONFIG"] = str(config)
-    if advanced:
-        # Isolate the model cache for cold-cache assertions in --advanced mode.
-        env["HF_HOME"] = str(workspace / "hf_cache")
+    assert lines, "Expected executable commands in the quickstart section"
     if windows:
         # PowerShell 5.1 pipes use a legacy code page unless both ends select UTF-8.
         # In the advanced flow the guide itself must set this for its workspace pipe.
@@ -72,6 +53,55 @@ def check(workspace: Path, *, advanced: bool = False) -> None:
     sys.stdout.buffer.write(result.stdout)
     sys.stdout.flush()
     result.check_returncode()
+    return output
+
+
+def check(workspace: Path, *, advanced: bool = False) -> None:
+    guide = (Path(__file__).resolve().parents[1] / "docs/laptop-quickstart.md").read_text("utf-8")
+    sections = {
+        section.split("\n", 1)[0]: section.split("\n", 1)[1] for section in guide.split("\n## ")[1:]
+    }
+    cwd = workspace.parent
+    assert not workspace.exists(), f"Expected a new workspace: {workspace}"
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("OPENAI_", "CHATTY_", "LITKIT_", "HF_", "HUGGING_FACE_"))
+        and key not in {"API_KEY", "BASE_URL", "RAG_WORKSPACE"}
+    }
+    # Exercise an explicit config and a non-ASCII name in an ordinary Windows pipe.
+    config = cwd / "profile.toml"
+    config.write_text(
+        f"rag_workspace = {json.dumps(str(workspace), ensure_ascii=False)}\n"
+        "rag_top_papers = 2\nrag_top_chunks = 1\n",
+        encoding="utf-8",
+    )
+    env["CHATTY_CONFIG"] = str(config)
+    if advanced:
+        # Isolate the model cache for cold-cache assertions in --advanced mode.
+        env["HF_HOME"] = str(workspace / "hf_cache")
+        output = run_commands(sections["Advanced / Custom Pipelines"], cwd, env, advanced=True)
+    else:
+        with TemporaryDirectory(dir=cwd) as tmp:
+            first_hour = Path(tmp)
+            env["CHATTY_CORPORA_DIR"] = str(first_hour / "named corpora")
+            cold = {**env, "HF_HOME": str(first_hour / "empty model cache"), "HF_HUB_OFFLINE": "1"}
+            first = run_commands(sections["Find a passage offline"], first_hour, cold)
+            corpus = Path(env["CHATTY_CORPORA_DIR"]) / "demo"
+            assert str(corpus) in first
+            assert (
+                "gosling-los-alamos-excerpt.pdf, p. 26" in first
+                and "used hotplates instead" in first
+            )
+            assert (corpus / "sources/gosling-los-alamos-excerpt.pdf").is_file()
+            assert not Path(cold["HF_HOME"]).exists()
+            output = run_commands(sections["Rebuild the demo with OCR"], cwd, env)
+            papers = first_hour / "papers"
+            papers.mkdir()
+            shutil.copy2(corpus / "sources/gosling-los-alamos-excerpt.pdf", papers)
+            own = run_commands(sections["Index your own folder"], first_hour, env)
+            assert "1 document, 45 searchable passages (1 new source document)." in own
+            assert 'chatty retrieve "your question" --corpus my-papers' in own
     if advanced:
         archives = list((workspace / "example/tars").glob("*.tar.gz"))
         assert len(archives) == 2

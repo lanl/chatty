@@ -507,5 +507,4 @@ def index_documents(
             f"{chunks} searchable passage{'s' if chunks != 1 else ''} "
             f"({added} new source document{'s' if added != 1 else ''})."
         )
-        report('Next: run chatty retrieve "your question" or chatty chat.')
         return {"papers": papers, "chunks": chunks, "added": added}

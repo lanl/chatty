@@ -1,16 +1,52 @@
-# Index a folder and retrieve your first passage
+# Find and check your first passage
 
-The [published laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) supplies the Los Alamos demo and everything else on this page except Tesseract and the desktop integration, starting with laptop suite 2026.12.4. To work from a checkout instead, install the indexing tools with Python 3.12 and uv (`uv sync --locked --python 3.12 --extra index`), then activate the environment (`source .venv/bin/activate` or `.venv\Scripts\Activate.ps1`).
+## Find a passage offline
 
-Laptop suite 2026.12.3 includes the earlier rain-gauge demo. If you installed that suite, follow its [versioned quickstart](https://github.com/lanl/chatty/blob/3612d5be0421546940b5701525a4d8cb9f212e5a/docs/laptop-quickstart.md).
+Open a terminal where the installed `chatty` command is available. Run these two commands. The first creates a named corpus with two PDFs and a prepared index. The second searches it. Both work offline, with an empty model cache.
 
-## Index and search
+```sh
+chatty corpus create demo --example
+chatty retrieve '"Black Beauties"' --corpus demo --mode exact
+```
 
-F. G. Gosling’s 31-page selection follows the Einstein letter, daily life at Oak Ridge, Hanford and Los Alamos, and the transition to the civilian Atomic Energy Commission. Edith C. Truslow’s 70-page selection covers land acquisition, the town’s housing and services, schools, recreation, and personnel. The PDFs preserve the selected pages in original order. The manifest lists each section and maps the physical pages of each selection to the original PDF and printed page.
+Look for `gosling-los-alamos-excerpt.pdf, p. 26` and the words **“used hotplates instead.”** The first command prints the directory it created. Inside that directory, open `sources/gosling-los-alamos-excerpt.pdf` and go to **physical page 26** (page 77 in the original PDF). The kitchen photograph’s caption identifies the Black Beauties as antiquated stoves.
 
-### Search the prepared demo offline
+Run `chatty workspace --corpus demo` to print the directory again. If you already created this demo, start with the search command. If another collection owns the name `demo`, choose a fresh name and use it in both commands.
 
-Run `chatty corpus create demo --example`. It installs the PDFs and a searchable index. You can explore the collection without downloading models or installing an OCR engine.
+## Ask the same question with a model
+
+With Chatty 0.7.0 or later, you can have a model choose an excerpt and Chatty check its quotation against the indexed text. Start your OpenAI-compatible endpoint and put its base URL, model ID and credentials in `~/.config/chatty/config.toml`. Create the directory and file if needed. This example uses Gemma 4 loaded in LM Studio with an 8,192-token context window and local authentication disabled.
+
+```toml
+base_url = "http://127.0.0.1:1234/v1"
+model = "google/gemma-4-26b-a4b"
+api_key = "local"
+context_window = 8192
+reasoning_effort = "none"
+```
+
+For an authenticated endpoint, use your provider’s model ID, base URL and `api_key_file` pointing to a file containing your key on its own line. On Linux or macOS, restrict access with `chmod 600 /path/to/your/key-file`. Set the context window to the loaded model’s limit and use its supported reasoning settings. [Endpoint configuration](../README.md#configuration)
+
+```sh
+chatty ask "What were the Black Beauties in Los Alamos kitchens?" --corpus demo --mode exact --extractive
+```
+
+Look for **“antiquated stoves, nicknamed Black Beauties”**, a numbered citation and `(supported)` beside the quoted source text. Compare it with the same caption on page 26. If Chatty reports insufficient evidence, the offline search above still lets you check the source yourself.
+
+## Index your own folder
+
+From the directory containing a folder named `papers`, run the commands below. Put a searchable PDF, Markdown or text file in that folder first, or copy the Gosling PDF from the demo to reproduce the counts below. Use your actual folder path if it has another name. The first build downloads two embedding models (about 880 MB total). It works independently of the chat endpoint.
+
+```sh
+chatty corpus create my-papers
+chatty index ./papers --corpus my-papers
+```
+
+With just the Gosling PDF, the completion line ends with `1 document, 45 searchable passages (1 new source document).` To search that index, run `chatty retrieve "your search terms" --corpus my-papers --mode exact`.
+
+## Explore more of the prepared demo
+
+F. G. Gosling’s 31-page selection covers the Einstein letter, daily life at Oak Ridge, Hanford and Los Alamos, and the transition to the civilian Atomic Energy Commission. Edith C. Truslow’s 70-page selection covers land acquisition and the town’s housing, services, schools, recreation and personnel.
 
 | Search | What to look for |
 | --- | --- |
@@ -18,9 +54,11 @@ Run `chatty corpus create demo --example`. It installs the PDFs and a searchable
 | `chatty retrieve '"ice skating pond"' --corpus demo --mode exact` | Two campsites that came with the Ranch School. Truslow selection p. 59, original PDF p. 105. |
 | `chatty retrieve '"Pee Wee PX"' --corpus demo --mode exact` | What the town’s smaller post exchange sold. Truslow selection p. 43, original PDF p. 87. |
 
-### Build the demo and try OCR
+The prepared Los Alamos collection is included starting with laptop suite 2026.12.4. Suite 2026.12.3 has the [rain-gauge quickstart](https://github.com/lanl/chatty/blob/3612d5be0421546940b5701525a4d8cb9f212e5a/docs/laptop-quickstart.md).
 
-Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
+## Rebuild the demo with OCR
+
+The [laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) includes the indexing tools. From a checkout, install them with `uv sync --locked --python 3.12 --extra index` and activate the environment. Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
 
 ```sh
 chatty index --example
@@ -31,26 +69,13 @@ Open page 26 of `gosling-los-alamos-excerpt.pdf` in the workspace’s `example/l
 
 For the corresponding JSON commands and citation workflow, run `chatty skill`. To save the installed guide, run `chatty skill --out PATH` with your agent's destination filename. For suite 2026.12.3, use its [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
-The first build downloads SPECTER2 and all-MPNet-base-v2 (about 880 MB together). Chatty stores them in a shared Hugging Face cache under `~/.cache/chatty-suite/hf_cache` by default (override with `HF_HOME`), so models are downloaded once across all workspaces and named corpora. A workspace indexed by an earlier release keeps using its own `hf_cache` folder until the shared cache exists. To choose another default workspace, set the top-level `rag_workspace` in `~/.config/chatty/config.toml`. An explicit `CHATTY_RAG_WORKSPACE` takes precedence over `LITKIT_WORKSPACE` and the configured path. `chatty workspace` prints the selection. To manage multiple isolated topic corpora, use `chatty corpus create <name>` and pass `--corpus <name>` to `chatty index`, `chatty retrieve`, `chatty search papers`, `chatty context`, `chatty paper`, `chatty doctor`, and `chatty chat`.
+Chatty stores SPECTER2 and all-MPNet-base-v2 in a shared Hugging Face cache under `~/.cache/chatty-suite/hf_cache` by default (override with `HF_HOME`), so models are downloaded once across all workspaces and named corpora. A workspace indexed by an earlier release keeps using its own `hf_cache` folder until the shared cache exists. To choose another default workspace, set the top-level `rag_workspace` in `~/.config/chatty/config.toml`. An explicit `CHATTY_RAG_WORKSPACE` takes precedence over `LITKIT_WORKSPACE` and the configured path. `chatty workspace` prints the selection. To manage multiple isolated topic corpora, use `chatty corpus create <name>` and pass `--corpus <name>` to `chatty index`, `chatty retrieve`, `chatty search papers`, `chatty context`, `chatty paper`, `chatty doctor`, and `chatty chat`.
 
 - For scientific PDFs, use `chatty index YOUR_FOLDER --rich` to download IBM Granite-Docling and extract equations, tables and scans. The managed model uses PyTorch. With the pinned PyTorch 2.6 runtime on macOS, PDF conversion runs on CPU and LitKit can still use MPS for embeddings. To prefetch it and both embedding models, run `chatty models --download --with-pdf`. Set `HF_HUB_OFFLINE=1` to require cached models.
 - For fast conversion and per-page OCR, use `--pdf-backend fast`. Apple Vision is available on supported Macs. Tesseract requires a local executable and language data. Select an engine with `--ocr-engine vision`, `tesseract`, `auto` or `off`. The importer reports unreadable files and skipped scans.
 - To append new documents, run `chatty index YOUR_FOLDER --update`. You can also add a different folder. Keep each source folder at its original path. Existing documents and their citations stay in the index. To index edits or remove deleted documents, build in a fresh workspace.
 - Chatty indexes extracted table headers and cells by default, starting with laptop suite 2026.12.4. With suite 2026.12.3, set `LITKIT_INCLUDE_TABLES=1` before indexing to enable them. Use `chatty paper <paper-id> --tables --json` to read them. For documents indexed before tables were enabled, build a fresh workspace from the originals. To skip tables in a new build, set `LITKIT_INCLUDE_TABLES=0`.
 - Run `chatty doctor --retrieval` to inspect OCR, models and indices offline. `chatty doctor` also checks the configured LLM and, if configured, the text-fetch GROBID endpoint.
-
-## Chat with the corpus
-
-Set the following top-level options in `~/.config/chatty/config.toml`. Create the directory and file if needed. Use your provider's base URL and model ID.
-
-```toml
-rag_provider = "litkit"
-base_url = "https://api.openai.com/v1"
-model = "gpt-4.1"
-api_key_file = "~/.config/chatty/api-key"
-```
-
-Store the key on its own line in that file. On Linux or macOS, run `chmod 600 ~/.config/chatty/api-key`. To use `OPENAI_API_KEY` instead, omit `api_key_file`. Run `chatty chat` and ask the same question.
 
 ## Use a named corpus in Claude Desktop
 

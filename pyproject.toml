@@ -1,6 +1,6 @@
 [project]
 name = "chatty"
-version = "0.6.0"
+version = "0.7.0"
 description = "Build and search a corpus of papers or your own documents with citations, from a terminal chat UI or a JSON CLI."
 readme = "README.md"
 license = { file = "LICENSE" }

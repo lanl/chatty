@@ -76,6 +76,21 @@ def test_forced_ocr_reaches_local_index_workers(
     assert worker.call_args.kwargs["pdf_backend"] == "fast"
 
 
+def test_index_next_commands_use_the_named_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = runner.invoke(app, ["corpus", "create", "my-papers"])
+    assert created.exit_code == 0, created.output
+    worker = Mock(return_value={"papers": 1, "chunks": 2, "added": 1})
+    monkeypatch.setattr("chatty.cli.index_documents", worker)
+    result = runner.invoke(app, ["index", str(tmp_path), "--corpus", "my-papers"])
+    assert result.exit_code == 0, result.output
+    assert (
+        'chatty retrieve "your question" --corpus my-papers or chatty chat --corpus my-papers'
+        in result.stdout
+    )
+
+
 def test_index_missing_importer_has_install_instructions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -619,7 +619,10 @@ class TestCorpusFlagAcrossCommands:
         assert data["papers"] == 1
         assert data["chunks"] == 3
         assert data["added"] == 1
-        assert data["messages"] == ["Indexed 1 document."]
+        assert data["messages"] == [
+            "Indexed 1 document.",
+            'Next: run chatty retrieve "your question" --corpus kras-idx or chatty chat --corpus kras-idx.',
+        ]
 
     def test_registry_handles_missing_attached_target_in_list(self, tmp_path: Path) -> None:
         ext = tmp_path / "ephemeral"

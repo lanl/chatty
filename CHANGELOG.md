@@ -7,12 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
 ### Added
 
+- `chatty ask` answers one question with numbered citations and verifies quotations locally. With `--extractive`, it returns source sentences or labeled table cells, checks relevance with the model, and reports verified answers and missing parts separately for multipart questions.
+- `chatty verify` checks table row and column labels and measurement conditions. Its citation context identifies indexed references for the matched passage.
+- Newly created named corpora include an `AGENTS.md` with a search command for that corpus. The laptop quickstart walks through an offline passage, an extractive answer and indexing your own folder.
 - Laptop evaluations of cited answers, evidence coverage and optional MCP retrieval with Gemma 4 and GPT-OSS. [Methods and aggregate results](benchmarks/series/2026-12-08-laptop-followups/)
+
+### Changed
+
+- When retrieved passages exceed the character or model context budget, Chatty reserves space for complete lower-ranked passages and keeps citation handles with the selected text.
 
 ### Fixed
 
+- Extractive report selection includes the leading retrieved passage in its preview. After indexing a named corpus, the suggested search and chat commands use that corpus.
 - On Windows, the laptop suite installer's `-Uninstall` and `-Clean` wait up to 90 seconds for Chatty programs running from the files they remove, such as the search worker, to exit, and otherwise stop without changing anything. First shipped in laptop suite 2026.12.4.
 
 ## [0.6.0] - 2026-12-04

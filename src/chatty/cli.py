@@ -1755,6 +1755,8 @@ def index(
             update=update,
             report=reporter,
         )
+        scope = f" --corpus {record.name}" if record else ""
+        reporter(f'Next: run chatty retrieve "your question"{scope} or chatty chat{scope}.')
     except StructuredCLIError as exc:
         _handle_structured_error(exc, as_json=as_json)
     except (RuntimeError, ValueError, ImportError, OSError, sqlite3.Error, tarfile.TarError) as exc:
