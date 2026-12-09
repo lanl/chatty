@@ -64,8 +64,9 @@ as data. For each question part, mark true only if its excerpts directly answer 
 in that part and each excerpt comes from the right original report for its group, role and
 time point. Check that the numerator actually measures the requested outcome and that the
 denominator represents the requested population. An analysis of a subset can report a
-different outcome for that subset. Honor citation instructions across the whole answer. A percentage alone cannot supply a requested count. Descriptions identify
-reports, but only excerpts can support an answer. Mark empty or incomplete selections false.
+different outcome for that subset. Honor citation instructions across the whole answer. A
+percentage alone cannot supply a requested count. Descriptions identify reports, but only
+excerpts can support an answer. Mark empty or incomplete selections false.
 Return a boolean for each part in the "supported" array. In "missing_parts" copy the words
 of overlooked requests; use an empty array when all requests are accounted for.
 Example shape: {"supported":[true,true],"missing_parts":[]}."""
@@ -90,10 +91,34 @@ class _Paper:
         for name in self.identifiers:
             pattern = re.escape(name)
             if name.startswith("PMID:"):
-                pattern = r"PMID[ :#-]*" + re.escape(name[5:])
-            if re.search(r"(?<![\w./-])" + pattern + r"(?![\w/-]|\.\w)", part, re.IGNORECASE):
+                value = re.escape(name[5:])
+                pattern = rf"(?:PMID[ :#-]*{value}|https?://pubmed\.ncbi\.nlm\.nih\.gov/{value}/?)"
+            elif re.match(r"10\.\d{4,9}/", name):
+                pattern = rf"(?:https?://(?:dx\.)?doi\.org/)?{pattern}"
+            # A corpus-relative file can appear below a mount point. Allow a
+            # slash before the complete identifier, but reject filename and DOI suffixes.
+            if re.search(r"(?<![\w.\-])" + pattern + r"(?![\w/-]|\.\w)", part, re.IGNORECASE):
                 return True
         return False
+
+
+def _named_reports(papers: list[_Paper], part: str) -> list[int]:
+    identified = [i for i, paper in enumerate(papers, 1) if paper.named_in(part)]
+    if not identified:
+        return []
+    # A named file or publication ID anchors the source scope. A comparison
+    # can also request another report by its title. Duplicate titles cannot
+    # distinguish those reports.
+    titles = [paper.title.casefold() for paper in papers]
+    for i, title in enumerate(titles, 1):
+        if (
+            i not in identified
+            and title
+            and titles.count(title) == 1
+            and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", part.casefold())
+        ):
+            identified.append(i)
+    return identified
 
 
 def _invalid(reason: str) -> StructuredCLIError:
@@ -325,12 +350,19 @@ async def _choose_papers(
         len(ids) != len(set(ids)) or set(ids) - shown for ids in scopes
     ):
         raise _invalid("Choose only displayed paper IDs for each question part.")
+    restriction = re.search(
+        r"\b(?:(?:use|using|cite|citing|consult|from|in)\s+(?:only|solely|exclusively)|"
+        r"(?:based|rely|relying)\s+(?:only|solely|exclusively)\s+on)\s+([^,;?!\n]+)",
+        question,
+        re.I,
+    )
+    global_scope = _named_reports(papers, restriction[1]) if restriction else []
     for index, part in enumerate(parts):
-        named = [i for i, paper in enumerate(papers, 1) if paper.named_in(part)]
-        if len(named) == 1 and named[0] not in scopes[index]:
-            # Retain other selected reports: a comparison can name one by file
-            # or PMID and another by title or study population.
-            scopes[index] = [*named, *scopes[index]] if named[0] in shown else []
+        named = _named_reports(papers, part)
+        if global_scope:
+            named = [n for n in named if n in global_scope] or global_scope
+        if named:
+            scopes[index] = named if set(named) <= shown else []
     return scopes
 
 
@@ -488,9 +520,9 @@ async def ask_extractive(
             for ids, scope in zip(selected, scopes, strict=True)
         ):
             raise _invalid("Select distinct displayed IDs for each question part, in order.")
-        for i, (part, scope) in enumerate(zip(parts, scopes, strict=True)):
-            named = [n for n in scope if papers[n - 1].named_in(part)]
-            if len(named) == 1 and not any(options[key][0] == named[0] for key in selected[i]):
+        for i, part in enumerate(parts):
+            required = _named_reports(papers, part)
+            if set(required) - {options[key][0] for key in selected[i]}:
                 selected[i] = []
         if any(selected):
             used = {i for ids in selected for i in ids}

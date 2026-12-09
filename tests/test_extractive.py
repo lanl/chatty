@@ -320,12 +320,16 @@ def test_report_found_by_title_can_answer_with_different_words(workspace: Path) 
     assert rc == 0 and result["citations"][0]["quote"] == quote
 
 
-@pytest.mark.parametrize("wrong_excerpt", [False, True])
+@pytest.mark.parametrize(
+    "reference", ["alpha.txt", "/inputs/alpha.txt", "https://doi.org/10.5555/alpha"]
+)
 def test_named_file_disambiguates_identically_titled_reports(
-    workspace: Path, wrong_excerpt: bool
+    workspace: Path, reference: str
 ) -> None:
     with closing(sqlite3.connect(workspace)) as db:
         db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("ALTER TABLE papers ADD COLUMN doi TEXT")
+        db.execute("UPDATE papers SET doi='10.5555/alpha' WHERE id=1")
         db.execute("UPDATE papers SET title='Bench results', abstract='' WHERE id IN (1,2)")
         for pid, name, value in [(1, "alpha.txt", 3), (2, "beta.txt", 7)]:
             db.execute("UPDATE papers SET source_path=? WHERE id=?", (name, pid))
@@ -339,16 +343,13 @@ def test_named_file_disambiguates_identically_titled_reports(
             wrong = next(p for p in payload["papers"] if "beta.txt" in p["identifiers"])
             return {"selections": [[wrong["id"]]]}
         if "sources" in payload:
-            name = "beta.txt" if wrong_excerpt else "alpha.txt"
-            source = next(p for p in payload["sources"] if name in p["identifiers"])
+            (source,) = payload["sources"]
+            assert "alpha.txt" in source["identifiers"]
             return {"selections": [[source["excerpts"][0]["id"]]]}
         assert "alpha.txt" in payload["evidence"][0]["identifiers"]
         return {"supported": [True], "missing_parts": []}
 
-    rc, result = invoke("What was the mean yield in alpha.txt?", respond)
-    if wrong_excerpt:
-        assert rc == 7 and not result["citations"]
-        return
+    rc, result = invoke(f"Using only {reference}, what was the mean yield?", respond)
     assert rc == 0
     (citation,) = result["citations"]
     assert "file:alpha.txt#" in citation["handle"] and citation["quote"] == "Mean yield was 3 mL."
