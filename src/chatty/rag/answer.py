@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -78,13 +79,40 @@ def _fit_messages(
             "The question and instructions exceed the model's input budget.",
             exit_code=EXIT_USAGE,
         )
-    # A long title can make even a single character of the top passage too costly.
+
+    def fit_source(
+        source: dict[str, str],
+        before: list[dict[str, str]],
+        after: Collection[dict[str, str]],
+        known_prefix: int = 0,
+    ) -> dict[str, str] | None:
+        if size([*before, source, *after]) <= budget:
+            return source
+        text = source["text"]
+        low, high = known_prefix, len(text)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if size([*before, {**source, "text": text[:mid]}, *after]) <= budget:
+                low = mid
+            else:
+                high = mid - 1
+        return {**source, "text": text[:low]} if low else None
+
+    # A long title can make a passage ineligible. Keep the first usable source ID.
     for i, source in enumerate(sources):
+        if not source["text"]:
+            continue
         first = {**source, "text": source["text"][:1]}
         first_size = size([first])
-        if first_size <= budget and source["text"]:
-            sources = sources[i:]
-            break
+        if first_size > budget:
+            # Several characters can form a single token cheaper than its first character.
+            prefix = fit_source(source, [], []) if use_tokenizer else None
+            if prefix is None:
+                continue
+            first = prefix
+            first_size = size([first])
+        sources = sources[i:]
+        break
     else:
         raise StructuredCLIError(
             "context_too_small",
@@ -105,19 +133,13 @@ def _fit_messages(
         if i in reserved:
             selected.append(reserved.pop(i))
             continue
-        if size([*selected, source, *reserved.values()]) <= budget:
-            selected.append(source)
+        fitted = fit_source(
+            source, selected, reserved.values(), len(first["text"]) if i == 0 else 0
+        )
+        if fitted is None:
             continue
-        text = source["text"]
-        low, high = 0, len(text)
-        while low < high:
-            mid = (low + high + 1) // 2
-            if size([*selected, {**source, "text": text[:mid]}, *reserved.values()]) <= budget:
-                low = mid
-            else:
-                high = mid - 1
-        if low:
-            selected.append({**source, "text": text[:low]})
+        selected.append(fitted)
+        if fitted["text"] != source["text"]:
             break
     selected.extend(reserved.values())
     return messages(selected), selected

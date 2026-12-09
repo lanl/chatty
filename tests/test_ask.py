@@ -299,6 +299,27 @@ def test_ask_cold_tokenizer_falls_back_once_per_prompt(
     assert len(attempts) == expected_attempts
 
 
+@pytest.mark.parametrize("text", ["状态", "状态描述"])
+def test_ask_can_fit_a_token_even_when_its_first_character_costs_more(text: str) -> None:
+    from chatty.config import Config
+    from chatty.core.compression import estimate_messages_tokens
+    from chatty.rag.answer import _fit_messages
+
+    config = Config(model="gpt-4")
+    question = "What was the status?" + " Parameter m." * 50
+    expected = {"handle": "S1", "title": "sample", "text": "状态"}
+    messages, _ = _fit_messages(config, question, [expected], 8192)
+    budget = estimate_messages_tokens(messages, config.model)
+    window = 4 * budget // 3
+    sources = [
+        {**expected, "text": text},
+        {"handle": "S2", "title": "Other title " * 500, "text": "no"},
+    ]
+    fitted, shown = _fit_messages(config, question, sources, window)
+    assert shown == [expected]
+    assert estimate_messages_tokens(fitted, config.model) <= budget
+
+
 def test_ask_corrects_unknown_source_using_the_same_visible_passages(ask_demo: list[str]) -> None:
     prompts = []
 
