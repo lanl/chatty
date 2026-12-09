@@ -57,12 +57,17 @@ def run_commands(section: str, cwd: Path, env: dict[str, str], *, advanced: bool
 
 
 def check(workspace: Path, *, advanced: bool = False) -> None:
+    workspace = workspace.resolve()
+    assert not workspace.exists(), f"Expected a new workspace: {workspace}"
+    with TemporaryDirectory(dir=workspace.parent) as tmp:
+        _check(workspace, Path(tmp), advanced=advanced)
+
+
+def _check(workspace: Path, cwd: Path, *, advanced: bool) -> None:
     guide = (Path(__file__).resolve().parents[1] / "docs/laptop-quickstart.md").read_text("utf-8")
     sections = {
         section.split("\n", 1)[0]: section.split("\n", 1)[1] for section in guide.split("\n## ")[1:]
     }
-    cwd = workspace.parent
-    assert not workspace.exists(), f"Expected a new workspace: {workspace}"
     env = {
         key: value
         for key, value in os.environ.items()
@@ -82,26 +87,23 @@ def check(workspace: Path, *, advanced: bool = False) -> None:
         env["HF_HOME"] = str(workspace / "hf_cache")
         output = run_commands(sections["Advanced / Custom Pipelines"], cwd, env, advanced=True)
     else:
-        with TemporaryDirectory(dir=cwd) as tmp:
-            first_hour = Path(tmp)
-            env["CHATTY_CORPORA_DIR"] = str(first_hour / "named corpora")
-            cold = {**env, "HF_HOME": str(first_hour / "empty model cache"), "HF_HUB_OFFLINE": "1"}
-            first = run_commands(sections["Find a passage offline"], first_hour, cold)
-            corpus = Path(env["CHATTY_CORPORA_DIR"]) / "demo"
-            assert str(corpus) in first
-            assert (
-                "gosling-los-alamos-excerpt.pdf, p. 26" in first
-                and "used hotplates instead" in first
-            )
-            assert (corpus / "sources/gosling-los-alamos-excerpt.pdf").is_file()
-            assert not Path(cold["HF_HOME"]).exists()
-            output = run_commands(sections["Rebuild the demo with OCR"], cwd, env)
-            papers = first_hour / "papers"
-            papers.mkdir()
-            shutil.copy2(corpus / "sources/gosling-los-alamos-excerpt.pdf", papers)
-            own = run_commands(sections["Index your own folder"], first_hour, env)
-            assert "1 document, 45 searchable passages (1 new source document)." in own
-            assert 'chatty retrieve "your question" --corpus my-papers' in own
+        env["CHATTY_CORPORA_DIR"] = str(cwd / "named corpora")
+        cold = {**env, "HF_HOME": str(cwd / "empty model cache"), "HF_HUB_OFFLINE": "1"}
+        first = run_commands(sections["Find a passage offline"], cwd, cold)
+        corpus = Path(env["CHATTY_CORPORA_DIR"]) / "demo"
+        assert str(corpus) in first
+        assert (
+            "gosling-los-alamos-excerpt.pdf, p. 26" in first and "used hotplates instead" in first
+        )
+        assert (corpus / "sources/gosling-los-alamos-excerpt.pdf").is_file()
+        assert not Path(cold["HF_HOME"]).exists()
+        output = run_commands(sections["Rebuild the demo with OCR"], cwd, env)
+        papers = cwd / "papers"
+        papers.mkdir()
+        shutil.copy2(corpus / "sources/gosling-los-alamos-excerpt.pdf", papers)
+        own = run_commands(sections["Index your own folder"], cwd, env)
+        assert "1 document, 45 searchable passages (1 new source document)." in own
+        assert 'chatty retrieve "your question" --corpus my-papers' in own
     if advanced:
         archives = list((workspace / "example/tars").glob("*.tar.gz"))
         assert len(archives) == 2
