@@ -384,7 +384,7 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
             if (
                 feedback == "Invalid function or arguments."
                 or feedback.startswith("Tool error:")
-                or (name == "retrieve" and not observation["success"])
+                or (name in ("retrieve", "read_source") and not observation["success"])
             ):
                 turns.append([{"role": "user", "content": feedback}])
                 continue

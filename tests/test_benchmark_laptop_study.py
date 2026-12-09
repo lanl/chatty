@@ -220,6 +220,42 @@ def test_native_source_reader_visits_each_indexed_manual_page(
         assert not asyncio.run(read_source(session, invalid, 0, 1, HANDLES, SOURCES, budget))[2]
 
 
+def test_trimmed_source_read_preserves_the_visible_range_and_resume_offset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_choice import choose_messages
+
+    function = {"name": "read_source", "arguments": '{"offset":23,"source":"manual.pdf"}'}
+    exchange: list[dict[str, Any]] = [
+        {
+            "role": "assistant",
+            "content": "thinking " * 500,
+            "tool_calls": [{"id": "call", "type": "function", "function": function}],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "call",
+            "content": json.dumps(
+                {
+                    "source": "manual.pdf",
+                    "scope": "indexed passages",
+                    "next_offset": None,
+                    "passages": [{"page": 3, "handle": "example", "text": "λ" * 1150}],
+                }
+            ),
+        },
+    ]
+    messages = choose_messages(
+        [{"role": "user", "content": "Inspect the manual."}], [exchange], [], True
+    )
+    shown = json.loads(next(m["content"] for m in messages if m["role"] == "tool"))
+    assert shown["source"] == "manual.pdf" and shown["truncated"]
+    (passage,) = shown["passages"]
+    assert passage["handle"] == "example" and 0 < len(passage["text"]) < 1150
+    assert shown["next_offset"] == 23 + len(passage["text"])
+
+
 def test_choice_refuses_to_mix_answer_prompts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
