@@ -1122,7 +1122,7 @@ def get_paper_metadata(workspace: Path, handle: str) -> dict[str, Any]:
 
 
 def search_within_paper(
-    workspace: Path, paper: str, query: str, limit: int
+    workspace: Path, paper: str, query: str, limit: int, *, allow_opening: bool
 ) -> list[dict[str, Any]]:
     """Rank full SQLite passages within one resolved report, including exact-only indexes."""
     with closing(open_readonly_db(_require_db(workspace))) as conn:
@@ -1135,7 +1135,7 @@ def search_within_paper(
             paper_ids=[int(row["paper_id"])],
             indexed_only=False,
         )
-        if not hits and "ord" in _table_columns(conn, "chunks"):
+        if allow_opening and not hits and "ord" in _table_columns(conn, "chunks"):
             # The title or abstract can identify a report even when its passages
             # use other vocabulary. In that case offer its opening passages.
             info = _row_to_paper_dict(row)

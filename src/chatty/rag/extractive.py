@@ -91,7 +91,7 @@ class _Paper:
             pattern = re.escape(name)
             if name.startswith("PMID:"):
                 pattern = r"PMID[ :#-]*" + re.escape(name[5:])
-            if re.search(r"(?<![\w.\-])" + pattern + r"(?![\w\-])", part, re.IGNORECASE):
+            if re.search(r"(?<![\w./-])" + pattern + r"(?![\w/-]|\.\w)", part, re.IGNORECASE):
                 return True
         return False
 
@@ -242,7 +242,9 @@ def _excerpts(workspace: Path, paper: _Paper, query: str, limit: int) -> list[Cl
     phrases, terms = _parse_query(query)
     ranked = []
     seen = set()
-    scoped = search_within_paper(workspace, paper.handle, query, limit)
+    scoped = search_within_paper(
+        workspace, paper.handle, query, limit, allow_opening=not paper.passages
+    )
     wants_fraction = re.search(r"\b(?:out of|fraction|ratio|numerator|denominator)\b", query, re.I)
     for hit in [*scoped, *paper.passages]:
         if not (handle := hit.get("evidence_handle")):
@@ -325,8 +327,10 @@ async def _choose_papers(
         raise _invalid("Choose only displayed paper IDs for each question part.")
     for index, part in enumerate(parts):
         named = [i for i, paper in enumerate(papers, 1) if paper.named_in(part)]
-        if len(named) == 1:
-            scopes[index] = named if named[0] in shown else []
+        if len(named) == 1 and named[0] not in scopes[index]:
+            # Retain other selected reports: a comparison can name one by file
+            # or PMID and another by title or study population.
+            scopes[index] = [*named, *scopes[index]] if named[0] in shown else []
     return scopes
 
 
@@ -484,6 +488,10 @@ async def ask_extractive(
             for ids, scope in zip(selected, scopes, strict=True)
         ):
             raise _invalid("Select distinct displayed IDs for each question part, in order.")
+        for i, (part, scope) in enumerate(zip(parts, scopes, strict=True)):
+            named = [n for n in scope if papers[n - 1].named_in(part)]
+            if len(named) == 1 and not any(options[key][0] == named[0] for key in selected[i]):
+                selected[i] = []
         if any(selected):
             used = {i for ids in selected for i in ids}
             sources = [

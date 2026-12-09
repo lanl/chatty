@@ -320,7 +320,10 @@ def test_report_found_by_title_can_answer_with_different_words(workspace: Path) 
     assert rc == 0 and result["citations"][0]["quote"] == quote
 
 
-def test_named_file_disambiguates_identically_titled_reports(workspace: Path) -> None:
+@pytest.mark.parametrize("wrong_excerpt", [False, True])
+def test_named_file_disambiguates_identically_titled_reports(
+    workspace: Path, wrong_excerpt: bool
+) -> None:
     with closing(sqlite3.connect(workspace)) as db:
         db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
         db.execute("UPDATE papers SET title='Bench results', abstract='' WHERE id IN (1,2)")
@@ -336,13 +339,72 @@ def test_named_file_disambiguates_identically_titled_reports(workspace: Path) ->
             wrong = next(p for p in payload["papers"] if "beta.txt" in p["identifiers"])
             return {"selections": [[wrong["id"]]]}
         if "sources" in payload:
-            (source,) = payload["sources"]
-            assert "alpha.txt" in source["identifiers"]
+            name = "beta.txt" if wrong_excerpt else "alpha.txt"
+            source = next(p for p in payload["sources"] if name in p["identifiers"])
             return {"selections": [[source["excerpts"][0]["id"]]]}
         assert "alpha.txt" in payload["evidence"][0]["identifiers"]
         return {"supported": [True], "missing_parts": []}
 
     rc, result = invoke("What was the mean yield in alpha.txt?", respond)
+    if wrong_excerpt:
+        assert rc == 7 and not result["citations"]
+        return
     assert rc == 0
     (citation,) = result["citations"]
     assert "file:alpha.txt#" in citation["handle"] and citation["quote"] == "Mean yield was 3 mL."
+
+
+def test_named_file_can_be_compared_to_a_report_named_by_title(workspace: Path) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("UPDATE papers SET source_path='alpha.txt' WHERE id=1")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {
+                "selections": [
+                    [
+                        p["id"]
+                        for p in payload["papers"]
+                        if p["title"] in ("North cohort", "South follow-up")
+                    ]
+                ]
+            }
+        if "sources" in payload:
+            assert {p["title"] for p in payload["sources"]} == {"North cohort", "South follow-up"}
+            return {"selections": [[p["excerpts"][0]["id"] for p in payload["sources"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke(
+        "Compare the participant counts in alpha.txt and the South follow-up.", respond
+    )
+    assert rc == 0 and {c["quote"] for c in result["citations"]} == {NORTH, SOUTH}
+
+
+def test_semantic_hit_survives_a_one_excerpt_limit(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.rag import extractive
+    from chatty.rag.retrieval import retrieve_passages
+
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text='Preamble.' WHERE paper_id=1")
+        db.execute("INSERT INTO chunks VALUES(12,1,1,'Collection lasted 48 hours.')")
+        db.commit()
+    monkeypatch.setenv("CHATTY_RAG_TOP_CHUNKS", "1")
+    hits = retrieve_passages(workspace.parent.parent, "48 hours", mode="exact", limit=1)
+    hits["effective_mode"] = "semantic"
+    monkeypatch.setattr(extractive, "retrieve_passages", lambda *_args, **_kwargs: hits)
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            (candidate,) = payload["sources"][0]["excerpts"]
+            assert candidate["quote"] == "Collection lasted 48 hours."
+            return {"selections": [[candidate["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What was the North duration?", respond, "--mode", "semantic")
+    assert rc == 0 and result["citations"][0]["quote"] == "Collection lasted 48 hours."
