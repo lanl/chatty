@@ -216,6 +216,10 @@ def test_registration_freezes_the_worked_example_seen_by_both_arms(
     with pytest.raises(ValueError, match="answer_protocol"):
         register(answer_protocol=True)
     manifest = register()
+    assert manifest["measurement_policy"] == 2
+    assert register(measurement_policy=1)["measurement_policy"] == 1
+    with pytest.raises(ValueError, match="measurement_policy"):
+        register(measurement_policy=True)
     assert manifest["answer_protocol"] == 2 and manifest["prompt_sha256"] != frozen["prompt_sha256"]
     for name in ("score.py", "answer_protocol.py"):
         assert (

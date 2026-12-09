@@ -7,6 +7,161 @@ from typing import Any
 
 import pytest
 
+Record = dict[str, Any]
+
+
+@pytest.fixture
+def rod_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Record, Record, Record]:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    sentence = "The rod was 40 mm long under a 3 N load."
+    original = tmp_path / "rod.md"
+    original.write_text("# Measurements\n\n" + sentence + " The clamp used an 8 N load.\n")
+    claim = {
+        "source": "manual",
+        "locator": {"headings": ["Measurements"], "paragraph": 1},
+        "quote": sentence,
+        "statement": "The rod was 40 mm long.",
+        "measurement": {"value": 40, "unit": "mm", "conditions": {"load": "3 N"}},
+    }
+    expected = {
+        "source": claim["source"],
+        "locator": claim["locator"],
+        "quote": sentence,
+        "answer": claim["statement"],
+        "measurement": {"value": 40, "unit": "mm", "absolute_tolerance": 0, "conditions": {}},
+    }
+    return claim, expected, {"manual": {"path": str(original), "split": "pilot"}}
+
+
+def test_registered_measurement_policy_grades_the_rod_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rod_benchmark: tuple[Record, Record, Record]
+) -> None:
+    from score import report
+
+    claim, expected, sources = rod_benchmark
+    task = {"id": "length", "split": "pilot"}
+    key = {"status": "answer", "claims": [expected]}
+    monkeypatch.setattr("score.load_pack", lambda _: ([task], sources, {"length": key}))
+    job = {"id": "length-raw-1", "task": "length", "arm": "raw", "repetition": 1}
+    run = tmp_path / job["id"]
+    run.mkdir()
+    (run / "result.json").write_text(json.dumps({"termination": "completed"}))
+    answer = {"task": "length", "status": "answer", "claims": [claim]}
+    event = {"job_id": job["id"], "sequence": 1, "elapsed": 1, "answer": json.dumps(answer)}
+    (run / "receipt-0001.json").write_text(json.dumps(event))
+    manifest = {"jobs": [job], "handles_sha256": hashlib.sha256(b"").hexdigest()}
+    manifest_path = tmp_path / "manifest.json"
+    for protocol in (1, 2):
+        manifest_path.write_text(json.dumps({**manifest, "answer_protocol": protocol}))
+        historical = report(tmp_path, tmp_path, {})
+        assert historical["pooled"]["wrong_claims"]["silently_wrong"] == 1
+        assert "measurement_policy" not in historical
+
+    manifest_path.write_text(
+        json.dumps({**manifest, "answer_protocol": 2, "measurement_policy": 2})
+    )
+    result = report(tmp_path, tmp_path, {})
+    assert result["needs_review"]
+    claim_id = result["jobs"][0]["events"][0]["decision_id"] + "/0"
+    reviewed = report(
+        tmp_path,
+        tmp_path,
+        {f"conditions:{claim_id}": {"verdict": "supported", "reason": "The rod was under 3 N."}},
+    )
+    assert reviewed["measurement_policy"] == 2 and not reviewed["needs_review"]
+    assert reviewed["pooled"]["outcomes"] == {"correct": 1}
+    assert reviewed["pooled"]["wrong_claim_rate"] == 0
+
+
+@pytest.mark.parametrize(
+    "required,submitted,verdict",
+    [
+        (False, {"load": "3 N"}, "supported"),
+        (False, {"load": "8 N"}, "silently_wrong"),
+        (False, {}, "supported"),
+        (True, {"applied force": "3 N"}, "supported"),
+        (True, {}, "incomplete"),
+        (True, {"applied force": "8 N"}, "silently_wrong"),
+        (True, {"load": "3 N", "applied force": "8 N"}, "silently_wrong"),
+        (True, {"": "", "load": "8 N"}, "silently_wrong"),
+        (True, {"load": ""}, "incomplete"),
+    ],
+)
+def test_frozen_condition_names_and_values(
+    rod_benchmark: tuple[Record, Record, Record], required: bool, submitted: Record, verdict: str
+) -> None:
+    from score import score_claim
+
+    claim, expected, sources = rod_benchmark
+    measurement = expected["measurement"]
+    measurement["conditions" if required else "optional_conditions"] = {"load": "3 N"}
+    measurement["condition_aliases"] = {"applied force": "load"}
+    claim["measurement"]["conditions"] = submitted
+    result = score_claim(claim, {"claims": [expected]}, sources, {}, {}, "claim", 2)
+    assert result["verdict"] == verdict
+    assert result["key_index"] == (0 if verdict == "supported" else None)
+
+
+def test_unknown_extra_in_audited_claim_requires_its_own_source_decision(
+    rod_benchmark: tuple[Record, Record, Record],
+) -> None:
+    from score import score_event
+
+    claim, expected, sources = rod_benchmark
+    claim["measurement"]["conditions"] = {"load": "8 N"}
+    key = {"status": "answer", "claims": [expected]}
+    receipt = {"sequence": 1, "elapsed": 1, "answer": json.dumps({"claims": [claim]})}
+
+    def grade(decisions: Record) -> Record:
+        return score_event(receipt, {"id": "length"}, key, sources, {}, decisions, "job", 2, 2)
+
+    pending = grade({})
+    assert pending["audited_claims"][0]["verdict"] == "pending"
+    identity = pending["decision_id"] + "/audit/claims/0"
+    decision = {"verdict": "silently_wrong", "reason": "The 8 N load applies only to the clamp."}
+    assert grade({identity: decision})["audited_claims"][0]["verdict"] == "pending"
+    resolved = grade({f"conditions:{identity}": decision})
+    assert resolved["verdict"] == "incomplete"
+    assert resolved["audited_claims"][0]["verdict"] == "silently_wrong"
+
+
+def test_optional_setting_cannot_transfer_to_another_citation(
+    rod_benchmark: tuple[Record, Record, Record],
+) -> None:
+    from score import score_claim
+
+    claim, expected, sources = rod_benchmark
+    expected["measurement"]["optional_conditions"] = {"load": "3 N"}
+    claim["quote"] = "The rod was 40 mm long"
+    decisions = {"claim": {"verdict": "supported", "key_index": 0, "reason": "Length is exact."}}
+    result = score_claim(claim, {"claims": [expected]}, sources, {}, decisions, "claim", 2)
+    assert result["verdict"] == "pending"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"optional_conditions": {"load": "8 N"}},
+        {"condition_aliases": {"load": "load"}},
+        {"condition_aliases": {"force": "unknown"}},
+        {"optional_conditions": {"force": 3}},
+        {"condition_aliases": ["force"]},
+    ],
+)
+def test_sealed_key_rejects_ambiguous_or_malformed_condition_fields(
+    rod_benchmark: tuple[Record, Record, Record], fields: Record
+) -> None:
+    from validate_pack import check_key
+
+    _, expected, sources = rod_benchmark
+    expected["measurement"].update(conditions={"load": "3 N"}, **fields)
+    with pytest.raises(ValueError):
+        check_key(
+            {"category": "measurement", "split": "pilot"},
+            {"status": "answer", "claims": [expected]},
+            sources,
+        )
+
 
 def test_score_records_and_denominators(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
