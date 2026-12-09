@@ -1,6 +1,9 @@
 """Smoke tests for the CLI commands."""
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -50,13 +53,25 @@ class TestChattyHelp:
         assert "skill" in plain(result)
         assert "print-config" in plain(result)
 
-    def test_main_help_starts_with_local_folder_build_steps(self) -> None:
-        result = runner.invoke(app, ["--help"])
-        assert result.exit_code == 0
-        introduction = plain(result).split("--version", 1)[0]
-        assert introduction.index("chatty corpus create NAME") < introduction.index(
+    @pytest.mark.parametrize("color_env", ["NO_COLOR", "FORCE_COLOR"])
+    def test_first_screen_shows_local_folder_build_and_search(self, color_env: str) -> None:
+        env = {**os.environ, "COLUMNS": "80", "PYTHONIOENCODING": "utf-8"}
+        for key in ("FORCE_COLOR", "NO_COLOR", "GITHUB_ACTIONS", "PY_COLORS"):
+            env.pop(key, None)
+        result = subprocess.run(
+            [sys.executable, "-m", "chatty.cli", "--help"],
+            env={**env, color_env: "1"},
+            capture_output=True,
+            check=True,
+        )
+        # Shell agents see 2,400 bytes including the truncation marker. ANSI counts too.
+        prefix = result.stdout[: 2400 - len(b"\n[output truncated]")]
+        visible = " ".join(_ANSI.sub("", prefix.decode("utf-8", errors="ignore")).split())
+        assert visible.index("chatty corpus create NAME") < visible.index(
             "chatty index FOLDER --corpus NAME"
         )
+        for command in ("chatty retrieve", "chatty ask", "chatty skill"):
+            assert command in visible
 
     def test_skill_reports_unwritable_destination(self, tmp_path: Path) -> None:
         parent = tmp_path / "file"
