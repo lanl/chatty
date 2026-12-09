@@ -177,9 +177,12 @@ def test_ask_uses_advertised_context_window_before_completion(
     assert json.loads(result.stderr)["error"]["code"] == "context_too_small"
 
 
-@pytest.mark.parametrize(("max_chars", "window"), [(120, 8192), (12000, 1792)])
+@pytest.mark.parametrize(
+    ("max_chars", "window", "oversized_title"),
+    [(120, 8192, False), (12000, 1792, False), (12000, 1792, True)],
+)
 def test_ask_preserves_later_evidence_and_its_citation_under_either_limit(
-    monkeypatch: pytest.MonkeyPatch, max_chars: int, window: int
+    monkeypatch: pytest.MonkeyPatch, max_chars: int, window: int, oversized_title: bool
 ) -> None:
     import sqlite3
     from contextlib import closing
@@ -203,6 +206,10 @@ def test_ask_preserves_later_evidence_and_its_citation_under_either_limit(
         db.executemany(
             "INSERT INTO chunks VALUES(?, ?, ?, 1)", [(n + 1, n, t) for n, t in enumerate(texts)]
         )
+        if oversized_title:
+            db.execute("INSERT INTO papers VALUES(2, ?, 'appendix')", ("時" * window,))
+            # The strongest keyword match has no room even for its title.
+            db.execute("INSERT INTO chunks VALUES(5, 0, 'Clockwork Clockwork', 2)")
         db.commit()
     monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
     monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")

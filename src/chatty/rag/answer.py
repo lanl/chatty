@@ -78,15 +78,26 @@ def _fit_messages(
             "The question and instructions exceed the model's input budget.",
             exit_code=EXIT_USAGE,
         )
-    # Include the first source's metadata before sharing the available space.
+    # A long title can make even a single character of the top passage too costly.
+    for i, source in enumerate(sources):
+        first = {**source, "text": source["text"][:1]}
+        first_size = size([first])
+        if first_size <= budget and source["text"]:
+            sources = sources[i:]
+            break
+    else:
+        raise StructuredCLIError(
+            "context_too_small",
+            "No passage fits alongside the question. Shorten the question or increase the model context window.",
+            exit_code=EXIT_USAGE,
+        )
+
     # Whole later sources can use half. The ranked pass reclaims any unused space.
-    first_header = {**sources[0], "text": ""}
-    header_size = size([first_header])
     reserved: dict[int, dict[str, str]] = {}
-    if header_size < budget:
-        shared_limit = header_size + (budget - header_size) // 2
+    if first_size < budget:
+        shared_limit = first_size + (budget - first_size) // 2
         for i, source in enumerate(sources[1:], 1):
-            if size([first_header, *reserved.values(), source]) <= shared_limit:
+            if size([first, *reserved.values(), source]) <= shared_limit:
                 reserved[i] = source
 
     selected: list[dict[str, str]] = []
@@ -109,12 +120,6 @@ def _fit_messages(
             selected.append({**source, "text": text[:low]})
             break
     selected.extend(reserved.values())
-    if not selected:
-        raise StructuredCLIError(
-            "context_too_small",
-            "No passage fits alongside the question. Shorten the question or increase the model context window.",
-            exit_code=EXIT_USAGE,
-        )
     return messages(selected), selected
 
 
