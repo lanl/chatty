@@ -31,6 +31,8 @@ context_window = "auto"
 
 # Temperature (0.0 = deterministic, 1.0+ = creative)
 # temperature = 0.2
+# Optional OpenAI-compatible endpoint setting. Supported values depend on the model.
+# reasoning_effort = "none"
 
 # =============================================================================
 # BEHAVIOR

@@ -1,0 +1,503 @@
+"""Exercise extractive answers through the public CLI and the real SQLite verifier."""
+
+import json
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import respx
+from typer.testing import CliRunner
+
+from chatty.cli import app
+
+NORTH = "North measured 72 female participants at enrollment."
+SOUTH = "At three years, 19/26 South participants completed follow-up."
+
+
+@pytest.fixture
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+    monkeypatch.setenv("CHATTY_MODEL", "test-model")
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "8192")
+    monkeypatch.setenv("CHATTY_RAG_WORKSPACE", str(tmp_path))
+    folder = tmp_path / "sqlite"
+    folder.mkdir()
+    path = folder / "litkit.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT, abstract TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, paper_id INTEGER, ord INTEGER, text TEXT);
+            INSERT INTO papers VALUES(1,'North cohort','north','North survey at enrollment'),
+                                     (2,'South follow-up','south','South three-year results'),
+                                     (3,'Device trial','device','A trial of monitoring devices');
+        """)
+        db.executemany(
+            "INSERT INTO chunks VALUES(?,?,0,?)",
+            [
+                (11, 1, NORTH),
+                (21, 2, SOUTH),
+                (
+                    31,
+                    3,
+                    "The Hand-10 recorded participants’ own counts. The masked assessment used the Lab-4.",
+                ),
+            ],
+        )
+        db.commit()
+    return path
+
+
+def invoke(
+    question: str, respond: Callable[[dict[str, Any]], dict[str, Any]], *extra: str
+) -> tuple[int, dict[str, Any]]:
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        data = respond(json.loads(body["messages"][-1]["content"]))
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(data)}}]})
+
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=endpoint)
+        res = CliRunner().invoke(
+            app, ["ask", question, "--extractive", "--mode", "exact", "--json", *extra]
+        )
+    assert res.exit_code in (0, 1, 7), (res.output, res.exception)
+    return res.exit_code, json.loads(res.stdout or res.stderr)
+
+
+def select_papers(payload: dict[str, Any], *titles: str) -> dict[str, Any]:
+    ids = {p["title"]: p["id"] for p in payload["papers"]}
+    return {"selections": [[ids[title]] for title in titles]}
+
+
+@pytest.mark.parametrize("withheld", [False, True])
+def test_two_reports_require_a_verified_excerpt_from_each(workspace: Path, withheld: bool) -> None:
+    if withheld:
+        with closing(sqlite3.connect(workspace)) as db:
+            db.execute(
+                "UPDATE chunks SET text=? WHERE paper_id=2", ("South follow-up was planned.",)
+            )
+            # Even if discovery metadata supplies the answer, it is not a citable excerpt.
+            db.execute("UPDATE papers SET abstract=? WHERE id=2", (SOUTH,))
+            db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort", "South follow-up")
+        if "sources" in payload:
+            sources = {s["title"]: s["excerpts"] for s in payload["sources"]}
+            return {
+                "selections": [
+                    [e["id"] for e in sources["North cohort"] if e["quote"] == NORTH],
+                    [e["id"] for e in sources["South follow-up"] if e["quote"] == SOUTH],
+                ]
+            }
+        assert "proposed" in payload
+        return {"supported": [True, not withheld], "missing_parts": []}
+
+    rc, result = invoke(
+        "How many enrolled in North and how many completed South follow-up?", respond
+    )
+    assert rc == (7 if withheld else 0)
+    assert result["ok"] is (not withheld)
+    assert result["missing_parts"] == (["how many completed South follow-up?"] if withheld else [])
+    assert [c["quote"] for c in result["citations"]] == ([NORTH] if withheld else [NORTH, SOUTH])
+    assert [c["handle"].split("#")[0] for c in result["citations"]] == (
+        ["evidence:v1:paper:1"] if withheld else ["evidence:v1:paper:1", "evidence:v1:paper:2"]
+    )
+    assert all(r["quote_match"] == "exact" for r in result["verification"]["claims"])
+
+
+@pytest.mark.parametrize("swap", [False, True])
+@pytest.mark.usefixtures("workspace")
+def test_source_text_controls_device_roles(swap: bool) -> None:
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "Device trial", "Device trial")
+        if "sources" in payload:
+            source = next(s for s in payload["sources"] if s["title"] == "Device trial")
+            return {
+                "selections": [
+                    [e["id"] for e in source["excerpts"] if model in e["quote"]]
+                    for model in (("Lab-4", "Hand-10") if swap else ("Hand-10", "Lab-4"))
+                ]
+            }
+        # A literal quote for the wrong role must not survive the relevance check.
+        return {"supported": [not swap, not swap], "missing_parts": []}
+
+    rc, result = invoke(
+        "Which device recorded counts and which device was used for masked assessments?", respond
+    )
+    assert rc == (7 if swap else 0)
+    if swap:
+        assert not result["citations"]
+        assert result["missing_parts"] == [
+            "Which device recorded counts",
+            "which device was used for masked assessments?",
+        ]
+    else:
+        assert [c["quote"] for c in result["citations"]] == [
+            "The Hand-10 recorded participants’ own counts.",
+            "The masked assessment used the Lab-4.",
+        ]
+
+
+def test_table_cell_keeps_row_column_and_exact_value(workspace: Path) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute(
+            "UPDATE chunks SET text=? WHERE paper_id=1",
+            ("| Arm | Measured yield |\n| --- | --- |\n| Wet | 17.5 |\n| Dry | 24.6 |",),
+        )
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            candidates = next(
+                s["excerpts"] for s in payload["sources"] if s["title"] == "North cohort"
+            )
+            cell = next(e for e in candidates if e.get("table_row") == "Dry")
+            assert cell["table_column"] == "Measured yield"
+            return {"selections": [[cell["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("Which dry yield did North report?", respond)
+    assert rc == 0
+    citation = result["citations"][0]
+    assert (citation["table_row"], citation["table_column"], citation["quote"]) == (
+        "Dry",
+        "Measured yield",
+        "24.6",
+    )
+    assert result["verification"]["claims"][0]["table_cell_match"]
+
+
+@pytest.mark.parametrize(
+    "problem", ["omitted_selection", "foreign_id", "omitted", "unbounded_text"]
+)
+@pytest.mark.usefixtures("workspace")
+def test_bad_or_incomplete_selections_cannot_return_success(problem: str) -> None:
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            if problem == "omitted_selection":
+                return {"selections": []}
+            return {"selections": [[99] if problem == "foreign_id" else [1]]}
+        return {
+            "supported": [True],
+            "missing_parts": ["South" if problem == "omitted" else "invented unsupported answer"],
+        }
+
+    question = "North enrollment and South follow-up?"
+    rc, result = invoke(question, respond)
+    if problem in ("omitted_selection", "foreign_id"):
+        assert rc == 1 and result["error"]["code"] == "invalid_model_response"
+    else:
+        assert rc == 7
+        assert result["missing_parts"] == (["South"] if problem == "omitted" else [question])
+        assert "invented" not in result["answer"]
+
+
+def test_selected_source_changed_before_local_verification(workspace: Path) -> None:
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            return {"selections": [[payload["sources"][0]["excerpts"][0]["id"]]]}
+        with closing(sqlite3.connect(workspace)) as db:
+            db.execute("UPDATE chunks SET text='The report was corrected.' WHERE paper_id=1")
+            db.commit()
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What was the North enrollment?", respond)
+    assert rc == 7 and not result["citations"]
+    assert NORTH not in result["answer"]
+
+
+@pytest.mark.usefixtures("workspace")
+def test_excerpt_must_belong_to_the_report_chosen_for_that_part() -> None:
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort", "South follow-up")
+        excerpts = {s["title"]: s["excerpts"][0]["id"] for s in payload["sources"]}
+        return {"selections": [[excerpts["South follow-up"]], [excerpts["North cohort"]]]}
+
+    rc, result = invoke("How many enrolled in North and who completed South follow-up?", respond)
+    assert rc == 1 and result["error"]["code"] == "invalid_model_response"
+
+
+def test_fraction_question_retains_a_count_under_a_one_excerpt_limit(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = "The trial retained 14/17 after six months."
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute(
+            "UPDATE chunks SET text=? WHERE paper_id=1",
+            (
+                "The trial recorded many participants for follow-up in the trial registry. "
+                + answer,
+            ),
+        )
+        db.commit()
+    monkeypatch.setenv("CHATTY_RAG_TOP_CHUNKS", "1")
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            (cell,) = payload["sources"][0]["excerpts"]
+            assert cell["quote"] == answer
+            return {"selections": [[cell["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke(
+        "In the North trial, how many participants returned for follow-up out of how many?", respond
+    )
+    assert rc == 0
+    assert result["citations"][0]["quote"] == answer
+
+
+def test_packed_tables_preserve_both_sides_of_join_and_escaped_labels(workspace: Path) -> None:
+    text = (
+        "| Site | Reading |\n| --- | --- |\n| North | 3 |\n| South | 9 | "
+        "| Site | Value \\| percent |\n| --- | --- |\n| South \\| West | 8 |"
+    )
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text=? WHERE paper_id=1", (text,))
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            cells = {e["quote"]: e for e in payload["sources"][0]["excerpts"]}
+            assert cells["9"]["table_row"] == "South"
+            assert cells["8"]["table_column"] == "Value | percent"
+            return {"selections": [[cells["9"]["id"], cells["8"]["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What did North report for the southern sites?", respond)
+    assert rc == 0
+    assert [c["table_row"] for c in result["citations"]] == ["South", "South | West"]
+    assert all(c["table_cell_match"] for c in result["verification"]["claims"])
+
+
+@pytest.mark.usefixtures("workspace")
+def test_non_text_response_is_a_structured_error() -> None:
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": [{"type": "text", "text": "str"}]}}]}
+        )
+        res = CliRunner().invoke(
+            app, ["ask", "North enrollment?", "--extractive", "--mode", "exact", "--json"]
+        )
+    assert res.exit_code == 1 and not res.stdout
+    assert json.loads(res.stderr)["error"]["code"] == "invalid_model_response"
+
+
+def test_report_found_by_title_can_answer_with_different_words(workspace: Path) -> None:
+    quote = "Collection lasted 48 hours."
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text=? WHERE paper_id=1", (quote,))
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            (candidate,) = payload["sources"][0]["excerpts"]
+            assert candidate["quote"] == quote
+            return {"selections": [[candidate["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("North duration?", respond)
+    assert rc == 0 and result["citations"][0]["quote"] == quote
+
+
+@pytest.mark.parametrize(
+    "reference", ["alpha.txt", "/inputs/alpha.txt", "https://doi.org/10.5555/alpha"]
+)
+def test_named_file_disambiguates_identically_titled_reports(
+    workspace: Path, reference: str
+) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("ALTER TABLE papers ADD COLUMN doi TEXT")
+        db.execute("UPDATE papers SET doi='10.5555/alpha' WHERE id=1")
+        db.execute("UPDATE papers SET title='Bench results', abstract='' WHERE id IN (1,2)")
+        for pid, name, value in [(1, "alpha.txt", 3), (2, "beta.txt", 7)]:
+            db.execute("UPDATE papers SET source_path=? WHERE id=?", (name, pid))
+            db.execute(
+                "UPDATE chunks SET text=? WHERE paper_id=?", (f"Mean yield was {value} mL.", pid)
+            )
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            wrong = next(p for p in payload["papers"] if "beta.txt" in p["identifiers"])
+            return {"selections": [[wrong["id"]]]}
+        if "sources" in payload:
+            (source,) = payload["sources"]
+            assert "alpha.txt" in source["identifiers"]
+            return {"selections": [[source["excerpts"][0]["id"]]]}
+        assert "alpha.txt" in payload["evidence"][0]["identifiers"]
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke(f"Using only {reference}, what was the mean yield?", respond)
+    assert rc == 0
+    (citation,) = result["citations"]
+    assert "file:alpha.txt#" in citation["handle"] and citation["quote"] == "Mean yield was 3 mL."
+
+
+def test_named_file_can_be_compared_to_a_report_named_by_title(workspace: Path) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("UPDATE papers SET source_path='alpha.txt' WHERE id=1")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {
+                "selections": [
+                    [
+                        p["id"]
+                        for p in payload["papers"]
+                        if p["title"] in ("North cohort", "South follow-up")
+                    ]
+                ]
+            }
+        if "sources" in payload:
+            assert {p["title"] for p in payload["sources"]} == {"North cohort", "South follow-up"}
+            return {"selections": [[p["excerpts"][0]["id"] for p in payload["sources"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke(
+        "Compare the participant counts in alpha.txt and the South follow-up.", respond
+    )
+    assert rc == 0 and {c["quote"] for c in result["citations"]} == {NORTH, SOUTH}
+
+
+def test_semantic_hit_survives_a_one_excerpt_limit(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.rag import extractive
+    from chatty.rag.retrieval import retrieve_passages
+
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text='Preamble.' WHERE paper_id=1")
+        db.execute("INSERT INTO chunks VALUES(12,1,1,'Collection lasted 48 hours.')")
+        db.commit()
+    monkeypatch.setenv("CHATTY_RAG_TOP_CHUNKS", "1")
+    hits = retrieve_passages(workspace.parent.parent, "48 hours", mode="exact", limit=1)
+    hits["effective_mode"] = "semantic"
+    monkeypatch.setattr(extractive, "retrieve_passages", lambda *_args, **_kwargs: hits)
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            (candidate,) = payload["sources"][0]["excerpts"]
+            assert candidate["quote"] == "Collection lasted 48 hours."
+            return {"selections": [[candidate["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What was the North duration?", respond, "--mode", "semantic")
+    assert rc == 0 and result["citations"][0]["quote"] == "Collection lasted 48 hours."
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Using only alpha.txt, not sub/alpha.txt, what was reported?", [NORTH]),
+        ("Using only /inputs/sub/alpha.txt, what was reported?", [SOUTH]),
+        (
+            "What counts were reported using only alpha.txt, and what counts were reported using only sub/alpha.txt?",
+            [NORTH, SOUTH],
+        ),
+    ],
+)
+def test_report_restriction_is_resolved_once_per_part(
+    workspace: Path, question: str, expected: list[str]
+) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("UPDATE papers SET source_path='alpha.txt' WHERE id=1")
+        db.execute("UPDATE papers SET source_path='sub/alpha.txt' WHERE id=2")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {"selections": [[] for _ in expected]}
+        if "sources" in payload:
+            by_paper = {p["paper"]: p["excerpts"] for p in payload["sources"]}
+            selected = []
+            for part, quote in zip(payload["parts"], expected, strict=True):
+                (paper,) = part["papers"]
+                selected.append([next(e["id"] for e in by_paper[paper] if e["quote"] == quote)])
+            return {"selections": selected}
+        return {"supported": [True for _ in expected], "missing_parts": []}
+
+    rc, result = invoke(question, respond)
+    assert rc == 0 and [c["quote"] for c in result["citations"]] == expected
+
+
+def test_only_baseline_data_is_a_method_constraint(workspace: Path) -> None:
+    quote = "Using only baseline data, North measured an average yield of 3 mL."
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text=? WHERE paper_id=1", (quote,))
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            return {"selections": [[payload["sources"][0]["excerpts"][0]["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What yield did North measure using only baseline data?", respond)
+    assert rc == 0 and result["citations"][0]["quote"] == quote
+
+
+def test_each_part_can_cite_one_of_two_permitted_reports(workspace: Path) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("UPDATE papers SET source_path='alpha.txt' WHERE id=1")
+        db.execute("UPDATE papers SET source_path='sub/alpha.txt' WHERE id=2")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort", "South follow-up")
+        if "sources" in payload:
+            ids = {e["quote"]: e["id"] for source in payload["sources"] for e in source["excerpts"]}
+            return {"selections": [[ids[NORTH]], [ids[SOUTH]]]}
+        return {"supported": [True, True], "missing_parts": []}
+
+    rc, result = invoke(
+        "Using only alpha.txt and sub/alpha.txt, what was the North count and what was the South count?",
+        respond,
+    )
+    assert rc == 0 and [c["quote"] for c in result["citations"]] == [NORTH, SOUTH]
+
+
+@pytest.mark.parametrize("reference", ["PMID:99999", "https://pubmed.ncbi.nlm.nih.gov/99999/"])
+def test_unknown_pubmed_reference_cannot_fall_back_to_another_paper(
+    workspace: Path, reference: str
+) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN pmid TEXT")
+        db.execute("UPDATE papers SET pmid='11111' WHERE id=1")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        assert "papers" in payload
+        return select_papers(payload, "North cohort")
+
+    rc, result = invoke(f"Using only {reference}, what was North enrollment?", respond)
+    assert rc == 7 and not result["citations"]

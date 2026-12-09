@@ -153,6 +153,7 @@ class Config(BaseSettings):
 
     # Behavior
     temperature: float = 0.2
+    reasoning_effort: str | None = None
     stream: bool = True
     system_prompt: str = "You are a helpful assistant."
     timeout_s: int = Field(
@@ -293,6 +294,7 @@ class Config(BaseSettings):
             "http_proxy": self.http_proxy or "(not set)",
             "context_window": str(self.context_window),
             "temperature": str(self.temperature),
+            "reasoning_effort": self.reasoning_effort or "(endpoint default)",
             "stream": str(self.stream),
             "timeout_s": str(self.timeout_s),
             "show_timestamps": str(self.show_timestamps),
@@ -439,6 +441,7 @@ def format_config_with_sources(config_with_sources: ConfigWithSources) -> str:
         "http_proxy": config.http_proxy or "(not set)",
         "context_window": str(config.context_window),
         "temperature": str(config.temperature),
+        "reasoning_effort": config.reasoning_effort or "(endpoint default)",
         "stream": str(config.stream),
         "system_prompt": (
             config.system_prompt[:40] + "..."

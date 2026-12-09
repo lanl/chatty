@@ -139,12 +139,15 @@ def _measurement(quote: str, claim: Claim) -> bool:
     return False
 
 
+PACKED_TABLE_BOUNDARY = re.compile(r"(?<= \|) (?=\| )")
+
+
 def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
     """Read the contiguous block of pipe rows at the quoted location."""
     # LitKit packs consecutive table paragraphs with one space between the
     # closing and opening pipes. An empty cell has two spaces between pipes.
     start, end = 0, len(text)
-    for join in re.finditer(r"(?<= \|) (?=\| )", text):
+    for join in PACKED_TABLE_BOUNDARY.finditer(text):
         if join.end() <= span[0]:
             start = join.end()
         elif join.start() >= span[1]:

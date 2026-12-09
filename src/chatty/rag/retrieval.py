@@ -959,6 +959,7 @@ def _exact_search_chunks(
     section: str | None,
     limit: int,
     paper_ids: list[int] | None = None,
+    indexed_only: bool = True,
 ) -> tuple[list[PassageHit], list[str]]:
     """Run exact lexical token/phrase search directly against LitKit SQLite chunks.
 
@@ -983,7 +984,7 @@ def _exact_search_chunks(
 
     filter_parts: list[str] = []
     filter_params: list[Any] = []
-    if paper_ids is not None and "in_index" in chunk_cols:
+    if paper_ids is not None and indexed_only and "in_index" in chunk_cols:
         filter_parts.append("COALESCE(c.in_index, 1) = 1")
     if section and has_section_col:
         filter_parts.append("py_lower(COALESCE(c.section, '')) LIKE ? ESCAPE '\\'")
@@ -1112,6 +1113,53 @@ def _budgeted_passages(
                 source_digest(hit.doc_id, hit.doi, hit.source_path, hit.paper_title),
             )
     return results, truncated
+
+
+def get_paper_metadata(workspace: Path, handle: str) -> dict[str, Any]:
+    """Resolve the metadata for one discovery hit without reading the entire report."""
+    with closing(open_readonly_db(_require_db(workspace))) as conn:
+        return _row_to_paper_dict(_checked_paper_row(conn, handle))
+
+
+def search_within_paper(
+    workspace: Path, paper: str, query: str, limit: int, *, allow_opening: bool
+) -> list[dict[str, Any]]:
+    """Rank full SQLite passages within one resolved report, including exact-only indexes."""
+    with closing(open_readonly_db(_require_db(workspace))) as conn:
+        row = _checked_paper_row(conn, paper)
+        hits, _ = _exact_search_chunks(
+            conn,
+            query,
+            section=None,
+            limit=limit,
+            paper_ids=[int(row["paper_id"])],
+            indexed_only=False,
+        )
+        if allow_opening and not hits and "ord" in _table_columns(conn, "chunks"):
+            # The title or abstract can identify a report even when its passages
+            # use other vocabulary. In that case offer its opening passages.
+            info = _row_to_paper_dict(row)
+            _disambiguate_file_handles(conn, [info])
+            source = source_digest(info["doc_id"], info["doi"], info["source_path"], info["title"])
+            chunks = conn.execute(
+                "SELECT ord,text FROM chunks WHERE paper_id=? AND ord IS NOT NULL "
+                "AND text IS NOT NULL AND text <> '' ORDER BY ord,id LIMIT ?",
+                (row["paper_id"], limit),
+            )
+            return [
+                {
+                    "text": chunk["text"],
+                    "evidence_handle": evidence_handle(
+                        info["handle"] + "#chunk:" + str(chunk["ord"]),
+                        chunk["ord"],
+                        chunk["text"],
+                        source,
+                    ),
+                }
+                for chunk in chunks
+            ]
+        results, _ = _budgeted_passages(conn, hits, None)
+        return results
 
 
 def retrieve_passages(
