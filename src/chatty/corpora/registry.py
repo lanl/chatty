@@ -550,7 +550,10 @@ class CorpusRegistry:
 
     def _unknown_name(self, name: str) -> CorpusNotFoundError:
         return CorpusNotFoundError(
-            f"Corpus {name!r} not found. Run `chatty corpus list` to see available corpora.",
+            f"Corpus {name!r} not found. Run `chatty corpus list` to see available corpora. "
+            f"To build a new corpus from local files, run `chatty corpus create {name}`, "
+            f"then `chatty index FOLDER --corpus {name}`. Use the directory containing "
+            "the files for FOLDER.",
             corpus=name,
             close_matches=close_names(name, (record.name for record in self.list_corpora())),
         )

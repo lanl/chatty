@@ -50,6 +50,14 @@ class TestChattyHelp:
         assert "skill" in plain(result)
         assert "print-config" in plain(result)
 
+    def test_main_help_starts_with_local_folder_build_steps(self) -> None:
+        result = runner.invoke(app, ["--help"])
+        assert result.exit_code == 0
+        introduction = plain(result).split("--version", 1)[0]
+        assert introduction.index("chatty corpus create NAME") < introduction.index(
+            "chatty index FOLDER --corpus NAME"
+        )
+
     def test_skill_reports_unwritable_destination(self, tmp_path: Path) -> None:
         parent = tmp_path / "file"
         parent.write_text("existing content", encoding="utf-8")

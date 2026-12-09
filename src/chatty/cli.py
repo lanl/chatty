@@ -60,7 +60,11 @@ app = typer.Typer(
     name="chatty",
     help=(
         "Build and search a corpus of papers or your own documents with citations, "
-        "from a terminal chat UI or a JSON CLI."
+        "from a terminal chat UI or a JSON CLI.\n\n"
+        "To index local files, use your corpus name for NAME and the directory "
+        "containing the files for FOLDER. Run these commands in order.\n\n"
+        "chatty corpus create NAME\n\n"
+        "chatty index FOLDER --corpus NAME"
     ),
     no_args_is_help=True,
 )
