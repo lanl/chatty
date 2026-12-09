@@ -164,6 +164,62 @@ def test_free_choice_accepts_an_immediate_answer_without_tool_use(
     )
 
 
+@pytest.mark.parametrize("budget", [1200, 19])
+def test_native_source_reader_visits_each_indexed_manual_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, budget: int
+) -> None:
+    from types import SimpleNamespace
+
+    from chatty.rag.retrieval import get_chunk_context, get_paper
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_inspection import read_source
+    from laptop_study import BENCH, HANDLES, SOURCES
+
+    with tarfile.open(BENCH / "series/2026-12-08-worked-retrieval/index.tar.gz") as archive:
+        archive.extract("index/sqlite/litkit.sqlite3", tmp_path, filter="data")
+    index = tmp_path / "index"
+
+    class Session:
+        async def call_tool(self, name: str, args: dict[str, Any]) -> Any:
+            if name == "paper":
+                payload = get_paper(index, args["handle"], max_chars=args["max_chars"])
+            else:
+                assert name == "context" and args["window"] == 0
+                payload = get_chunk_context(
+                    index, args["handle"], args["ordinal"], window=0, max_chars=args["max_chars"]
+                )
+            return SimpleNamespace(isError=False, structuredContent=payload)
+
+    session: Any = Session()
+    source = "field-recorder.pdf"
+    offset: int | None = 0
+    observed: dict[str, str] = {}
+    pages = set()
+    while offset is not None:
+        raw, count, ok = asyncio.run(
+            read_source(session, source, offset, 1, HANDLES, SOURCES, budget)
+        )
+        assert ok and count
+        reply = json.loads(raw)
+        assert reply["source"] == "field-recorder.pdf" and reply["scope"] == "indexed passages"
+        assert sum(len(p["text"]) for p in reply["passages"]) <= budget
+        for p in reply["passages"]:
+            pages.add(p["page"])
+            source = p["handle"]
+            observed[source] = observed.get(source, "") + p["text"]
+        assert reply["next_offset"] is None or reply["next_offset"] > offset
+        offset = reply["next_offset"]
+    assert {1, 2, 3} <= pages
+    assert observed == {
+        h: v["text"]
+        for h, v in HANDLES.items()
+        if h.startswith("evidence:") and v["source"] == "manual"
+    }
+    for invalid in ("../field-recorder.pdf", source + "x"):
+        assert not asyncio.run(read_source(session, invalid, 0, 1, HANDLES, SOURCES, budget))[2]
+
+
 def test_choice_refuses_to_mix_answer_prompts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -176,6 +232,13 @@ def test_choice_refuses_to_mix_answer_prompts(
     fresh = tmp_path / "new"
     fresh.mkdir()
     check_choice_prompt(fresh)
+    with pytest.raises(ValueError, match="fresh"):
+        check_choice_prompt(fresh, inspect_sources=True)
+    inspection = tmp_path / "inspection"
+    inspection.mkdir()
+    check_choice_prompt(inspection, inspect_sources=True)
+    with pytest.raises(ValueError, match="fresh"):
+        check_choice_prompt(inspection)
     (fresh / "choice-gpt-new-job").mkdir()
     check_choice_prompt(fresh)
     (fresh / "choice-system.txt").write_text("different prompt")
