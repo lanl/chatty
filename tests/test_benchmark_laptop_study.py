@@ -129,7 +129,7 @@ def test_free_choice_accepts_an_immediate_answer_without_tool_use(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
-    from laptop_choice import run_job
+    from laptop_choice import decode, run_job
     from laptop_study import Provider, plan
 
     job = next(j for j in plan("choice", "gpt") if j["arm"] == "shell")
@@ -139,10 +139,22 @@ def test_free_choice_accepts_an_immediate_answer_without_tool_use(
         assert body["tool_choice"] == "auto" and [t["function"]["name"] for t in body["tools"]] == [
             "shell"
         ]
+        system = body["messages"][0]
+        assert system["role"] == "system"
+        example, abstention = [
+            line for line in system["content"].splitlines() if line.startswith("{")
+        ]
+        answer = decode(example)
+        assert answer is not None
+        (claim,) = answer["claims"]
+        assert set(claim) == {"statement", "source", "quote"}
+        claim["verbatim_quote"] = claim.pop("quote")
+        assert decode(json.dumps(answer)) is None
+        assert decode(abstention) == {"claims": []}
         return httpx.Response(
             200,
             request=httpx.Request("POST", "http://example.test"),
-            json={"choices": [{"finish_reason": "stop", "message": {"content": '{"claims":[]}'}}]},
+            json={"choices": [{"finish_reason": "stop", "message": {"content": abstention}}]},
         )
 
     monkeypatch.setattr(Provider, "post", respond)
@@ -150,6 +162,25 @@ def test_free_choice_accepts_an_immediate_answer_without_tool_use(
     assert (
         job["first_choice"] == "answer" and job["actions"] == [] and job["answer"] == {"claims": []}
     )
+
+
+def test_choice_refuses_to_mix_answer_prompts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from laptop_choice import check_choice_prompt
+
+    (tmp_path / "choice-gpt-old-job").mkdir()
+    with pytest.raises(ValueError, match="fresh"):
+        check_choice_prompt(tmp_path)
+    fresh = tmp_path / "new"
+    fresh.mkdir()
+    check_choice_prompt(fresh)
+    (fresh / "choice-gpt-new-job").mkdir()
+    check_choice_prompt(fresh)
+    (fresh / "choice-system.txt").write_text("different prompt")
+    with pytest.raises(ValueError, match="fresh"):
+        check_choice_prompt(fresh)
 
 
 def test_choice_recovers_a_final_answer_after_research_timeout(
@@ -254,7 +285,7 @@ def test_mcp_transport_failure_and_stalled_handshake(
     import mcp.client.stdio as client_module
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
-    from laptop_choice import bounded_job
+    from laptop_choice import SYSTEM, bounded_job
     from laptop_study import SPEC, Provider, plan
 
     @asynccontextmanager
@@ -279,6 +310,7 @@ def test_mcp_transport_failure_and_stalled_handshake(
     choices = []
 
     async def respond(_provider: Provider, body: dict[str, Any], **_limits: int) -> httpx.Response:
+        assert body["messages"][0] == {"role": "system", "content": SYSTEM}
         choices.append(body["tool_choice"])
         message: dict[str, Any] = {"content": '{"claims":[]}'}
         if len(choices) == 1:

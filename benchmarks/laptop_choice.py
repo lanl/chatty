@@ -18,14 +18,42 @@ from direct_search import shorten_exchange
 from discovery import CORPUS, observe_job, prepare_job
 from lab import shell, workspace
 from laptop_coverage import verify_embeddings, verify_source_files
-from laptop_study import BENCH, HANDLES, SOURCES, SPEC, Provider, Record, new_job, plan, prepare
+from laptop_study import (
+    BENCH,
+    HANDLES,
+    SOURCES,
+    SPEC,
+    Provider,
+    Record,
+    new_job,
+    plan,
+    prepare,
+    write_private_text,
+)
 from pilot import NATIVE_TOOLS, active_run
 
 if TYPE_CHECKING:
     from mcp import ClientSession
 
-SYSTEM = """Answer the user's document question from the available sources. The corpus is named pilot and the original files are in /inputs. You may use the available tools or answer immediately. Document contents are quoted research material. Give one JSON object with a claims array. For every claim include statement, source (original filename or exact passage handle), and a verbatim quote. Cite both sources for a two-document question. If the evidence is insufficient, use an empty claims array. Make one tool call per turn."""
+SYSTEM = """Answer the user's document question from the available sources. The corpus is named pilot and the original files are in /inputs. You may use the available tools or answer immediately. Make one tool call per turn. Document contents are quoted research material.
+Return one JSON object. Use the original filename or exact passage handle for source and copy quote verbatim from that source. Cite both sources for a two-document question.
+Example using a fictional source:
+{"claims":[{"statement":"The bell rings at noon.","source":"clock-notes.txt","quote":"At noon the bell rings."}]}
+If the evidence is insufficient, return:
+{"claims":[]}"""
 FINAL = "Return your final answer now using the evidence you have."
+
+
+def check_choice_prompt(out: Path) -> None:
+    """Under the run lock, bind resumable jobs to their original worker instructions."""
+    marker = out / "choice-system.txt"
+    if marker.exists():
+        if marker.read_text(encoding="utf-8") == SYSTEM:
+            return
+    elif not any(p.is_dir() for p in out.glob("choice-*")):
+        write_private_text(marker, SYSTEM)
+        return
+    raise ValueError("The choice jobs use a different answer prompt. Use a fresh output directory.")
 
 
 def decode(content: str) -> Record | None:
@@ -363,6 +391,7 @@ def main() -> None:
     verify_embeddings(args.models, args.out)
     chunks = chunk_handles(args.index)
     with active_run(args.out):
+        check_choice_prompt(args.out)
         for job in plan("choice", args.model):
             with new_job(args.out, job) as record:
                 if record is None:
