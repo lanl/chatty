@@ -445,3 +445,42 @@ def test_report_restriction_is_resolved_once_per_part(
 
     rc, result = invoke(question, respond)
     assert rc == 0 and [c["quote"] for c in result["citations"]] == expected
+
+
+def test_only_baseline_data_is_a_method_constraint(workspace: Path) -> None:
+    quote = "Using only baseline data, North measured an average yield of 3 mL."
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text=? WHERE paper_id=1", (quote,))
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            return {"selections": [[payload["sources"][0]["excerpts"][0]["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What yield did North measure using only baseline data?", respond)
+    assert rc == 0 and result["citations"][0]["quote"] == quote
+
+
+def test_each_part_can_cite_one_of_two_permitted_reports(workspace: Path) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("UPDATE papers SET source_path='alpha.txt' WHERE id=1")
+        db.execute("UPDATE papers SET source_path='sub/alpha.txt' WHERE id=2")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort", "South follow-up")
+        if "sources" in payload:
+            ids = {e["quote"]: e["id"] for source in payload["sources"] for e in source["excerpts"]}
+            return {"selections": [[ids[NORTH]], [ids[SOUTH]]]}
+        return {"supported": [True, True], "missing_parts": []}
+
+    rc, result = invoke(
+        "Using only alpha.txt and sub/alpha.txt, what was the North count and what was the South count?",
+        respond,
+    )
+    assert rc == 0 and [c["quote"] for c in result["citations"]] == [NORTH, SOUTH]

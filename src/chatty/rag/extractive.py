@@ -142,23 +142,46 @@ _SOURCE_ONLY = re.compile(
 )
 
 
-def _required_reports(
-    papers: list[_Paper], question: str, parts: list[str]
-) -> list[list[int] | None]:
-    # A leading source instruction applies across the question. A source
-    # instruction within a part applies there and takes precedence.
-    leading = _SOURCE_ONLY.match(question.strip())
-    requirements: list[list[int] | None] = []
+@dataclass
+class _SourceScope:
+    allowed: list[int] | None
+    required: set[int]
+
+
+def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> list[int] | None:
+    if not directive:
+        return None
+    phrase = re.split(
+        r"\s+(?:(?:but\s+)?not|except|excluding)\b", directive[1], maxsplit=1, flags=re.I
+    )[0]
+    named = _named_reports(papers, phrase, include_titles=True)
+    # "Using only baseline data" describes a method. When a source-like
+    # reference is explicit but unavailable, retain the empty allowlist.
+    explicit_id = re.search(
+        r"\b(?:PMID[ :#-]*\d+|PMC\d+|10\.\d{4,9}/|\S+\.(?:txt|pdf|md|xml|html?))\b", phrase, re.I
+    )
+    return named if named or explicit_id else None
+
+
+def _source_scopes(papers: list[_Paper], question: str, parts: list[str]) -> list[_SourceScope]:
+    leading = _source_allowlist(papers, _SOURCE_ONLY.match(question.strip()))
+    scopes = []
     for part in parts:
-        restriction = _SOURCE_ONLY.search(part) or leading
-        if restriction:
-            phrase = re.split(
-                r"\s+(?:(?:but\s+)?not|except|excluding)\b", restriction[1], maxsplit=1, flags=re.I
-            )[0]
-            requirements.append(_named_reports(papers, phrase, include_titles=True))
+        directive = _SOURCE_ONLY.search(part)
+        allowed = _source_allowlist(papers, directive)
+        subject = part
+        if allowed is not None and directive:
+            subject = part[: directive.start()] + part[directive.end() :]
         else:
-            requirements.append(_named_reports(papers, part) or None)
-    return requirements
+            allowed = leading
+        named = _named_reports(papers, subject)
+        if allowed is None:
+            scopes.append(_SourceScope(named or None, set(named)))
+        else:
+            # The allowed reports can supply different parts. Require an
+            # individual citation only for a report named in the part itself.
+            scopes.append(_SourceScope(allowed, set(named).intersection(allowed)))
+    return scopes
 
 
 def _invalid(reason: str) -> StructuredCLIError:
@@ -354,7 +377,7 @@ async def _choose_papers(
     papers: list[_Paper],
     parts: list[str],
     question: str,
-    requirements: list[list[int] | None],
+    requirements: list[_SourceScope],
     max_chars: int,
 ) -> list[list[int]]:
     descriptions: list[dict[str, Any]] = []
@@ -391,9 +414,11 @@ async def _choose_papers(
         len(ids) != len(set(ids)) or set(ids) - shown for ids in scopes
     ):
         raise _invalid("Choose only displayed paper IDs for each question part.")
-    for index, required in enumerate(requirements):
-        if required is not None:
-            scopes[index] = required if set(required) <= shown else []
+    for index, constraint in enumerate(requirements):
+        if constraint.allowed is not None:
+            scopes[index] = [n for n in constraint.allowed if n in shown]
+            if not constraint.required <= shown:
+                scopes[index] = []
     return scopes
 
 
@@ -529,7 +554,7 @@ async def ask_extractive(
         return _result(config, corpus, workspace, parts, chosen)
     async with answer_client(config) as client:
         window = await answer_window(client, config)
-        requirements = _required_reports(papers, question, parts)
+        requirements = _source_scopes(papers, question, parts)
         scopes = await _choose_papers(
             client,
             _Prompt(config, window, _PAPERS, _Selection),
@@ -553,8 +578,8 @@ async def ask_extractive(
             for ids, scope in zip(selected, scopes, strict=True)
         ):
             raise _invalid("Select distinct displayed IDs for each question part, in order.")
-        for i, required in enumerate(requirements):
-            if required and set(required) - {options[key][0] for key in selected[i]}:
+        for i, constraint in enumerate(requirements):
+            if constraint.required - {options[key][0] for key in selected[i]}:
                 selected[i] = []
         if any(selected):
             used = {i for ids in selected for i in ids}
