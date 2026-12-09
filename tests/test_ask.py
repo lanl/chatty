@@ -177,6 +177,69 @@ def test_ask_uses_advertised_context_window_before_completion(
     assert json.loads(result.stderr)["error"]["code"] == "context_too_small"
 
 
+@pytest.mark.parametrize(("max_chars", "window"), [(120, 8192), (12000, 1792)])
+def test_ask_preserves_later_evidence_and_its_citation_under_either_limit(
+    monkeypatch: pytest.MonkeyPatch, max_chars: int, window: int
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from chatty.rag.litkit_provider import database_path
+
+    cli = CliRunner()
+    create = cli.invoke(app, ["corpus", "create", "logbook", "--json"])
+    texts = [
+        "Clockwork starts at dawn.",
+        "Clockwork " + "w" * 78,
+        "Clockwork " + "時" * 2500,
+        "Clockwork stops at dusk.",
+    ]
+    with closing(sqlite3.connect(database_path(Path(json.loads(create.stdout)["path"])))) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, ord INTEGER, text TEXT, paper_id INTEGER);
+            INSERT INTO papers VALUES(1,'Logbook','logbook');
+        """)
+        db.executemany(
+            "INSERT INTO chunks VALUES(?, ?, ?, 1)", [(n + 1, n, t) for n, t in enumerate(texts)]
+        )
+        db.commit()
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+    monkeypatch.setenv("CHATTY_MODEL", "test-model")
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", str(window))
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    flags = ["--corpus", "logbook", "--mode", "exact", "--max-chars", str(max_chars), "--json"]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        messages = payload["messages"]
+        assert (
+            sum(len(m["content"].encode()) + 4 for m in messages) + payload["max_tokens"] <= window
+        )
+        sources = json.loads(messages[-1]["content"])["sources"]
+        assert sum(len(s["text"]) for s in sources) <= max_chars
+        assert sources[0]["text"] == texts[0] and sources[-1]["text"] == texts[-1]
+        claims = [
+            {"statement": s["text"], "quote": s["text"], "handle": s["handle"]}
+            for s in [sources[0], sources[-1]]
+        ]
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps({"claims": claims})}}]}
+        )
+
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=respond)
+        result = cli.invoke(app, ["ask", "Clockwork", *flags])
+        assert result.exit_code == 0, (result.output, result.exception)
+    second = json.loads(result.stdout)["citations"][1]["handle"]
+    reopened = cli.invoke(
+        app, ["context", second, "3", "--window", "0", "--corpus", "logbook", "--json"]
+    )
+    assert reopened.exit_code == 0, reopened.output
+    assert json.loads(reopened.stdout)["chunks"][0]["text"] == texts[-1]
+
+
 def test_ask_reports_conditions_supplied_by_model(ask_demo: list[str]) -> None:
     content = json.dumps(
         {

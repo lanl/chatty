@@ -59,42 +59,56 @@ def _fit_messages(
     use_tokenizer = not is_offline_mode()
     budget = window - _response_allowance(window) - reserve
 
-    def fits(selected: list[dict[str, str]]) -> bool:
+    def size(selected: list[dict[str, str]]) -> int:
         nonlocal use_tokenizer
         prompt = messages(selected)
         if use_tokenizer:
             try:
-                return estimate_messages_tokens(prompt, config.model) <= budget
+                return estimate_messages_tokens(prompt, config.model)
             except (OSError, ValueError):
                 use_tokenizer = False
         # A conservative size without loading tokenizer assets.
-        return sum(len(m.content.encode()) + 4 for m in prompt) <= budget
+        return sum(len(m.content.encode()) + 4 for m in prompt)
 
-    if fits(sources):
+    if size(sources) <= budget:
         return messages(sources), sources
-    if not fits([]):
+    if size([]) > budget:
         raise StructuredCLIError(
             "context_too_small",
             "The question and instructions exceed the model's input budget.",
             exit_code=EXIT_USAGE,
         )
+    # Include the first source's metadata before sharing the available space.
+    # Whole later sources can use half. The ranked pass reclaims any unused space.
+    first_header = {**sources[0], "text": ""}
+    header_size = size([first_header])
+    reserved: dict[int, dict[str, str]] = {}
+    if header_size < budget:
+        shared_limit = header_size + (budget - header_size) // 2
+        for i, source in enumerate(sources[1:], 1):
+            if size([first_header, *reserved.values(), source]) <= shared_limit:
+                reserved[i] = source
+
     selected: list[dict[str, str]] = []
-    for source in sources:
-        if fits([*selected, source]):
+    for i, source in enumerate(sources):
+        if i in reserved:
+            selected.append(reserved.pop(i))
+            continue
+        if size([*selected, source, *reserved.values()]) <= budget:
             selected.append(source)
             continue
-        # Retain a prefix of the next ranked passage within the remaining budget.
         text = source["text"]
         low, high = 0, len(text)
         while low < high:
             mid = (low + high + 1) // 2
-            if fits([*selected, {**source, "text": text[:mid]}]):
+            if size([*selected, {**source, "text": text[:mid]}, *reserved.values()]) <= budget:
                 low = mid
             else:
                 high = mid - 1
         if low:
             selected.append({**source, "text": text[:low]})
             break
+    selected.extend(reserved.values())
     if not selected:
         raise StructuredCLIError(
             "context_too_small",
@@ -293,7 +307,7 @@ async def ask_corpus(
             or hit["handle"].rsplit("#", 1)[0] + f"#chunk_id:{hit['chunk_id']}"
         )
         text = hit["text"]
-        if hit["text_truncated"] and max_chars >= 4:
+        if hit["text_truncated"] and len(text) >= 4:
             text = text.removesuffix("...")
         sources.append({"handle": key, "title": hit["paper_title"] or "", "text": text})
     if not sources:
