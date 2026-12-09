@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 from typing import Any
 
-from laptop_study import HANDLES, SOURCES, SPEC, Record, digest, plan
+from laptop_study import HANDLES, SOURCES, SPEC, Record, digest, plan, write_private_text
 from pydantic import ValidationError
 
 from chatty.rag.answer import Reply
@@ -309,14 +308,15 @@ def main() -> None:
     for name in ("run", "references", "packet"):
         p.add_argument("--" + name, type=Path, required=True)
     args = p.parse_args()
-    os.umask(0o077)
     cases, _ = collect(
         args.study,
         args.run,
         checked_refs(args.references),
         recover_aliases=args.recover_quote_aliases,
     )
-    args.packet.write_text(json.dumps(cases, sort_keys=True, indent=2, ensure_ascii=False) + "\n")
+    write_private_text(
+        args.packet, json.dumps(cases, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    )
 
 
 if __name__ == "__main__":

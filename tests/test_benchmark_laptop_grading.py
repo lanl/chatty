@@ -1,6 +1,8 @@
 """Exercise the local grading and aggregate reporting commands on incomplete paired runs."""
 
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -65,7 +67,19 @@ def test_private_packet_and_public_report_include_unanswered_pairs(
     out = tmp_path / "packet"
     args = ["--study", "choice", "--run", str(tmp_path), "--references", str(refs)]
     monkeypatch.setattr(sys, "argv", ["grading", *args, "--packet", str(out)])
-    grading.main()
+    out.write_text("replace this previous packet")
+    if os.name == "posix":
+        out.chmod(0o644)
+    previous_mask = os.umask(0o022)
+    try:
+        grading.main()
+        probe = tmp_path / "ordinary-file"
+        probe.touch()
+        if os.name == "posix":
+            assert stat.S_IMODE(probe.stat().st_mode) == 0o644
+            assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    finally:
+        os.umask(previous_mask)
     items = json.loads(out.read_bytes())
     assert len(items) == 2 and all("arm" not in v and "model" not in v for v in items.values())
     decisions: dict[str, Any] = {}

@@ -9,6 +9,7 @@ import json
 import os
 import random
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -32,6 +33,18 @@ SOURCES = {r["id"]: r for r in json.loads((BENCH / "v1/sources.json").read_bytes
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def write_private_text(path: Path, text: str) -> None:
+    """Replace an output with an owner-only file without changing the process umask."""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    pending = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def verify_inputs(index: Path, references: Path) -> Record:

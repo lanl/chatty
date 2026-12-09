@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 from collections import Counter
 from pathlib import Path
 
-from laptop_study import HANDLES, QUESTIONS, SPEC, Record, digest
+from laptop_study import HANDLES, QUESTIONS, SPEC, Record, digest, write_private_text
 
 STAGES = ("index", "candidates", "packed", "prompt")
 
@@ -105,7 +104,6 @@ if __name__ == "__main__":
     for name in ("run", "references", "decisions", "pending"):
         p.add_argument("--" + name, type=Path, required=True)
     args = p.parse_args()
-    os.umask(0o077)
     if digest(args.references.read_bytes()) != SPEC["references_sha256"]:
         raise ValueError("Reference commitment mismatch")
     aggregate, pending = report(
@@ -113,7 +111,7 @@ if __name__ == "__main__":
         json.loads(args.references.read_bytes()),
         json.loads(args.decisions.read_bytes()) if args.decisions.exists() else {},
     )
-    args.pending.write_text(json.dumps(pending, indent=2, ensure_ascii=False))
+    write_private_text(args.pending, json.dumps(pending, indent=2, ensure_ascii=False))
     if pending:
         raise SystemExit(2)
     print(json.dumps(aggregate, indent=2))
