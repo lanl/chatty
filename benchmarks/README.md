@@ -64,6 +64,18 @@ Run `python benchmarks/score.py RUN --sealed PRIVATE --decisions decisions.json`
 
 An exit status of 2 requests independent adjudication. Use each receipt's decision ID (job, sequence and hash of answer bytes), appending the zero-based claim index for claim judgments. Inspect the cited original and the question, including table headers, attribution, measurement units and conditions. Record a verdict and a reason. A supported paraphrase requires the zero-based index of the requirement it satisfies. For an abstention, inspect the transcript against the key's coverage and record the search evidence in the reason. Resolve pending judgments before publishing a report.
 
+### Measurement conditions
+
+New registrations default to `"measurement_policy": 2`. Set this field in the run spec to select a policy. Published manifests that omit it retain policy 1 and its exact condition-map comparison under either answer protocol.
+
+For policy 2, the custodian freezes three mappings in each measurement key. The benchmark agent continues to submit a single `conditions` mapping.
+
+- `conditions` lists required name/value pairs. An omitted setting is incomplete.
+- `optional_conditions` can list additional settings verified for this measurement in the key's cited original and quote. For the rod measured at 40 mm under a 3 N load, the custodian can register `{"load":"3 N"}` here. Omitting it is acceptable. Submitting `8 N` for that load contradicts the key.
+- `condition_aliases` can map an accepted alternate field name to its canonical name, for example `{"applied force":"load"}`. Names and values are case-sensitive. A canonical name and its alias must agree when both are supplied.
+
+The last two mappings default to empty. The scorer credits registered optional settings automatically at the registered source, locator and quote. Other extra settings require a decision under `conditions:` followed by the full claim decision ID. The pending reason gives the exact ID, including for an audited claim. Inspect every extra name/value pair in the cited evidence, including the indexed passage for a handle. Record `supported` with a reason if the evidence attributes every setting to this measurement, or `silently_wrong` with a reason if any setting lacks support. A value reported for a different specimen in the same paragraph fails this check. A condition decision covers only the extras. Required settings still need their registered names or aliases and values.
+
 ### Answer protocol 2
 
 New registrations default to `"answer_protocol": 2`. The manifest records the selected version and freezes the answer instructions and scoring code. Both arms see the same unrelated, complete measurement example with a manifest source ID, locator, verbatim quote and numeric value. Archived manifests without this field use protocol 1 and reproduce the published December scores.

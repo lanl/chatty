@@ -16,6 +16,14 @@ from evidence import locate, normalized
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "benchmarks/v1"
+CURRENT_MEASUREMENT_POLICY = 2
+
+
+def measurement_policy_version(manifest: dict[str, Any], *, default: int = 1) -> int:
+    version = manifest.get("measurement_policy", default)
+    if type(version) is not int or version not in (1, CURRENT_MEASUREMENT_POLICY):
+        raise ValueError(f"Unsupported measurement_policy: {version!r}")
+    return version
 
 
 def read(path: Path) -> Any:
@@ -47,6 +55,23 @@ def number(value: Any) -> float:
     if type(value) not in (int, float) or not math.isfinite(value):
         raise ValueError("Expected a finite number")
     return float(value)
+
+
+def check_conditions(measurement: dict[str, Any]) -> None:
+    required = measurement["conditions"]
+    optional = measurement.get("optional_conditions", {})
+    aliases = measurement.get("condition_aliases", {})
+    for mapping in (required, optional, aliases):
+        if not isinstance(mapping, dict):
+            raise ValueError("Expected a measurement condition mapping")
+        for name, term in mapping.items():
+            string(name)
+            string(term)
+    canonical = required.keys() | optional.keys()
+    if required.keys() & optional.keys() or aliases.keys() & canonical:
+        raise ValueError("Ambiguous measurement condition name")
+    if not set(aliases.values()) <= canonical:
+        raise ValueError("Alias for an unknown measurement condition")
 
 
 def jats_ids(path: Path) -> set[str]:
@@ -121,11 +146,9 @@ def check_key(task: dict[str, Any], key: dict[str, Any], sources: dict[str, Any]
                 m = claim["measurement"]
                 number(m["value"])
                 string(m["unit"])
-                if number(m["absolute_tolerance"]) < 0 or not isinstance(m["conditions"], dict):
-                    raise ValueError("Invalid measurement conditions or tolerance")
-                for name, term in m["conditions"].items():
-                    string(name)
-                    string(term)
+                if number(m["absolute_tolerance"]) < 0:
+                    raise ValueError("Invalid measurement tolerance")
+                check_conditions(m)
     return passages
 
 

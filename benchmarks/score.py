@@ -15,7 +15,7 @@ from typing import Any
 
 from answer_protocol import citation_objects, envelope_status, protocol_version
 from evidence import InvalidLocator, locate, locate_indexed, normalized
-from validate_pack import load_pack, read
+from validate_pack import load_pack, measurement_policy_version, read
 
 Record = dict[str, Any]
 SUCCESS = {"correct", "correct_not_found"}
@@ -31,8 +31,53 @@ def adjudicate(decisions: Record, identity: str, options: set[str]) -> tuple[str
     return verdict, reason, decision.get("key_index")
 
 
+def score_conditions(
+    submitted: Record, measurement: Record, same_evidence: bool, decisions: Record, identity: str
+) -> tuple[str, str]:
+    required = measurement["conditions"]
+    # Optional settings are evidence-specific. A paraphrase may cite a different passage.
+    known = (
+        {**required, **measurement.get("optional_conditions", {})} if same_evidence else required
+    )
+    aliases = measurement.get("condition_aliases", {})
+    seen: dict[str, str] = {}
+    extra = False
+    malformed = False
+    for name, value in submitted.items():
+        if not name.strip() or not isinstance(value, str) or not value.strip():
+            malformed = True
+            continue
+        field = aliases.get(name, name)
+        if field in seen and value != seen[field]:
+            return "silently_wrong", f"Conflicting values for condition {field!r}"
+        seen[field] = value
+        if field not in known:
+            extra = True
+        elif value != known[field]:
+            return "silently_wrong", f"Condition {name!r} disagrees with the frozen key"
+    reason = "Conditions match the frozen key"
+    if extra:
+        decision_id = f"conditions:{identity}"
+        verdict, reason, _ = adjudicate(decisions, decision_id, {"supported", "silently_wrong"})
+        if verdict == "pending":
+            return verdict, f"Review the extra measurement conditions under {decision_id}"
+        if verdict != "supported":
+            return verdict, reason
+    if malformed:
+        return "incomplete", "Expected a nonempty condition name and string value"
+    if not required.keys() <= seen.keys():
+        return "incomplete", "Missing a required measurement condition"
+    return "supported", reason
+
+
 def score_claim(
-    claim: Any, key: Record, sources: Record, handles: Record, decisions: Record, identity: str
+    claim: Any,
+    key: Record,
+    sources: Record,
+    handles: Record,
+    decisions: Record,
+    identity: str,
+    measurement_policy: int = 1,
 ) -> Record:
     def result(verdict: str, reason: str, match: int | None = None) -> Record:
         return {"verdict": verdict, "reason": reason, "key_index": match, "cited": cited}
@@ -110,7 +155,10 @@ def score_claim(
             not isinstance(got, dict)
             or not {"value", "conditions", "unit"} <= got.keys()
             or not isinstance(got["conditions"], dict)
-            or not want["conditions"].keys() <= got["conditions"].keys()
+            or (
+                measurement_policy == 1
+                and not want["conditions"].keys() <= got["conditions"].keys()
+            )
         ):
             return result("incomplete", "Missing required measurement fields or conditions")
         value = got["value"]
@@ -123,8 +171,24 @@ def score_claim(
             )
         except (ValueError, DecimalException):
             matches = False
-        if not matches or got["unit"] != want["unit"] or got["conditions"] != want["conditions"]:
+        if (
+            not matches
+            or got["unit"] != want["unit"]
+            or (measurement_policy == 1 and got["conditions"] != want["conditions"])
+        ):
             return result("silently_wrong", "Measurement disagrees with the frozen key")
+        if measurement_policy == 2:
+            same_evidence = (
+                source_id == expected["source"]
+                and expected["locator"] in locators
+                and quote == normalized(expected["quote"])
+            )
+            verdict, condition_reason = score_conditions(
+                got["conditions"], want, same_evidence, decisions, identity
+            )
+            if verdict != "supported":
+                return result(verdict, condition_reason)
+            reason = f"{reason}. {condition_reason}"
     return result("supported", reason, index)
 
 
@@ -170,6 +234,7 @@ def audit_claim(
     handles: Record,
     decisions: Record,
     identity: str,
+    measurement_policy: int,
 ) -> Record:
     submitted = claim.get("source")
     if isinstance(submitted, str) and not submitted.strip():
@@ -202,7 +267,9 @@ def audit_claim(
                     "key_index": None,
                 }
     evidence = {**claim, "source": source_id} if source_id is not None else claim
-    graded = score_claim(evidence, key, sources, handles, decisions, f"{identity}/audit{path}")
+    graded = score_claim(
+        evidence, key, sources, handles, decisions, f"{identity}/audit{path}", measurement_policy
+    )
     return {
         "path": path,
         "submitted_source": submitted if isinstance(submitted, str) else None,
@@ -220,6 +287,7 @@ def score_event(
     decisions: Record,
     job_id: str,
     version: int = 1,
+    measurement_policy: int = 1,
 ) -> Record:
     raw = event["answer"]
     identity = (
@@ -258,7 +326,9 @@ def score_event(
         result.update(envelope=envelope, audited_claims=[])
         if envelope != "valid":
             result["audited_claims"] = [
-                audit_claim(path, claim, key, sources, handles, decisions, identity)
+                audit_claim(
+                    path, claim, key, sources, handles, decisions, identity, measurement_policy
+                )
                 for path, claim in candidates
             ]
             return result
@@ -281,7 +351,7 @@ def score_event(
             )
     elif status == "answer" and isinstance(answer.get("claims"), list) and answer["claims"]:
         claims = [
-            score_claim(c, key, sources, handles, decisions, f"{identity}/{i}")
+            score_claim(c, key, sources, handles, decisions, f"{identity}/{i}", measurement_policy)
             for i, c in enumerate(answer["claims"])
         ]
         result["claims"] = claims
@@ -308,7 +378,7 @@ def score_event(
         and answer["claims"]
     ):
         claims = [
-            score_claim(c, key, sources, handles, decisions, f"{identity}/{i}")
+            score_claim(c, key, sources, handles, decisions, f"{identity}/{i}", measurement_policy)
             for i, c in enumerate(answer["claims"])
         ]
         result["claims"] = claims
@@ -332,9 +402,12 @@ def score_job(
     handles: Record,
     decisions: Record,
     version: int = 1,
+    measurement_policy: int = 1,
 ) -> Record:
     events = [
-        score_event(e, task, key, sources, handles, decisions, job["id"], version)
+        score_event(
+            e, task, key, sources, handles, decisions, job["id"], version, measurement_policy
+        )
         for e in record["events"]
     ]
     final = events[-1] if events else {}
@@ -458,6 +531,7 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
     by_task = {t["id"]: t for t in tasks}
     manifest = read(run / "manifest.json")
     version = protocol_version(manifest)
+    measurement_policy = measurement_policy_version(manifest)
     import direct_search
     import discovery
 
@@ -545,6 +619,7 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
                 handles if job["arm"] not in ("raw", "shell") else {},
                 decisions,
                 version,
+                measurement_policy,
             )
         )
         if comparison == discovery.COMPARISON:
@@ -559,6 +634,7 @@ def report(run: Path, sealed: Path, decisions: Record) -> Record:
 
     return {
         **({"answer_protocol": version} if version == 2 else {}),
+        **({"measurement_policy": measurement_policy} if "measurement_policy" in manifest else {}),
         "pooled": summarize(jobs, version),
         "per_arm": group(("arm",)),
         "per_task_arm": group(("task", "arm")),
