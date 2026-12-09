@@ -20,25 +20,24 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/c55a9ba237dc493d3b9e4c9702037bc9f77687b3/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/c55a9ba237dc493d3b9e4c9702037bc9f77687b3/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.ps1)))
 ```
 
-Open a fresh terminal (or run the `export PATH` command printed by the Linux or macOS installer; on Windows, close all Windows Terminal windows first).
-From any directory, run `chatty --version`, `text-fetch --version`, and `litkit --version`.
-The 2026.12.4 installer above supplies Chatty 0.6.0, text-fetch 0.5.0 and LitKit 0.5.0.
+The 2026.12.5 installer supplies Chatty 0.7.0, text-fetch 0.5.0 and LitKit 0.5.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
 
-Starting with laptop suite 2026.12.4, Chatty includes 101 pages of Los Alamos and Manhattan Project history, including original scans from Edith C. Truslow’s report. Try `chatty corpus create demo --example` and
-`chatty retrieve '"Black Beauties"' --corpus demo --mode exact` to find Gosling’s account of wartime kitchens offline.
-`chatty index --example` builds the index from the bundled PDFs and uses Tesseract to read the scan,
-and `chatty index YOUR_FOLDER` imports your own documents. Follow the
-[laptop quickstart](docs/laptop-quickstart.md).
+```sh
+chatty corpus create demo --example
+chatty retrieve '"Black Beauties"' --corpus demo --mode exact
+```
+
+The result names Gosling’s PDF and page 26. Open `sources/gosling-los-alamos-excerpt.pdf` inside the corpus directory printed by the first command. The kitchen photograph’s caption explains why Los Alamos residents used hotplates. The quickstart shows how to ask the same question with a model and index a folder of your own papers. [Laptop quickstart](docs/laptop-quickstart.md)
 
 **Install layout, upgrades, and lifecycle.** On Linux and macOS, commands are linked into `~/.local/bin`
 (`chatty`, `text-fetch`, `litkit`, refusing to overwrite unrelated files), and the private Python
@@ -62,12 +61,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/c55a9ba237dc493d3b9e4c9702037bc9f77687b3/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/c55a9ba237dc493d3b9e4c9702037bc9f77687b3/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
@@ -76,7 +75,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.12.4 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.4/manifest.json)
+The [laptop-2026.12.5 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.5/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 
@@ -451,7 +450,7 @@ With `--json`, invalid command arguments exit 2 and write an `invalid_argument` 
 
 New named corpora default to `research`. Set it explicitly with `chatty corpus create NAME --mode research`, inspect it with `chatty corpus status NAME`, and use `chatty skill --mode research` for its paper workflow. Older corpora use the same default.
 
-In a source install, `chatty corpus create` places an `AGENTS.md` in the new workspace with a search command for that corpus, including corpora created with `--example`. These instructions and the updated skill description will ship in the next laptop wheel.
+Starting with Chatty 0.7.0, `chatty corpus create` places an `AGENTS.md` in the new workspace with a search command for that corpus, including corpora created with `--example`.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
