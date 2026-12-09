@@ -1,0 +1,167 @@
+{
+  "models": {
+    "gemma": {
+      "candidate": {
+        "counts": {
+          "abstentions": 2,
+          "claims": 11,
+          "claims_audited_from_invalid_answers": 0,
+          "factual_finals": 8,
+          "generated_corrections": 2,
+          "http_or_transport_errors": 0,
+          "input_tokens": 4436,
+          "jobs_with_audited_invalid_answer": 0,
+          "jobs_with_claims": 9,
+          "jobs_with_generated_correction": 2,
+          "jobs_with_repeated_http_request": 2,
+          "jobs_with_timeout": 0,
+          "output_tokens": 8476,
+          "provider_requests": 14,
+          "quote_in_source": 10,
+          "requests_with_reported_usage": 14,
+          "resolvable": 11,
+          "supported": 10,
+          "valid": 11,
+          "verified_abstentions": 2,
+          "verified_finals": 10,
+          "wrong_citation_claims": 1,
+          "wrong_citation_jobs": 1
+        },
+        "elapsed_jobs": 12,
+        "median_seconds_to_verified_final": 6.501479645492509,
+        "median_total_seconds": 7.294075186946429,
+        "planned": 12,
+        "terminal_status": {
+          "completed": 11,
+          "invalid_model_response": 1
+        },
+        "wrong_citation_claim_rate": 0.09090909090909091,
+        "wrong_citation_job_rate": 0.08333333333333333
+      },
+      "paired_verified_finals": {
+        "both": 0,
+        "candidate_only": 10,
+        "neither": 2,
+        "stock_only": 0
+      },
+      "stock": {
+        "counts": {
+          "abstentions": 0,
+          "claims": 0,
+          "claims_audited_from_invalid_answers": 0,
+          "factual_finals": 0,
+          "generated_corrections": 0,
+          "http_or_transport_errors": 0,
+          "input_tokens": 3708,
+          "jobs_with_audited_invalid_answer": 0,
+          "jobs_with_claims": 0,
+          "jobs_with_generated_correction": 0,
+          "jobs_with_repeated_http_request": 0,
+          "jobs_with_timeout": 0,
+          "output_tokens": 7838,
+          "provider_requests": 12,
+          "quote_in_source": 0,
+          "requests_with_reported_usage": 12,
+          "resolvable": 0,
+          "supported": 0,
+          "valid": 0,
+          "verified_abstentions": 0,
+          "verified_finals": 0,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0
+        },
+        "elapsed_jobs": 12,
+        "median_seconds_to_verified_final": null,
+        "median_total_seconds": 7.3476082920096815,
+        "planned": 12,
+        "terminal_status": {
+          "invalid_model_response": 12
+        },
+        "wrong_citation_claim_rate": null,
+        "wrong_citation_job_rate": 0.0
+      }
+    },
+    "gpt": {
+      "candidate": {
+        "counts": {
+          "abstentions": 3,
+          "claims": 11,
+          "claims_audited_from_invalid_answers": 0,
+          "factual_finals": 9,
+          "generated_corrections": 1,
+          "http_or_transport_errors": 0,
+          "input_tokens": 4743,
+          "jobs_with_audited_invalid_answer": 0,
+          "jobs_with_claims": 9,
+          "jobs_with_generated_correction": 1,
+          "jobs_with_repeated_http_request": 1,
+          "jobs_with_timeout": 0,
+          "output_tokens": 1061,
+          "provider_requests": 13,
+          "quote_in_source": 11,
+          "requests_with_reported_usage": 13,
+          "resolvable": 11,
+          "supported": 11,
+          "valid": 12,
+          "verified_abstentions": 2,
+          "verified_finals": 11,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0
+        },
+        "elapsed_jobs": 12,
+        "median_seconds_to_verified_final": 2.074423542013392,
+        "median_total_seconds": 2.1032278335187584,
+        "planned": 12,
+        "terminal_status": {
+          "completed": 12
+        },
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0
+      },
+      "paired_verified_finals": {
+        "both": 11,
+        "candidate_only": 0,
+        "neither": 0,
+        "stock_only": 1
+      },
+      "stock": {
+        "counts": {
+          "abstentions": 2,
+          "claims": 13,
+          "claims_audited_from_invalid_answers": 0,
+          "factual_finals": 10,
+          "generated_corrections": 0,
+          "http_or_transport_errors": 0,
+          "input_tokens": 4326,
+          "jobs_with_audited_invalid_answer": 0,
+          "jobs_with_claims": 10,
+          "jobs_with_generated_correction": 0,
+          "jobs_with_repeated_http_request": 0,
+          "jobs_with_timeout": 0,
+          "output_tokens": 1142,
+          "provider_requests": 12,
+          "quote_in_source": 13,
+          "requests_with_reported_usage": 12,
+          "resolvable": 13,
+          "supported": 13,
+          "valid": 12,
+          "verified_abstentions": 2,
+          "verified_finals": 12,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0
+        },
+        "elapsed_jobs": 12,
+        "median_seconds_to_verified_final": 2.2244692913955078,
+        "median_total_seconds": 2.2244692913955078,
+        "planned": 12,
+        "terminal_status": {
+          "completed": 12
+        },
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0
+      }
+    }
+  },
+  "study": "fixed",
+  "usd": 0
+}

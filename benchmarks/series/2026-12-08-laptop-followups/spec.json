@@ -1,0 +1,42 @@
+{
+  "stock": "1683dfb754c3455719ff4d3cd163bf4774a3b528",
+  "candidate": "055b7dc442a1ce2fdc2883e3cc31290ee61bc3f8",
+  "image": "sha256:1caaa2337c04a2b56225cff587506316b55c356285f075a6d6cdf95b5e8f8193",
+  "base_image": "sha256:ad3d0a72a944d0df36d8aa214c871921b6f60fc878335cf36d4a34b4ea4ba63d",
+  "index_archive_sha256": "0c1b29656580d7f9b394f542ad4315a0e8c0402f693849f6454459d55d85e682",
+  "references_sha256": "4c8fef6626ac648b6217df45a729b28a1fca8a12cc22c5a6bcf2efb4af864b90",
+  "models": {
+    "gemma": "google/gemma-4-26b-a4b",
+    "gpt": "openai/gpt-oss-20b"
+  },
+  "repetitions": 2,
+  "order_seed": 20261208146,
+  "context": 8192,
+  "temperature": 0.3,
+  "fixed": {
+    "seconds": 120,
+    "input_tokens": 16384,
+    "output_tokens": 4096,
+    "per_call_output": 2048
+  },
+  "choice": {
+    "seconds": 150,
+    "input_tokens": 32768,
+    "output_tokens": 6144,
+    "per_call_output": 2048,
+    "tool_calls": 5,
+    "final_seconds": 45
+  },
+  "passage_chars": 1200,
+  "shell_bytes": 2400,
+  "questions_sha256": "9892aa0ea068da303c551ca7b308f27ef9a3c1e3b02f7f92f4c747c8642d5b39",
+  "provider_revision": "LM Studio 0.4.12+1, local chat-completions endpoint",
+  "variants": {
+    "gemma": "google/gemma-4-26b-a4b@q4_k_m",
+    "gpt": "openai/gpt-oss-20b@mxfp4"
+  },
+  "weights_sha256": {
+    "gemma": "0ab52d910e0f641fa6618a028c8333f107095d450f1b0d5ff6fb515709cba355",
+    "gpt": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab"
+  }
+}

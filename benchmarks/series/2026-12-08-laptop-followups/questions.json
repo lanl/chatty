@@ -1,0 +1,26 @@
+[
+  {
+    "id": "rowan-mount",
+    "question": "In the primary Rowan field report, in which plot and at what height was the gauge mounted?"
+  },
+  {
+    "id": "dry-efficiency",
+    "question": "Using the original Atlas calibration table, give the dry-rim collection efficiency and identify the row and column."
+  },
+  {
+    "id": "recorder-cable",
+    "question": "What does the field recorder manual tell the installer to do with the cable, and until when?"
+  },
+  {
+    "id": "splash-shield",
+    "question": "In the west-plot experiment, by how much did the shield reduce splash loss and at what wind speed?"
+  },
+  {
+    "id": "bench-and-recorder",
+    "question": "What recorded the water collected during the bench runs, and what must be aligned for transport according to the field recorder manual? Cite each document."
+  },
+  {
+    "id": "battery-rating",
+    "question": "What nominal battery voltage does the field recorder manual specify? Cite the specification if it is given."
+  }
+]
