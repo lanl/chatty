@@ -5,8 +5,8 @@ set -eu
 install_suite() (
     orig_umask=$(umask)
 
-    tag=laptop-2026.12.4
-    manifest_sha=0a9f8784201d0788f34a0c34dfa652e44220a3c382ec902a909748c2479db604
+    tag=laptop-2026.12.5
+    manifest_sha=9f87e9676090ff2c8963e078541bb50795c42ee57be8e816e59ca78dd367f302
     python_version=3.12.12
     suite_commands="chatty text-fetch litkit"
 
@@ -1130,7 +1130,9 @@ $1
         else
             echo "  export PATH=\"$rc_path_expr:\$PATH\""
         fi
-        echo "Or open a new terminal and run: chatty --version"
+        if [ "$no_modify_path" -eq 0 ]; then
+            echo "Or open a new terminal to use the installed commands."
+        fi
     fi
 
     offer_agent_guide() (
@@ -1161,6 +1163,14 @@ $1
         [ -d "$HOME/.gemini" ] || command -v gemini >/dev/null 2>&1; then
         offer_agent_guide "Codex / Gemini CLI" "$HOME/.agents/skills"
     fi
+    echo
+    echo "Find your first passage offline:"
+    echo "  chatty corpus create demo --example"
+    echo "  chatty retrieve '\"Black Beauties\"' --corpus demo --mode exact"
+    echo "Open sources/gosling-los-alamos-excerpt.pdf in the printed corpus directory."
+    echo "On physical page 26, look for the kitchen caption about hotplates."
+    echo "If the name demo is already in use, reuse your example or choose a new name in both commands."
+    echo "Quickstart: https://github.com/lanl/chatty/blob/$tag/docs/laptop-quickstart.md"
 )
 
 install_suite "$@"

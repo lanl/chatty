@@ -14,8 +14,8 @@ function Invoke-SuiteLifecycle {
     $PSNativeCommandUseErrorActionPreference = $false
     $ProgressPreference = 'SilentlyContinue'
 
-    $tag = 'laptop-2026.12.4'
-    $manifestSha = '0a9f8784201d0788f34a0c34dfa652e44220a3c382ec902a909748c2479db604'
+    $tag = 'laptop-2026.12.5'
+    $manifestSha = '9f87e9676090ff2c8963e078541bb50795c42ee57be8e816e59ca78dd367f302'
     $uvSha = 'edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb'
     $suiteCommands = @('chatty', 'text-fetch', 'litkit')
 
@@ -520,9 +520,11 @@ function Invoke-SuiteLifecycle {
         }
         Write-Host ''
         if ($NoModifyPath) {
-            Write-Host "Run the installed commands from $commands."
+            $demoExe = (Join-Path $commands 'chatty.exe').Replace("'", "''")
+            $demoCommand = "& '$demoExe'"
         } else {
-            Write-Host 'Close Windows Terminal, reopen it, and run: chatty --version'
+            Write-Host 'Close all Windows Terminal windows and open a new one to use the installed commands.'
+            $demoCommand = 'chatty'
         }
         $claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
         if ((Test-Path -LiteralPath $claudeDir -PathType Container) -or (Get-Command claude -ErrorAction SilentlyContinue)) {
@@ -533,6 +535,14 @@ function Invoke-SuiteLifecycle {
             (Test-Path -LiteralPath (Join-Path $HOME '.gemini') -PathType Container) -or (Get-Command gemini -ErrorAction SilentlyContinue)) {
             Offer-AgentGuide 'Codex / Gemini CLI' (Join-Path $HOME '.agents\skills')
         }
+        Write-Host ''
+        Write-Host 'Find your first passage offline:'
+        Write-Host "  $demoCommand corpus create demo --example"
+        Write-Host "  $demoCommand retrieve '`"Black Beauties`"' --corpus demo --mode exact"
+        Write-Host 'Open sources/gosling-los-alamos-excerpt.pdf in the printed corpus directory.'
+        Write-Host 'On physical page 26, look for the kitchen caption about hotplates.'
+        Write-Host 'If the name demo is already in use, reuse your example or choose a new name in both commands.'
+        Write-Host "Quickstart: https://github.com/lanl/chatty/blob/$tag/docs/laptop-quickstart.md"
     } catch {
         if (-not $installSucceeded -and -not $VerboseOutput -and (Test-Path -LiteralPath $logFile)) {
             Write-Host "--- Last 30 lines of install log ($logFile) ---"

@@ -497,6 +497,11 @@ def test_fresh_install_xdg_layout_and_summary(harness: FakeInstallerHarness) -> 
     assert f"text-fetch {harness.versions['text-fetch']}" in res.stdout
     assert f"litkit {harness.versions['litkit']}" in res.stdout
     assert 'export PATH="$HOME/.local/bin:$PATH"' in res.stdout
+    assert "  chatty corpus create demo --example" in res.stdout
+    assert """  chatty retrieve '"Black Beauties"' --corpus demo --mode exact""" in res.stdout
+    assert "sources/gosling-los-alamos-excerpt.pdf" in res.stdout
+    assert "physical page 26" in res.stdout
+    assert f"blob/{harness.tag}/docs/laptop-quickstart.md" in res.stdout
     assert "--install-agent-guides" not in res.stdout
     # Verbose pip/shasum output goes to install.log, not stdout
     assert "fake pip install verbose line" not in res.stdout
@@ -646,6 +651,8 @@ def test_overrides_prefix_bin_dir_and_no_modify_path(harness: FakeInstallerHarne
     assert os.readlink(custom_bin / "chatty") == str(custom_root / "current/chatty")
     assert not (harness.home / ".zshrc").exists()
     assert "Not modified (--no-modify-path)" in res.stdout
+    assert f'export PATH="{custom_bin}:$PATH"' in res.stdout
+    assert "open a new terminal" not in res.stdout.lower()
 
     # CHATTY_SUITE_HOME override works without CLI flags
     env_root = harness.tmp_path / "env-suite"

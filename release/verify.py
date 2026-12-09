@@ -159,9 +159,12 @@ def check_windows_no_modify_path(command: str, root: Path, cwd: Path, env: dict[
     get_path = "[Environment]::GetEnvironmentVariable('Path','User')"
     prior_path = fresh_shell(get_path, cwd, env)
     shell = ["powershell.exe", "-NoProfile", "-NonInteractive"]
-    with subprocess.Popen(
-        [*shell, "-Command", command + " -NoModifyPath"], cwd=cwd, env=env
-    ) as proc:
+    with (
+        (cwd / "manual-install.log").open("w+b") as log,
+        subprocess.Popen(
+            [*shell, "-Command", command + " -NoModifyPath"], cwd=cwd, env=env, stdout=log
+        ) as proc,
+    ):
         deadline = time.monotonic() + 120
         while not (root / "install.log").exists():
             assert proc.poll() is None and time.monotonic() < deadline, "Installer did not start"
@@ -174,7 +177,28 @@ def check_windows_no_modify_path(command: str, root: Path, cwd: Path, env: dict[
             text=True,
         )
         assert busy.returncode and "operation is in progress" in busy.stderr, busy
-        assert proc.wait(timeout=1200) == 0
+        status = proc.wait(timeout=1200)
+        log.seek(0)
+        output = log.read().decode(errors="replace")
+        print(output, flush=True)
+        assert status == 0
+    # Under -NoModifyPath the printed commands must work in the original shell.
+    commands = [line.strip() for line in output.splitlines() if line.startswith("  & '")]
+    assert len(commands) == 2, commands
+    demo_env = {
+        **env,
+        "CHATTY_CORPORA_DIR": str(cwd / "manual corpora"),
+        "HF_HOME": str(cwd / "manual empty cache"),
+        "HF_HUB_OFFLINE": "1",
+    }
+    for line, expected in zip(
+        commands, (b"Created corpus 'demo'", b"used hotplates instead"), strict=True
+    ):
+        result = subprocess.check_output(
+            [*shell, "-Command", line + "; exit $LASTEXITCODE"], cwd=cwd, env=demo_env
+        )
+        assert expected in result, result
+    assert not Path(demo_env["HF_HOME"]).exists()
     (active,) = (root / "runtimes").glob("suite.*")
     stale = root / "runtimes/suite.000000000000"
     stale.mkdir()
