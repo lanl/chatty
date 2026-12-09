@@ -59,8 +59,11 @@ app = typer.Typer(
     cls=JSONUsageGroup,
     name="chatty",
     help=(
-        "Build and search a corpus of papers or your own documents with citations, "
-        "from a terminal chat UI or a JSON CLI."
+        "Build and search a corpus of documents with citations. Use chatty retrieve for "
+        "passages, chatty ask for answers, or chatty skill for the agent guide.\n\n"
+        "To index local files, use your corpus name and the directory containing the files.\n"
+        "chatty corpus create NAME\n"
+        "chatty index FOLDER --corpus NAME"
     ),
     no_args_is_help=True,
 )

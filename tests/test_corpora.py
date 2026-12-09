@@ -552,6 +552,25 @@ class TestCorpusFlagAcrossCommands:
         res = runner.invoke(app, ["chat", "--corpus", "does-not-exist"])
         assert res.exit_code == EXIT_NOT_FOUND
 
+    @pytest.mark.parametrize("as_json", [False, True])
+    def test_index_missing_corpus_explains_local_folder_build(
+        self, tmp_path: Path, as_json: bool
+    ) -> None:
+        args = ["index", str(tmp_path), "--corpus", "my-papers"]
+        res = runner.invoke(app, [*args, "--json"] if as_json else args)
+        assert res.exit_code == EXIT_NOT_FOUND
+        if as_json:
+            error = json.loads(res.stderr)["error"]
+            assert error["code"] == "not_found"
+            assert error["details"]["corpus"] == "my-papers"
+            message = error["message"]
+        else:
+            message = res.stderr
+        assert "chatty corpus list" in message
+        assert message.index("chatty corpus create my-papers") < message.index(
+            "chatty index FOLDER --corpus my-papers"
+        )
+
     def test_doctor_retrieval_with_corpus_and_json(self, monkeypatch: pytest.MonkeyPatch) -> None:
         created = json.loads(runner.invoke(app, ["corpus", "create", "kras-doc", "--json"]).stdout)
         _create_populated_workspace(Path(created["path"]))
