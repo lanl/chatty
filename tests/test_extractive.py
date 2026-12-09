@@ -261,3 +261,88 @@ def test_fraction_question_retains_a_count_under_a_one_excerpt_limit(
     )
     assert rc == 0
     assert result["citations"][0]["quote"] == answer
+
+
+def test_packed_tables_preserve_both_sides_of_join_and_escaped_labels(workspace: Path) -> None:
+    text = (
+        "| Site | Reading |\n| --- | --- |\n| North | 3 |\n| South | 9 | "
+        "| Site | Value \\| percent |\n| --- | --- |\n| South \\| West | 8 |"
+    )
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text=? WHERE paper_id=1", (text,))
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            cells = {e["quote"]: e for e in payload["sources"][0]["excerpts"]}
+            assert cells["9"]["table_row"] == "South"
+            assert cells["8"]["table_column"] == "Value | percent"
+            return {"selections": [[cells["9"]["id"], cells["8"]["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What did North report for the southern sites?", respond)
+    assert rc == 0
+    assert [c["table_row"] for c in result["citations"]] == ["South", "South | West"]
+    assert all(c["table_cell_match"] for c in result["verification"]["claims"])
+
+
+@pytest.mark.usefixtures("workspace")
+def test_non_text_response_is_a_structured_error() -> None:
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": [{"type": "text", "text": "str"}]}}]}
+        )
+        res = CliRunner().invoke(
+            app, ["ask", "North enrollment?", "--extractive", "--mode", "exact", "--json"]
+        )
+    assert res.exit_code == 1 and not res.stdout
+    assert json.loads(res.stderr)["error"]["code"] == "invalid_model_response"
+
+
+def test_report_found_by_title_can_answer_with_different_words(workspace: Path) -> None:
+    quote = "Collection lasted 48 hours."
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("UPDATE chunks SET text=? WHERE paper_id=1", (quote,))
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "North cohort")
+        if "sources" in payload:
+            (candidate,) = payload["sources"][0]["excerpts"]
+            assert candidate["quote"] == quote
+            return {"selections": [[candidate["id"]]]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("North duration?", respond)
+    assert rc == 0 and result["citations"][0]["quote"] == quote
+
+
+def test_named_file_disambiguates_identically_titled_reports(workspace: Path) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("UPDATE papers SET title='Bench results', abstract='' WHERE id IN (1,2)")
+        for pid, name, value in [(1, "alpha.txt", 3), (2, "beta.txt", 7)]:
+            db.execute("UPDATE papers SET source_path=? WHERE id=?", (name, pid))
+            db.execute(
+                "UPDATE chunks SET text=? WHERE paper_id=?", (f"Mean yield was {value} mL.", pid)
+            )
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            wrong = next(p for p in payload["papers"] if "beta.txt" in p["identifiers"])
+            return {"selections": [[wrong["id"]]]}
+        if "sources" in payload:
+            (source,) = payload["sources"]
+            assert "alpha.txt" in source["identifiers"]
+            return {"selections": [[source["excerpts"][0]["id"]]]}
+        assert "alpha.txt" in payload["evidence"][0]["identifiers"]
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke("What was the mean yield in alpha.txt?", respond)
+    assert rc == 0
+    (citation,) = result["citations"]
+    assert "file:alpha.txt#" in citation["handle"] and citation["quote"] == "Mean yield was 3 mL."

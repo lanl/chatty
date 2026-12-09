@@ -1135,6 +1135,29 @@ def search_within_paper(
             paper_ids=[int(row["paper_id"])],
             indexed_only=False,
         )
+        if not hits and "ord" in _table_columns(conn, "chunks"):
+            # The title or abstract can identify a report even when its passages
+            # use other vocabulary. In that case offer its opening passages.
+            info = _row_to_paper_dict(row)
+            _disambiguate_file_handles(conn, [info])
+            source = source_digest(info["doc_id"], info["doi"], info["source_path"], info["title"])
+            chunks = conn.execute(
+                "SELECT ord,text FROM chunks WHERE paper_id=? AND ord IS NOT NULL "
+                "AND text IS NOT NULL AND text <> '' ORDER BY ord,id LIMIT ?",
+                (row["paper_id"], limit),
+            )
+            return [
+                {
+                    "text": chunk["text"],
+                    "evidence_handle": evidence_handle(
+                        info["handle"] + "#chunk:" + str(chunk["ord"]),
+                        chunk["ord"],
+                        chunk["text"],
+                        source,
+                    ),
+                }
+                for chunk in chunks
+            ]
         results, _ = _budgeted_passages(conn, hits, None)
         return results
 

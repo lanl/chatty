@@ -26,7 +26,7 @@ from chatty.rag.retrieval import (
     search_papers,
     search_within_paper,
 )
-from chatty.rag.verification import Claim, verify_claims
+from chatty.rag.verification import PACKED_TABLE_BOUNDARY, Claim, verify_claims
 
 _ReplyT = TypeVar("_ReplyT", bound=BaseModel)
 
@@ -76,7 +76,24 @@ class _Paper:
     handle: str
     title: str
     description: str
+    identifiers: tuple[str, ...]
     passages: list[dict[str, Any]] = field(default_factory=list)
+
+    @classmethod
+    def from_record(cls, record: dict[str, Any], handle: str) -> _Paper:
+        names = [record.get("source_path"), record.get("pmcid"), record.get("doi")]
+        if record.get("pmid"):
+            names.append(f"PMID:{record['pmid']}")
+        return cls(handle, record["title"], record["abstract"], tuple(n for n in names if n))
+
+    def named_in(self, part: str) -> bool:
+        for name in self.identifiers:
+            pattern = re.escape(name)
+            if name.startswith("PMID:"):
+                pattern = r"PMID[ :#-]*" + re.escape(name[5:])
+            if re.search(r"(?<![\w.\-])" + pattern + r"(?![\w\-])", part, re.IGNORECASE):
+                return True
+        return False
 
 
 def _invalid(reason: str) -> StructuredCLIError:
@@ -138,7 +155,7 @@ class _Prompt:
                 max_tokens=self.output,
                 max_retries=0,
             )
-            content = (response.content or "").strip()
+            content = response.content.strip() if isinstance(response.content, str) else ""
             lines = content.splitlines()
             if len(lines) >= 3 and lines[0].lower() in {"```", "```json"} and lines[-1] == "```":
                 content = "\n".join(lines[1:-1])
@@ -173,7 +190,7 @@ def _catalog(config: Config, workspace: Path, question: str, mode: str) -> list[
     )
     # Interleave metadata and body matches. Prefer a catalog description over a
     # mid-paper passage even if that passage ranked higher in global discovery.
-    by_id = {p["paper_id"]: _Paper(p["handle"], p["title"], p["abstract"]) for p in metadata}
+    by_id = {p["paper_id"]: _Paper.from_record(p, p["handle"]) for p in metadata}
     ordered: dict[int, _Paper] = {}
     for paper, hit in zip_longest(metadata, passages):
         if paper:
@@ -185,9 +202,7 @@ def _catalog(config: Config, workspace: Path, question: str, mode: str) -> list[
                     ordered[pid] = by_id[pid]
                 else:
                     record = get_paper_metadata(workspace, hit["evidence_handle"])
-                    ordered[pid] = _Paper(
-                        hit["evidence_handle"], record["title"], record["abstract"]
-                    )
+                    ordered[pid] = _Paper.from_record(record, hit["evidence_handle"])
         if len(ordered) >= limit:
             break
     for hit in passages:
@@ -200,7 +215,7 @@ def _units(handle: str, text: str) -> Iterator[Claim]:
     """Offer verbatim prose spans and labeled cells of rectangular Markdown tables."""
     header: list[str] = []
     previous: list[str] = []
-    for line in text.splitlines():
+    for line in PACKED_TABLE_BOUNDARY.sub("\n\n", text).splitlines():
         stripped = line.strip()
         if stripped.startswith("|") and stripped.endswith("|"):
             cells = [v.strip() for v in re.split(r"(?<!\\)\|", stripped[1:-1])]
@@ -210,7 +225,10 @@ def _units(handle: str, text: str) -> Iterator[Claim]:
                 for column, value in zip(header[1:], cells[1:], strict=True):
                     if value and column:
                         yield Claim(
-                            handle=handle, quote=value, table_row=cells[0], table_column=column
+                            handle=handle,
+                            quote=value,
+                            table_row=cells[0].replace(r"\|", "|"),
+                            table_column=column.replace(r"\|", "|"),
                         )
             previous = cells
             continue
@@ -275,7 +293,9 @@ async def _choose_papers(
     request = {"question": question, "parts": parts, "papers": descriptions}
     shown = set()
     for number, paper in enumerate(papers, 1):
-        share = max_chars // len(papers)
+        share = max_chars // len(papers) - sum(map(len, paper.identifiers))
+        if share < 0:
+            continue
         title = paper.title[: min(180, share)]
         excerpt = paper.description[: min(420, share - len(title))]
         samples = _excerpts(workspace, paper, question, 3)
@@ -284,7 +304,13 @@ async def _choose_papers(
         ]
         if not (title or excerpt or sample):
             continue
-        entry = {"id": number, "title": title, "description": excerpt, "matched_text": sample}
+        entry = {
+            "id": number,
+            "title": title,
+            "identifiers": paper.identifiers,
+            "description": excerpt,
+            "matched_text": sample,
+        }
         descriptions.append(entry)
         if prompt.fits(request):
             shown.add(number)
@@ -297,6 +323,10 @@ async def _choose_papers(
         len(ids) != len(set(ids)) or set(ids) - shown for ids in scopes
     ):
         raise _invalid("Choose only displayed paper IDs for each question part.")
+    for index, part in enumerate(parts):
+        named = [i for i, paper in enumerate(papers, 1) if paper.named_in(part)]
+        if len(named) == 1:
+            scopes[index] = named if named[0] in shown else []
     return scopes
 
 
@@ -350,9 +380,18 @@ def _choices(
             paper = papers[index - 1]
             entry = entries.get(index)
             if entry is None:
+                cost += sum(map(len, paper.identifiers))
+                if cost > max_chars:
+                    continue
                 title = paper.title[: min(180, max_chars - cost)]
                 description = paper.description[: min(240, max_chars - cost - len(title))]
-                entry = {"paper": index, "title": title, "description": description, "excerpts": []}
+                entry = {
+                    "paper": index,
+                    "title": title,
+                    "identifiers": paper.identifiers,
+                    "description": description,
+                    "excerpts": [],
+                }
                 cost += len(title) + len(description)
                 sources.append(entry)
             number = len(options) + 1
