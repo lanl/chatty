@@ -205,7 +205,8 @@ def shorten_exchange(
     call = original["tool_calls"][0]
     function = call["function"]
     args = json.loads(function["arguments"])
-    key, value = next(iter(args.items()))
+    key = {"shell": "command", "retrieve": "query", "read_source": "source"}[function["name"]]
+    value = args[key]
     truncated_arg = len(value) > 96
     if truncated_arg:
         args[key] = value[:96] + " [argument truncated for context]"
@@ -222,13 +223,23 @@ def shorten_exchange(
     def render_text(length: int) -> str:
         return text[:length] + "\n[output truncated for context]"
 
-    if function["name"] == "retrieve" and text.startswith("{"):
-        hits = json.loads(text)["passages"]
+    if function["name"] in ("retrieve", "read_source") and text.startswith("{"):
+        payload = json.loads(text)
+        hits = payload["passages"]
+
+        def render_hits(items: list[Record]) -> str:
+            shortened: Record = {"passages": items, "truncated": True}
+            if function["name"] == "read_source":
+                shortened.update(
+                    source=payload["source"],
+                    scope=payload["scope"],
+                    next_offset=args.get("offset", 0) + sum(len(p["text"]) for p in items),
+                )
+            return json.dumps(shortened, ensure_ascii=False)
+
         while len(hits) > 1:
             hits = hits[:-1]
-            observation["content"] = json.dumps(
-                {"passages": hits, "truncated": True}, ensure_ascii=False
-            )
+            observation["content"] = render_hits(hits)
             if fits(exchange):
                 info["retained_passages"] = len(hits)
                 return exchange, info
@@ -238,10 +249,7 @@ def shorten_exchange(
         text = first["text"]
 
         def render_passage(length: int) -> str:
-            return json.dumps(
-                {"passages": [{**first, "text": text[:length]}], "truncated": True},
-                ensure_ascii=False,
-            )
+            return render_hits([{**first, "text": text[:length]}])
 
         render_text = render_passage
         info["retained_passages"] = 1

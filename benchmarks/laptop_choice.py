@@ -18,6 +18,7 @@ from direct_search import shorten_exchange
 from discovery import CORPUS, observe_job, prepare_job
 from lab import shell, workspace
 from laptop_coverage import verify_embeddings, verify_source_files
+from laptop_inspection import READ_SOURCE, read_source
 from laptop_study import (
     BENCH,
     HANDLES,
@@ -44,14 +45,17 @@ If the evidence is insufficient, return:
 FINAL = "Return your final answer now using the evidence you have."
 
 
-def check_choice_prompt(out: Path) -> None:
+def check_choice_prompt(out: Path, inspect_sources: bool = False) -> None:
     """Under the run lock, bind resumable jobs to their original worker instructions."""
     marker = out / "choice-system.txt"
+    instructions = SYSTEM
+    if inspect_sources:
+        instructions += "\n" + json.dumps(READ_SOURCE, sort_keys=True)
     if marker.exists():
-        if marker.read_text(encoding="utf-8") == SYSTEM:
+        if marker.read_text(encoding="utf-8") == instructions:
             return
     elif not any(p.is_dir() for p in out.glob("choice-*")):
-        write_private_text(marker, SYSTEM)
+        write_private_text(marker, instructions)
         return
     raise ValueError("The choice jobs use a different answer prompt. Use a fresh output directory.")
 
@@ -209,6 +213,10 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
                 *tools,
                 function_schema(retrieve.description or "Retrieve cited passages from the corpus."),
             ]
+            if job.get("inspect_sources"):
+                if not {"paper", "context"} <= {t.name for t in offerings.tools}:
+                    raise ValueError("The source inspection arm requires MCP paper and context")
+                tools.append(READ_SOURCE)
         record["setup_seconds"] = time.monotonic() - record["start_monotonic"]
         force_final = False
         for n in range(SPEC["choice"]["tool_calls"] + 1):
@@ -347,6 +355,25 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
                 ):
                     feedback, count, ok = await mcp_search(session, args["query"], seconds)
                     observation.update(success=ok, passages=count)
+                elif (
+                    name == "read_source"
+                    and job.get("inspect_sources")
+                    and session
+                    and isinstance(args, dict)
+                    and args.keys() <= {"source", "offset"}
+                    and isinstance(args.get("source"), str)
+                    and type(args.get("offset", 0)) is int
+                ):
+                    feedback, count, ok = await read_source(
+                        session,
+                        args["source"],
+                        args.get("offset", 0),
+                        seconds,
+                        HANDLES,
+                        SOURCES,
+                        SPEC["passage_chars"],
+                    )
+                    observation.update(success=ok, passages=count)
             except Exception as exc:
                 # SDK, subprocess and transport failures apply to this action. Task
                 # cancellation still propagates, and the final request keeps its reserve.
@@ -357,7 +384,7 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
             if (
                 feedback == "Invalid function or arguments."
                 or feedback.startswith("Tool error:")
-                or (name == "retrieve" and not observation["success"])
+                or (name in ("retrieve", "read_source") and not observation["success"])
             ):
                 turns.append([{"role": "user", "content": feedback}])
                 continue
@@ -386,13 +413,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)
+    parser.add_argument(
+        "--inspect-sources",
+        action="store_true",
+        help="Also offer a bounded native source reader in the MCP arm.",
+    )
     args, _ = prepare(parser)
     verify_source_files(args.inputs)
     verify_embeddings(args.models, args.out)
     chunks = chunk_handles(args.index)
     with active_run(args.out):
-        check_choice_prompt(args.out)
+        check_choice_prompt(args.out, args.inspect_sources)
         for job in plan("choice", args.model):
+            if args.inspect_sources and job["arm"] == "mcp":
+                job["inspect_sources"] = True
             with new_job(args.out, job) as record:
                 if record is None:
                     continue

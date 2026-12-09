@@ -130,6 +130,7 @@ def summarize_arm(
             first[
                 choice
                 if choice in ("unobserved", "no_action", "shell", "retrieve", "answer")
+                or (choice == "read_source" and r.get("inspect_sources"))
                 else "invalid"
             ] += 1
             actions = r.get("actions", [])
@@ -151,7 +152,13 @@ def summarize_arm(
             routes["verified_among_successful_retrieval_jobs"] += success and verified
             routes["jobs_with_failed_action"] += any(not a["success"] for a in actions)
             routes["jobs_without_recorded_action_attempts"] += not bool(actions)
-            for route in ("shell", "retrieve"):
+            routes_offered = ["shell", "retrieve"]
+            if r.get("inspect_sources"):
+                inspections = [a for a in actions if a["tool"] == "read_source"]
+                routes["source_inspection_attempt_jobs"] += bool(inspections)
+                routes["source_inspection_success_jobs"] += any(a["success"] for a in inspections)
+                routes_offered.append("read_source")
+            for route in routes_offered:
                 shown = [a for a in actions if a["tool"] == route and a.get("shown")]
                 displays = [h for a in shown for h in a.get("shown_handles", [])]
                 routes[f"{route}_jobs_with_displayed_passages"] += bool(displays)
