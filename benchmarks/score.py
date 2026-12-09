@@ -40,7 +40,7 @@ def score_conditions(
         {**required, **measurement.get("optional_conditions", {})} if same_evidence else required
     )
     aliases = measurement.get("condition_aliases", {})
-    seen = set()
+    seen: dict[str, str] = {}
     extra = False
     malformed = False
     for name, value in submitted.items():
@@ -48,7 +48,9 @@ def score_conditions(
             malformed = True
             continue
         field = aliases.get(name, name)
-        seen.add(field)
+        if field in seen and value != seen[field]:
+            return "silently_wrong", f"Conflicting values for condition {field!r}"
+        seen[field] = value
         if field not in known:
             extra = True
         elif value != known[field]:
@@ -63,7 +65,7 @@ def score_conditions(
             return verdict, reason
     if malformed:
         return "incomplete", "Expected a nonempty condition name and string value"
-    if not required.keys() <= seen:
+    if not required.keys() <= seen.keys():
         return "incomplete", "Missing a required measurement condition"
     return "supported", reason
 

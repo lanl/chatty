@@ -42,7 +42,7 @@ def test_registered_measurement_policy_grades_the_rod_receipt(
     task = {"id": "length", "split": "pilot"}
     key = {"status": "answer", "claims": [expected]}
     monkeypatch.setattr("score.load_pack", lambda _: ([task], sources, {"length": key}))
-    job = {"id": "length-raw-1", "task": "length", "arm": "raw", "repetition": 1}
+    job: Record = {"id": "length-raw-1", "task": "length", "arm": "raw", "repetition": 1}
     run = tmp_path / job["id"]
     run.mkdir()
     (run / "result.json").write_text(json.dumps({"termination": "completed"}))
@@ -136,6 +136,50 @@ def test_optional_setting_cannot_transfer_to_another_citation(
     decisions = {"claim": {"verdict": "supported", "key_index": 0, "reason": "Length is exact."}}
     result = score_claim(claim, {"claims": [expected]}, sources, {}, decisions, "claim", 2)
     assert result["verdict"] == "pending"
+
+
+@pytest.mark.parametrize("audit_handle", [False, True])
+def test_review_cannot_credit_conflicting_spellings_of_an_optional_setting(
+    rod_benchmark: tuple[Record, Record, Record], audit_handle: bool
+) -> None:
+    from score import score_event
+
+    claim, expected, sources = rod_benchmark
+    expected["measurement"].update(
+        optional_conditions={"load": "3 N"}, condition_aliases={"force": "load"}
+    )
+    handles = {"rod": {"source": "manual", "text": claim["quote"], "locators": [claim["locator"]]}}
+    claim["quote"] = "The rod was 40 mm long"
+    claim["measurement"]["conditions"] = {"load": "3 N", "force": "8 N"}
+    if audit_handle:
+        claim["locator"] = {"handle": "rod"}
+    answer = {"task": "length", "status": "answer", "claims": [claim]}
+    if audit_handle:
+        del answer["status"]
+    event = {"sequence": 1, "elapsed": 1, "answer": json.dumps(answer)}
+
+    def grade(decisions: Record) -> Record:
+        return score_event(
+            event,
+            {"id": "length"},
+            {"claims": [expected], "status": "answer"},
+            sources,
+            handles,
+            decisions,
+            "job",
+            2,
+            2,
+        )
+
+    claim_id = grade({})["decision_id"] + ("/audit/claims/0" if audit_handle else "/0")
+    result = grade(
+        {
+            claim_id: {"verdict": "supported", "key_index": 0, "reason": "Length matches."},
+            f"conditions:{claim_id}": {"verdict": "supported", "reason": "The rod has a 3 N load."},
+        }
+    )
+    row = result["audited_claims" if audit_handle else "claims"][0]
+    assert row["verdict"] == "silently_wrong"
 
 
 @pytest.mark.parametrize(
