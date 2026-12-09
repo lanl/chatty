@@ -87,7 +87,7 @@ class _Paper:
             names.append(f"PMID:{record['pmid']}")
         return cls(handle, record["title"], record["abstract"], tuple(n for n in names if n))
 
-    def named_in(self, part: str) -> bool:
+    def mentions(self, part: str) -> Iterator[tuple[int, int]]:
         for name in self.identifiers:
             pattern = re.escape(name)
             if name.startswith("PMID:"):
@@ -97,14 +97,28 @@ class _Paper:
                 pattern = rf"(?:https?://(?:dx\.)?doi\.org/)?{pattern}"
             # A corpus-relative file can appear below a mount point. Allow a
             # slash before the complete identifier, but reject filename and DOI suffixes.
-            if re.search(r"(?<![\w.\-])" + pattern + r"(?![\w/-]|\.\w)", part, re.IGNORECASE):
-                return True
-        return False
+            for match in re.finditer(
+                r"(?<![\w.\-])" + pattern + r"(?![\w/-]|\.\w)", part, re.IGNORECASE
+            ):
+                yield match.span()
 
 
-def _named_reports(papers: list[_Paper], part: str) -> list[int]:
-    identified = [i for i, paper in enumerate(papers, 1) if paper.named_in(part)]
-    if not identified:
+def _named_reports(papers: list[_Paper], part: str, *, include_titles: bool = False) -> list[int]:
+    # A mounted "sub/report.txt" also contains "report.txt". Resolve each
+    # mention to its longest matching corpus identifier before combining them.
+    spans = [
+        (start, end, i) for i, paper in enumerate(papers, 1) for start, end in paper.mentions(part)
+    ]
+    spans.sort(key=lambda s: s[0] - s[1])
+    accepted: list[tuple[int, int]] = []
+    identified = []
+    for start, end, index in spans:
+        if any(a <= start and end <= b and (a, b) != (start, end) for a, b in accepted):
+            continue
+        accepted.append((start, end))
+        if index not in identified:
+            identified.append(index)
+    if not identified and not include_titles:
         return []
     # A named file or publication ID anchors the source scope. A comparison
     # can also request another report by its title. Duplicate titles cannot
@@ -119,6 +133,32 @@ def _named_reports(papers: list[_Paper], part: str) -> list[int]:
         ):
             identified.append(i)
     return identified
+
+
+_SOURCE_ONLY = re.compile(
+    r"\b(?:(?:use|using|cite|citing|consult|from|in)\s+(?:only|solely|exclusively)|"
+    r"(?:based|rely|relying)\s+(?:only|solely|exclusively)\s+on)\s+([^,;?!\n]+)",
+    re.I,
+)
+
+
+def _required_reports(
+    papers: list[_Paper], question: str, parts: list[str]
+) -> list[list[int] | None]:
+    # A leading source instruction applies across the question. A source
+    # instruction within a part applies there and takes precedence.
+    leading = _SOURCE_ONLY.match(question.strip())
+    requirements: list[list[int] | None] = []
+    for part in parts:
+        restriction = _SOURCE_ONLY.search(part) or leading
+        if restriction:
+            phrase = re.split(
+                r"\s+(?:(?:but\s+)?not|except|excluding)\b", restriction[1], maxsplit=1, flags=re.I
+            )[0]
+            requirements.append(_named_reports(papers, phrase, include_titles=True))
+        else:
+            requirements.append(_named_reports(papers, part) or None)
+    return requirements
 
 
 def _invalid(reason: str) -> StructuredCLIError:
@@ -314,6 +354,7 @@ async def _choose_papers(
     papers: list[_Paper],
     parts: list[str],
     question: str,
+    requirements: list[list[int] | None],
     max_chars: int,
 ) -> list[list[int]]:
     descriptions: list[dict[str, Any]] = []
@@ -350,19 +391,9 @@ async def _choose_papers(
         len(ids) != len(set(ids)) or set(ids) - shown for ids in scopes
     ):
         raise _invalid("Choose only displayed paper IDs for each question part.")
-    restriction = re.search(
-        r"\b(?:(?:use|using|cite|citing|consult|from|in)\s+(?:only|solely|exclusively)|"
-        r"(?:based|rely|relying)\s+(?:only|solely|exclusively)\s+on)\s+([^,;?!\n]+)",
-        question,
-        re.I,
-    )
-    global_scope = _named_reports(papers, restriction[1]) if restriction else []
-    for index, part in enumerate(parts):
-        named = _named_reports(papers, part)
-        if global_scope:
-            named = [n for n in named if n in global_scope] or global_scope
-        if named:
-            scopes[index] = named if set(named) <= shown else []
+    for index, required in enumerate(requirements):
+        if required is not None:
+            scopes[index] = required if set(required) <= shown else []
     return scopes
 
 
@@ -498,6 +529,7 @@ async def ask_extractive(
         return _result(config, corpus, workspace, parts, chosen)
     async with answer_client(config) as client:
         window = await answer_window(client, config)
+        requirements = _required_reports(papers, question, parts)
         scopes = await _choose_papers(
             client,
             _Prompt(config, window, _PAPERS, _Selection),
@@ -505,6 +537,7 @@ async def ask_extractive(
             papers,
             parts,
             question,
+            requirements,
             max_chars,
         )
         prompt = _Prompt(config, window, _SELECT, _Selection)
@@ -520,9 +553,8 @@ async def ask_extractive(
             for ids, scope in zip(selected, scopes, strict=True)
         ):
             raise _invalid("Select distinct displayed IDs for each question part, in order.")
-        for i, part in enumerate(parts):
-            required = _named_reports(papers, part)
-            if set(required) - {options[key][0] for key in selected[i]}:
+        for i, required in enumerate(requirements):
+            if required and set(required) - {options[key][0] for key in selected[i]}:
                 selected[i] = []
         if any(selected):
             used = {i for ids in selected for i in ids}

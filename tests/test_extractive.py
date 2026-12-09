@@ -409,3 +409,39 @@ def test_semantic_hit_survives_a_one_excerpt_limit(
 
     rc, result = invoke("What was the North duration?", respond, "--mode", "semantic")
     assert rc == 0 and result["citations"][0]["quote"] == "Collection lasted 48 hours."
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Using only alpha.txt, not sub/alpha.txt, what was reported?", [NORTH]),
+        ("Using only /inputs/sub/alpha.txt, what was reported?", [SOUTH]),
+        (
+            "What counts were reported using only alpha.txt, and what counts were reported using only sub/alpha.txt?",
+            [NORTH, SOUTH],
+        ),
+    ],
+)
+def test_report_restriction_is_resolved_once_per_part(
+    workspace: Path, question: str, expected: list[str]
+) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN source_path TEXT")
+        db.execute("UPDATE papers SET source_path='alpha.txt' WHERE id=1")
+        db.execute("UPDATE papers SET source_path='sub/alpha.txt' WHERE id=2")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {"selections": [[] for _ in expected]}
+        if "sources" in payload:
+            by_paper = {p["paper"]: p["excerpts"] for p in payload["sources"]}
+            selected = []
+            for part, quote in zip(payload["parts"], expected, strict=True):
+                (paper,) = part["papers"]
+                selected.append([next(e["id"] for e in by_paper[paper] if e["quote"] == quote)])
+            return {"selections": selected}
+        return {"supported": [True for _ in expected], "missing_parts": []}
+
+    rc, result = invoke(question, respond)
+    assert rc == 0 and [c["quote"] for c in result["citations"]] == expected
