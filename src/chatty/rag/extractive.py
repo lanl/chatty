@@ -29,6 +29,7 @@ from chatty.rag.retrieval import (
 from chatty.rag.verification import PACKED_TABLE_BOUNDARY, Claim, verify_claims
 
 _ReplyT = TypeVar("_ReplyT", bound=BaseModel)
+_PUBMED_URL = r"https?://pubmed\.ncbi\.nlm\.nih\.gov/"
 
 
 class _Record(BaseModel):
@@ -92,7 +93,7 @@ class _Paper:
             pattern = re.escape(name)
             if name.startswith("PMID:"):
                 value = re.escape(name[5:])
-                pattern = rf"(?:PMID[ :#-]*{value}|https?://pubmed\.ncbi\.nlm\.nih\.gov/{value}/?)"
+                pattern = rf"(?:PMID[ :#-]*{value}|{_PUBMED_URL}{value}/?)"
             elif re.match(r"10\.\d{4,9}/", name):
                 pattern = rf"(?:https?://(?:dx\.)?doi\.org/)?{pattern}"
             # A corpus-relative file can appear below a mount point. Allow a
@@ -158,7 +159,9 @@ def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> 
     # "Using only baseline data" describes a method. When a source-like
     # reference is explicit but unavailable, retain the empty allowlist.
     explicit_id = re.search(
-        r"\b(?:PMID[ :#-]*\d+|PMC\d+|10\.\d{4,9}/|\S+\.(?:txt|pdf|md|xml|html?))\b", phrase, re.I
+        rf"\b(?:PMID[ :#-]*\d+|{_PUBMED_URL}\d+|PMC\d+|10\.\d{{4,9}}/|\S+\.(?:txt|pdf|md|xml|html?))\b",
+        phrase,
+        re.I,
     )
     return named if named or explicit_id else None
 

@@ -484,3 +484,20 @@ def test_each_part_can_cite_one_of_two_permitted_reports(workspace: Path) -> Non
         respond,
     )
     assert rc == 0 and [c["quote"] for c in result["citations"]] == [NORTH, SOUTH]
+
+
+@pytest.mark.parametrize("reference", ["PMID:99999", "https://pubmed.ncbi.nlm.nih.gov/99999/"])
+def test_unknown_pubmed_reference_cannot_fall_back_to_another_paper(
+    workspace: Path, reference: str
+) -> None:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.execute("ALTER TABLE papers ADD COLUMN pmid TEXT")
+        db.execute("UPDATE papers SET pmid='11111' WHERE id=1")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        assert "papers" in payload
+        return select_papers(payload, "North cohort")
+
+    rc, result = invoke(f"Using only {reference}, what was North enrollment?", respond)
+    assert rc == 7 and not result["citations"]
