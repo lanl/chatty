@@ -687,7 +687,8 @@ class TestRetrieveCLI:
         def page(offset: int, *options: str) -> dict[str, Any]:
             res = runner.invoke(app, [*args, "--offset", str(offset), *options])
             assert res.exit_code == 0, res.stderr
-            return json.loads(res.stdout)
+            payload: dict[str, Any] = json.loads(res.stdout)
+            return payload
 
         first = page(0, "--limit", "10", "--max-chars", "32")
         assert first["total_matches"] == 505
