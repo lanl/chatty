@@ -1,0 +1,220 @@
+{
+  "gemma": {
+    "installed_ask": {
+      "diagnostic_job_counts": {
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 0,
+        "jobs_with_total_elapsed_over_registered_seconds": 0,
+        "native_format_error_jobs": 0,
+        "provider_timeout_jobs": 0,
+        "strict_parseable_finals": 12,
+        "transport_error_jobs": 0
+      },
+      "job_status": {
+        "completed": 12
+      },
+      "mutually_exclusive_flag_combinations": {
+        "parseable": 12
+      },
+      "provider_requests": 14,
+      "receipts": 12
+    },
+    "mcp": {
+      "diagnostic_job_counts": {
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 1,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 0,
+        "jobs_with_total_elapsed_over_registered_seconds": 0,
+        "native_format_error_jobs": 0,
+        "provider_timeout_jobs": 0,
+        "strict_parseable_finals": 8,
+        "transport_error_jobs": 0
+      },
+      "job_status": {
+        "completed": 12
+      },
+      "mutually_exclusive_flag_combinations": {
+        "none": 4,
+        "parseable": 8
+      },
+      "provider_requests": 34,
+      "receipts": 12
+    },
+    "shell": {
+      "diagnostic_job_counts": {
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 0,
+        "jobs_with_total_elapsed_over_registered_seconds": 0,
+        "native_format_error_jobs": 0,
+        "provider_timeout_jobs": 0,
+        "strict_parseable_finals": 11,
+        "transport_error_jobs": 0
+      },
+      "job_status": {
+        "completed": 12
+      },
+      "mutually_exclusive_flag_combinations": {
+        "none": 1,
+        "parseable": 11
+      },
+      "provider_requests": 59,
+      "receipts": 12
+    }
+  },
+  "gpt": {
+    "installed_ask": {
+      "diagnostic_job_counts": {
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 0,
+        "jobs_with_total_elapsed_over_registered_seconds": 0,
+        "native_format_error_jobs": 0,
+        "provider_timeout_jobs": 0,
+        "strict_parseable_finals": 12,
+        "transport_error_jobs": 0
+      },
+      "job_status": {
+        "completed": 12
+      },
+      "mutually_exclusive_flag_combinations": {
+        "parseable": 12
+      },
+      "provider_requests": 15,
+      "receipts": 12
+    },
+    "mcp": {
+      "diagnostic_job_counts": {
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 0,
+        "jobs_with_total_elapsed_over_registered_seconds": 0,
+        "native_format_error_jobs": 0,
+        "provider_timeout_jobs": 0,
+        "strict_parseable_finals": 12,
+        "transport_error_jobs": 0
+      },
+      "job_status": {
+        "completed": 12
+      },
+      "mutually_exclusive_flag_combinations": {
+        "parseable": 12
+      },
+      "provider_requests": 34,
+      "receipts": 12
+    },
+    "shell": {
+      "diagnostic_job_counts": {
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 0,
+        "jobs_with_total_elapsed_over_registered_seconds": 0,
+        "native_format_error_jobs": 0,
+        "provider_timeout_jobs": 0,
+        "strict_parseable_finals": 6,
+        "transport_error_jobs": 0
+      },
+      "job_status": {
+        "completed": 12
+      },
+      "mutually_exclusive_flag_combinations": {
+        "none": 6,
+        "parseable": 6
+      },
+      "provider_requests": 64,
+      "receipts": 12
+    }
+  },
+  "muse": {
+    "installed_ask": {
+      "diagnostic_job_counts": {
+        "job_timeout_status": 2,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 2,
+        "jobs_with_total_elapsed_over_registered_seconds": 2,
+        "native_format_error_jobs": 0,
+        "provider_timeout_jobs": 2,
+        "strict_parseable_finals": 10,
+        "transport_error_jobs": 2
+      },
+      "job_status": {
+        "completed": 10,
+        "timeout": 2
+      },
+      "mutually_exclusive_flag_combinations": {
+        "parseable": 10,
+        "timeout_or_budget": 2
+      },
+      "provider_requests": 12,
+      "receipts": 12
+    },
+    "mcp": {
+      "diagnostic_job_counts": {
+        "HTTP_400_jobs": 3,
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 12,
+        "jobs_with_total_elapsed_over_registered_seconds": 3,
+        "native_format_HTTP400_with_none_jobs": 3,
+        "native_format_error_jobs": 3,
+        "provider_timeout_jobs": 12,
+        "strict_parseable_finals": 6,
+        "transport_error_jobs": 12
+      },
+      "job_status": {
+        "completed": 6,
+        "error": 6
+      },
+      "mutually_exclusive_flag_combinations": {
+        "parseable+timeout_or_budget": 6,
+        "timeout_or_budget": 3,
+        "timeout_or_budget+native_format_http400": 3
+      },
+      "provider_requests": 62,
+      "receipts": 12
+    },
+    "shell": {
+      "diagnostic_job_counts": {
+        "HTTP_400_jobs": 10,
+        "job_timeout_status": 0,
+        "jobs_with_explicit_insufficient_time_or_token_budget": 0,
+        "jobs_with_generation_length_finish_reason": 0,
+        "jobs_with_recorded_final_receipt_over_registered_seconds": 0,
+        "jobs_with_reported_timeout_or_budget": 0,
+        "jobs_with_total_elapsed_over_registered_seconds": 0,
+        "native_format_HTTP400_with_none_jobs": 10,
+        "native_format_error_jobs": 10,
+        "provider_timeout_jobs": 0,
+        "strict_parseable_finals": 2,
+        "transport_error_jobs": 0
+      },
+      "job_status": {
+        "completed": 2,
+        "error": 10
+      },
+      "mutually_exclusive_flag_combinations": {
+        "native_format_http400": 10,
+        "parseable": 2
+      },
+      "provider_requests": 72,
+      "receipts": 12
+    }
+  }
+}

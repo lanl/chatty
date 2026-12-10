@@ -7,12 +7,12 @@
     "chatty": "0.7.0",
     "litkit": "0.5.0",
     "text-fetch": "0.5.0",
-    "interface": "Released CLI, optional MCP search and source inspection, assigned chatty ask, and unaided local-folder builds."
+    "interface": "Released CLI and MCP retrieval, assigned chatty ask, and unaided local-folder builds. Separate development census on 26f4c280."
   },
   "post_hoc_summary": {
-    "annotation": "Status at protocol registration, before graded results.",
+    "annotation": "Post-hoc annotation of all 108 installer assignments, six unaided build attempts and three development census runs.",
     "model": "Gemma 4 26B-A4B, GPT-OSS 20B and Muse-Glimmer",
-    "headline": "Registered 108 question-answer trials and six independent corpus-build attempts.",
-    "status": "exploratory"
+    "headline": "Verified finals out of 12 (shell, optional MCP, assigned ask). Gemma 9, 8, 10. GPT-OSS 3, 12, 7. Glimmer 2, 5, 8. Successful local-folder builds out of two each were 0, 2 and 0.",
+    "status": "current"
   }
 }

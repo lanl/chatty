@@ -10,7 +10,7 @@
     },
     {
       "feature": "`chatty ask` end to end, retrieving its own evidence",
-      "measured_by": ["2026-12-10-released-installer"]
+      "measured_by": ["2026-12-10-released-installer", "2026-12-10-three-model-readiness"]
     },
     {
       "feature": "`chatty ask --extractive` source-sentence and table-cell answers",
@@ -18,28 +18,28 @@
     },
     {
       "feature": "Retrieval budget that reserves room for complete lower-ranked passages (#153)",
-      "measured_by": ["2026-12-09-agent-readiness", "2026-12-09-source-inspection", "2026-12-10-released-installer"],
+      "measured_by": ["2026-12-09-agent-readiness", "2026-12-09-source-inspection", "2026-12-10-released-installer", "2026-12-10-three-model-readiness"],
       "note": "The December 9 workers used the revised retrieval policy. The repeat also changed the answer example, so it cannot isolate the effect of the budget change."
     },
     {
       "feature": "`chatty retrieve --mode hybrid` passage search",
-      "measured_by": ["2026-12-08-gemma-direct-search", "2026-12-08-laptop-followups", "2026-12-09-agent-readiness", "2026-12-09-source-inspection", "2026-12-10-released-installer"]
+      "measured_by": ["2026-12-08-gemma-direct-search", "2026-12-08-laptop-followups", "2026-12-09-agent-readiness", "2026-12-09-source-inspection", "2026-12-10-released-installer", "2026-12-10-three-model-readiness"]
     },
     {
       "feature": "Read-only `chatty mcp` retrieval",
-      "measured_by": ["2026-12-08-laptop-followups", "2026-12-09-agent-readiness", "2026-12-09-source-inspection", "2026-12-10-released-installer"]
+      "measured_by": ["2026-12-08-laptop-followups", "2026-12-09-agent-readiness", "2026-12-09-source-inspection", "2026-12-10-released-installer", "2026-12-10-three-model-readiness"]
     },
     {
       "feature": "Source inspection through the read-only MCP paper and context tools",
-      "measured_by": ["2026-12-09-source-inspection", "2026-12-10-released-installer"]
+      "measured_by": ["2026-12-09-source-inspection", "2026-12-10-released-installer", "2026-12-10-three-model-readiness"]
     },
     {
       "feature": "Create a named corpus and index a local folder of documents from the CLI",
-      "measured_by": ["2026-12-09-agent-readiness", "2026-12-09-local-folder-build"]
+      "measured_by": ["2026-12-09-agent-readiness", "2026-12-09-local-folder-build", "2026-12-10-three-model-readiness"]
     },
     {
       "feature": "Generated `AGENTS.md` in named corpora and the installed `chatty skill` guide",
-      "measured_by": ["2026-12-08-worked-retrieval", "2026-12-10-released-installer"]
+      "measured_by": ["2026-12-08-worked-retrieval", "2026-12-10-released-installer", "2026-12-10-three-model-readiness"]
     },
     {
       "feature": "`chatty verify` quotation, value, table-label and measurement-condition checks, including `--claims`",
