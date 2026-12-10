@@ -60,6 +60,9 @@ def test_named_manual_reaches_last_page(workspace: Path, expect_answer: bool) ->
         res = CliRunner().invoke(app, ["ask", question, "--mode", "exact", "--json"])
     assert res.exit_code == (0 if expect_answer else 7), (res.output, res.exception)
     result = json.loads(res.stdout)
+    visible = result["coverage"].pop("visible_passages")
+    assert len(visible) == 4
+    assert all(p["handle"].startswith("evidence:") and p["characters"] > 0 for p in visible)
     assert result["coverage"] == {
         "document": "valley-compass.pdf",
         "all_indexed_text_shown": True,

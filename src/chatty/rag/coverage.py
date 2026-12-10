@@ -45,6 +45,11 @@ class DocumentCoverage:
             "document": self.document,
             "indexed_passages": self.indexed,
             "passages_shown": shown,
+            "visible_passages": [
+                {"handle": handle, "characters": length}
+                for handle, length in visible.items()
+                if handle in self.lengths
+            ],
             "passages_shown_in_full": whole,
             "all_indexed_text_shown": self.indexed > 0 and whole == self.indexed,
             "abstract_only": self.abstract_only,
