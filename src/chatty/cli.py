@@ -1351,11 +1351,11 @@ def context(
         str, typer.Argument(help="Paper ID, PMCID, PMID, DOI, or citation handle.")
     ],
     chunk_ord: Annotated[
-        int,
+        int | None,
         typer.Argument(
-            help="Chunk ordinal. For an abstract, put options first, then -- HANDLE -1."
+            help="Chunk ordinal for a paper handle. Optional for passage and page handles."
         ),
-    ],
+    ] = None,
     window: Annotated[
         int,
         typer.Option(
@@ -1375,7 +1375,7 @@ def context(
         typer.Option("--json", help="Emit structured JSON output."),
     ] = False,
 ) -> None:
-    """Expand neighboring chunks [ord - window .. ord + window] for a paper."""
+    """Read a cited page or expand the passages around a cited chunk."""
     config = _load_config_safe(as_json=as_json).config
     try:
         workspace, record = resolve_workspace(config, corpus)

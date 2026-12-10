@@ -51,20 +51,20 @@ chatty retrieve "KRAS G12C k_off GDP" \
 
 Exact retrieval scans all passages and works well for literal terms such as `k_off`. Hybrid retrieval (the default) combines lexical and semantic matches within a semantic paper shortlist. Bound responses with `--limit` and `--max-chars`.
 
-Use the returned `handle` and `chunk_ord` to read neighboring passages. Before quoting a rate or binding affinity, check the conditions, units and table headers, and whether the paper reports the measurement or cites another source.
+Pass an `evidence_handle` or `#chunk:N` handle to `context` to read neighboring passages. A bare paper handle needs a separate ordinal. A `#p:N` handle on its own returns the passages on that physical page. To center a window on one passage from the page, add its ordinal. Before quoting a rate or binding affinity, check the conditions, units and table headers, and whether the paper reports the measurement or cites another source.
 
 ```bash
-chatty context pmcid:PMC1234567#chunk:2 2 --window 2 --corpus kras-signaling --json
+chatty context 'pmcid:PMC1234567#chunk:2' --window 2 --corpus kras-signaling --json
 chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --max-chars 16000 --json
 ```
 
 To check which earlier study a passage cites, use `chatty refs HANDLE --corpus NAME --json`. Follow the returned paper handle and inspect its evidence. Preview missing full text with `chatty refs HANDLE --corpus NAME --missing --fetch --max-papers 3 --dry-run --json`. Replace `--dry-run` with `--yes` to acquire the selected references.
 
-For a saved citation, copy the passage’s `evidence_handle` exactly. Its `evidence:v1:` prefix distinguishes it from a location in older readers. It contains the ordinal and a 96-bit SHA-256 digest of the full stored text, even when a response truncates it. An ordinary `handle` such as `pmcid:PMC1234567#chunk:2` names a location in the current index. Other article handles can start with `pmid:` or `paper:`. A DOI may be shared by several records. If a DOI lookup returns `ambiguous_identifier`, inspect the candidate paper IDs before citing one.
+For a saved citation, copy the passage’s `evidence_handle` exactly. Its `evidence:v1:` prefix distinguishes it from a location in older readers. It contains the ordinal and a 96-bit SHA-256 digest of the full stored text, even when a response truncates it. An ordinary `handle` such as `pmcid:PMC1234567#chunk:2` names a location in the current index. If a legacy index has missing or repeated ordinals, `context` gives those rows a `#chunk_id:N` handle for lookup and verification in that index. Other article handles can start with `pmid:` or `paper:`. A DOI may be shared by several records. If a DOI lookup returns `ambiguous_identifier`, inspect the candidate paper IDs before citing one.
 
 On a later index, `context` and `paper` check the saved digest. If the passage moved, a `stale_handle` error carries a `use_handle` remedy when exactly one other ordinal contains the original text. If the passage changed, retrieve the source again before citing it. A numeric paper ID also carries a fingerprint of its document metadata so a reassigned row cannot silently change sources. Physical page numbers remain available in the result.
 
-An abstract can have ordinal -1. Put options first and use the end-of-options marker before its handle and ordinal, for example `chatty context --window 0 --corpus kras-signaling --json -- 'pmcid:PMC1234567#chunk:-1' -1`.
+An abstract can have ordinal -1. Read it with `chatty context 'pmcid:PMC1234567#chunk:-1' --window 0 --corpus kras-signaling --json`.
 
 Hybrid and semantic commands reuse the corpus’s model worker across calls. It expires after 60 seconds idle. For several independent questions, put one JSON object such as `{"query":"gauge calibration"}` on each line of a UTF-8 file. Run `chatty retrieve --queries queries.jsonl --corpus kras-signaling --json`. Its `results` array contains the usual response for each query in input order. Limits and text budgets apply to each query. Semantic and hybrid batches load each embedding model once.
 
@@ -104,11 +104,11 @@ The doctor command writes its report to stdout even when `ok` is false, and exit
 
 ## Local document examples
 
-Retrieve the historical passage about household stoves, then expand it using the handle and chunk ordinal returned by retrieval.
+Retrieve the historical passage about household stoves, then read the physical page returned by retrieval.
 
 ```bash
 chatty retrieve '"Black Beauties"' --corpus demo --mode exact --limit 3 --json
-chatty context 'file:gosling-los-alamos-excerpt.pdf#p:26' 28 --window 1 --corpus demo --json
+chatty context 'file:gosling-los-alamos-excerpt.pdf#p:26' --corpus demo --json
 ```
 
 The page handle `file:gosling-los-alamos-excerpt.pdf#p:26` opens physical page 26 of the bundled Gosling excerpt. That is physical page 77 of the original report. For a citation that must survive reindexing, keep the returned `evidence_handle`.

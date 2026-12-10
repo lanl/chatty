@@ -422,12 +422,14 @@ All progressive-disclosure retrieval commands support `--corpus <name>` and `--j
 ```bash
 chatty search papers "KRAS G12C" --corpus kras-signaling --limit 20 --json
 chatty retrieve "KRAS G12C k_off" --corpus kras-signaling --mode hybrid --section Methods --limit 10 --max-chars 8000 --json
-chatty context 1 14 --window 2 --corpus kras-signaling --json
+chatty context 'paper:1#chunk:14' --window 2 --corpus kras-signaling --json
 chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --json
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
 When a command returns a JSON error, branch on `error.code`. See the [suite exit statuses](docs/agent-skill/SKILL.md#suite-exit-statuses) for Chatty, text-fetch and LitKit.
+
+Pass a chunk or evidence handle directly to `context` to read its neighbors. A physical page handle such as `file:report.pdf#p:6` returns the indexed passages on that page. Include an ordinal to read a window centered on a passage from the page.
 
 Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
 

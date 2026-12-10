@@ -205,17 +205,17 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
     async def context(
         corpus: str,
         handle: str,
-        ordinal: int,
+        ordinal: int | None = None,
         window: Annotated[int, Field(ge=0, le=25)] = 2,
         max_chars: Budget = 8000,
     ) -> CallToolResult:
-        """Read a passage and its neighbors by handle and chunk ordinal."""
+        """Read a cited page or neighboring passages. A paper handle needs an ordinal."""
         return await run(
             corpus,
             ["context"],
             ["--corpus", corpus, "--window", str(window), "--max-chars", str(max_chars)],
             handle,
-            str(ordinal),
+            *([str(ordinal)] if ordinal is not None else []),
         )
 
     async def paper(
