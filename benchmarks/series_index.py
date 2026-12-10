@@ -114,8 +114,8 @@ def status_text(status: str, prefix: str) -> str:
 
 
 def render_index(series: dict[str, Record], features: Record, latest: Record) -> str:
-    rows = []
-    historical = []
+    rows: list[str] = []
+    historical: list[str] = []
     header = [
         "| Series | Date | Suite versions | Model | Interface measured | Headline outcome | Status |",
         "| --- | --- | --- | --- | --- | --- | --- |",
