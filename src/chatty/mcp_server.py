@@ -185,8 +185,9 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
         limit: Limit = 10,
         max_chars: Budget = 8000,
         section: str | None = None,
+        offset: Annotated[int, Field(ge=0)] = 0,
     ) -> CallToolResult:
-        """Retrieve cited passages from the named corpus."""
+        """Retrieve cited passages. Exact search pages every match. Other modes rank a shortlist."""
         opts = [
             "--corpus",
             corpus,
@@ -194,6 +195,8 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
             mode,
             "--limit",
             str(limit),
+            "--offset",
+            str(offset),
             "--max-chars",
             str(max_chars),
         ]
@@ -204,12 +207,12 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
     async def context(
         corpus: str,
         handle: str,
-        ordinal: int,
+        ordinal: int | None = None,
         window: Annotated[int, Field(ge=0, le=25)] = 2,
         max_chars: Budget = 8000,
         abstract: StrictBool = False,
     ) -> CallToolResult:
-        """Read a passage and its neighbors by handle and chunk ordinal."""
+        """Read a cited page or neighboring passages. A paper handle needs an ordinal."""
         opts = ["--corpus", corpus, "--window", str(window), "--max-chars", str(max_chars)]
         if abstract:
             opts.append("--abstract")
@@ -218,7 +221,7 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
             ["context"],
             opts,
             handle,
-            str(ordinal),
+            *([str(ordinal)] if ordinal is not None else []),
         )
 
     async def paper(

@@ -330,6 +330,7 @@ async def ask_corpus(
         limit=config.rag_top_chunks,
         top_papers=config.rag_top_papers,
         max_chars=max_chars,
+        for_prompt=True,
     )
     handles: dict[str, str] = {}
     sources = []

@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-10",
+  "design": "One exploratory census using an indexed synthetic corpus of eight passages in four papers. One model call per distinct exact-match candidate.",
+  "model": "google/gemma-4-26b-a4b",
+  "temperature": 0,
+  "timeout_s": 120,
+  "revision": "9b8d24c3fdd517990773f619ce769cb40ff6f9ec",
+  "versions": {
+    "annotation": "Post-hoc annotation of the development build used by this run.",
+    "chatty": "0.7.0+9b8d24c",
+    "litkit": "unused",
+    "text-fetch": "unused",
+    "suite": null,
+    "released": false,
+    "shipped_in": null,
+    "interface": "chatty census, exact search, configured endpoint and local citation checks"
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation of measured outcomes.",
+    "model": "Gemma 4 26B A4B",
+    "headline": "4/4 known instrument measurements recovered, 0/4 wrong citations among proposed and accepted rows",
+    "status": "exploratory"
+  }
+}

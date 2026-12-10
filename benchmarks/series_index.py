@@ -62,8 +62,11 @@ def problems(series: dict[str, Record], features: Record, latest: Record) -> lis
             shipped = versions.get("shipped_in")
             if (
                 "+" not in str(versions.get("chatty", ""))
-                or not isinstance(shipped, dict)
-                or not {"chatty", "suite"} <= shipped.keys()
+                or "shipped_in" not in versions
+                or (
+                    shipped is not None
+                    and (not isinstance(shipped, dict) or not {"chatty", "suite"} <= shipped.keys())
+                )
             ):
                 found.append(f"{name}: an unreleased build needs a version+revision and shipped_in")
         else:
@@ -95,6 +98,8 @@ def describe(versions: Record) -> str:
     if versions["released"]:
         return f"Chatty {versions['chatty']}, {others} ({suite_label(versions['suite'])})"
     shipped = versions["shipped_in"]
+    if shipped is None:
+        return f"Chatty {versions['chatty']} (development build awaiting release), {others}"
     return (
         f"Chatty {versions['chatty']} (unreleased build; its code first shipped in Chatty "
         f"{shipped['chatty']}, {suite_label(shipped['suite'])}), {others}"
@@ -147,7 +152,7 @@ def render_index(series: dict[str, Record], features: Record, latest: Record) ->
         "",
         f"The latest release is {suite_label(latest['tag'])} with Chatty {latest['chatty']}. "
         + measured_note
-        + "Each development build is listed with the first release that shipped its code. "
+        + "Development builds identify the first release containing their code when available. "
         "A series is current for the question and interface it studied.",
         "",
         *header,
@@ -189,7 +194,7 @@ def banner(spec: Record, latest: Record) -> str:
     detail = ""
     if v.get("builds"):
         detail = " Builds: " + "; ".join(f"{k} {b}" for k, b in v["builds"].items()) + "."
-    if v.get("shipped_in", {}).get("note"):
+    if (v.get("shipped_in") or {}).get("note"):
         detail += " " + v["shipped_in"]["note"]
     return (
         f"{BANNER} Measured {describe(v)} with {s['model']}.{detail} "

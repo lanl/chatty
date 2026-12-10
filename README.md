@@ -422,10 +422,14 @@ All progressive-disclosure retrieval commands support `--corpus <name>` and `--j
 ```bash
 chatty search papers "KRAS G12C" --corpus kras-signaling --limit 20 --json
 chatty retrieve "KRAS G12C k_off" --corpus kras-signaling --mode hybrid --section Methods --limit 10 --max-chars 8000 --json
-chatty context 1 14 --window 2 --corpus kras-signaling --json
+chatty context 'paper:1#chunk:14' --window 2 --corpus kras-signaling --json
 chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --json
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
+
+When a command returns a JSON error, branch on `error.code`. See the [suite exit statuses](docs/agent-skill/SKILL.md#suite-exit-statuses) for Chatty, text-fetch and LitKit.
+
+Pass a chunk or evidence handle directly to `context` to read its neighbors. A physical page handle such as `file:report.pdf#p:6` returns the indexed passages on that page. Include an ordinal to read a window centered on a passage from the page.
 
 Piped JSON output uses one compact line. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest. With `context --json`, request the paper abstract with `--abstract`.
 
@@ -440,6 +444,8 @@ In extractive mode, exit 0 means every identified part passed both checks. Exit 
 The model calls share `CHATTY_TIMEOUT_S`. If a local reasoning model exhausts its output budget before selecting IDs, set the endpoint’s supported reasoning level through `CHATTY_REASONING_EFFORT`. For Gemma 4 served by LM Studio, the laptop checks used `CHATTY_REASONING_EFFORT=none`. Leaving this setting unset uses the endpoint default.
 
 When the ranked passages exceed `retrieve --max-chars`, Chatty reserves up to half the text budget for complete passages below the first hit. It considers them in rank order, skipping those too long for the reserve. It spends the rest from the top of the ranking and can include a prefix of one passage. Results retain their original ranks and citation handles. `chatty ask` also applies this policy when fitting the evidence to the model context, after accounting for instructions and space for the reply.
+
+Run `chatty census "Which widths were measured?" --corpus manuals --terms terms.txt --schema fields.json --out census --json` to screen every exact match. The command records verified extractions and exclusions in `census/ledger.jsonl` and coverage in `census/report.json`. Repeat it to resume or include newly indexed documents. Use `--dry-run` for candidate counts, `--max-passages N` to cap new decisions, or `--candidates-only` to export the passages for a calling agent. [Census recipe and input formats](docs/recipes/census.md)
 
 Check a quotation with `chatty verify HANDLE --quote 'Level the base.' --corpus manuals --json`. For many quotations, use `--claims claims.jsonl` and supply one object per line, for example `{"handle":"file:manuals/gauge.pdf#p:2","quote":"Level the base."}`. Optional `value` and `unit` fields check the stated measurement within the quote. The report identifies exact and normalized matches with half-open character offsets into the original chunk. Verification runs offline on SQLite and exits 7 if any claim lacks support.
 
@@ -457,6 +463,8 @@ New named corpora default to `research`. Set it explicitly with `chatty corpus c
 Starting with Chatty 0.7.0, `chatty corpus create` places an `AGENTS.md` in the new workspace with a search command for that corpus, including corpora created with `--example`.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
+
+With `chatty retrieve --mode exact --json`, `total_matches` counts every matching passage. Pass `next_offset` as `--offset` until it is null. Semantic and hybrid searches return ranked shortlists.
 
 ### Warm retrieval across commands
 
@@ -546,9 +554,9 @@ Create `chatty.toml` in your project directory or `~/.config/chatty/config.toml`
 #   2. ./chatty.toml (repo-local)
 #   3. ~/.config/chatty/config.toml (user default)
 
-# =============================================================================
+# ===============================================================
 # REQUIRED: API Endpoint
-# =============================================================================
+# ===============================================================
 
 # Base URL for OpenAI-compatible API
 base_url = "https://your-endpoint/v1"
@@ -560,9 +568,9 @@ api_key = "your-api-key-here"
 # Option 2: Key file (recommended for HPC/shared systems)
 # api_key_file = "/home/user/.secrets/chatty-api-key"
 
-# =============================================================================
+# ===============================================================
 # MODEL SETTINGS
-# =============================================================================
+# ===============================================================
 
 # Model name (depends on your endpoint)
 model = "gpt-4.1"
@@ -573,9 +581,9 @@ context_window = "auto"
 # Temperature (0.0 = deterministic, 1.0+ = creative)
 temperature = 0.2
 
-# =============================================================================
+# ===============================================================
 # BEHAVIOR
-# =============================================================================
+# ===============================================================
 
 # Enable streaming responses (show tokens as they arrive)
 stream = true
@@ -587,9 +595,9 @@ system_prompt = "You are a helpful assistant."
 # precedence over CHATTY_TIMEOUT_S when both environment variables are set.
 timeout_s = 60
 
-# =============================================================================
+# ===============================================================
 # TLS / NETWORK (for institutional endpoints)
-# =============================================================================
+# ===============================================================
 
 # Custom CA bundle for institutional endpoints
 # ca_bundle = "/etc/pki/tls/certs/institutional-ca.pem"
@@ -603,9 +611,9 @@ timeout_s = 60
 # Hosts that bypass the proxy
 # no_proxy = "localhost,127.0.0.1"
 
-# =============================================================================
+# ===============================================================
 # SESSION PERSISTENCE
-# =============================================================================
+# ===============================================================
 
 # Session location options (Ctrl+S to save, Ctrl+L to load):
 #   "./sessions"                        # repo-local (default)
@@ -613,27 +621,27 @@ timeout_s = 60
 #   "~/.local/share/chatty/sessions"    # XDG data dir
 # session_path = "./sessions"
 
-# =============================================================================
+# ===============================================================
 # COPY FALLBACK (for headless HPC)
-# =============================================================================
+# ===============================================================
 
 # Where to save copied content when clipboard is unavailable:
 #   "./copies"                          # repo-local (default)
 #   "~/.config/chatty/copies"           # user config dir
 # copy_fallback_path = "./copies"
 
-# =============================================================================
+# ===============================================================
 # MARKDOWN EXPORT
-# =============================================================================
+# ===============================================================
 
 # Where to save exported Markdown files (Ctrl+E):
 #   "./exports"                         # repo-local (default)
 #   "~/.config/chatty/exports"          # user config dir
 # export_path = "./exports"
 
-# =============================================================================
+# ===============================================================
 # TRANSCRIPT LOGGING
-# =============================================================================
+# ===============================================================
 
 # Enable JSONL transcript logging (saves all conversations)
 # transcript_enabled = false

@@ -51,20 +51,20 @@ chatty retrieve "KRAS G12C k_off GDP" \
 
 Exact retrieval scans all passages and works well for literal terms such as `k_off`. Hybrid retrieval (the default) combines lexical and semantic matches within a semantic paper shortlist. Bound responses with `--limit` and `--max-chars`.
 
-Use the returned `handle` and `chunk_ord` to read neighboring passages. Before quoting a rate or binding affinity, check the conditions, units and table headers, and whether the paper reports the measurement or cites another source.
+Pass an `evidence_handle` or `#chunk:N` handle to `context` to read neighboring passages. A bare paper handle needs a separate ordinal. A `#p:N` handle on its own returns the passages on that physical page. To center a window on one passage from the page, add its ordinal. Before quoting a rate or binding affinity, check the conditions, units and table headers, and whether the paper reports the measurement or cites another source.
 
 ```bash
-chatty context pmcid:PMC1234567#chunk:2 2 --window 2 --corpus kras-signaling --json
+chatty context 'pmcid:PMC1234567#chunk:2' --window 2 --corpus kras-signaling --json
 chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables --max-chars 16000 --json
 ```
 
 To check which earlier study a passage cites, use `chatty refs HANDLE --corpus NAME --json`. Follow the returned paper handle and inspect its evidence. Preview missing full text with `chatty refs HANDLE --corpus NAME --missing --fetch --max-papers 3 --dry-run --json`. Replace `--dry-run` with `--yes` to acquire the selected references.
 
-For a saved citation, copy the passage’s `evidence_handle` exactly. Its `evidence:v1:` prefix distinguishes it from a location in older readers. It contains the ordinal and a 96-bit SHA-256 digest of the full stored text, even when a response truncates it. An ordinary `handle` such as `pmcid:PMC1234567#chunk:2` names a location in the current index. Other article handles can start with `pmid:` or `paper:`. A DOI may be shared by several records. If a DOI lookup returns `ambiguous_identifier`, inspect the candidate paper IDs before citing one.
+For a saved citation, copy the passage’s `evidence_handle` exactly. Its `evidence:v1:` prefix distinguishes it from a location in older readers. It contains the ordinal and a 96-bit SHA-256 digest of the full stored text, even when a response truncates it. An ordinary `handle` such as `pmcid:PMC1234567#chunk:2` names a location in the current index. If a legacy index has missing or repeated ordinals, `context` gives those rows a `#chunk_id:N` handle for lookup and verification in that index. Other article handles can start with `pmid:` or `paper:`. A DOI may be shared by several records. If a DOI lookup returns `ambiguous_identifier`, inspect the candidate paper IDs before citing one.
 
 On a later index, `context` and `paper` check the saved digest. If the passage moved, a `stale_handle` error carries a `use_handle` remedy when exactly one other ordinal contains the original text. If the passage changed, retrieve the source again before citing it. A numeric paper ID also carries a fingerprint of its document metadata so a reassigned row cannot silently change sources. Physical page numbers remain available in the result.
 
-An abstract can have ordinal -1. Put options first and use the end-of-options marker before its handle and ordinal, for example `chatty context --window 0 --corpus kras-signaling --json -- 'pmcid:PMC1234567#chunk:-1' -1`.
+An abstract can have ordinal -1. Read it with `chatty context 'pmcid:PMC1234567#chunk:-1' --window 0 --corpus kras-signaling --json`.
 
 Hybrid and semantic commands reuse the corpus’s model worker across calls. It expires after 60 seconds idle. For several independent questions, put one JSON object such as `{"query":"gauge calibration"}` on each line of a UTF-8 file. Run `chatty retrieve --queries queries.jsonl --corpus kras-signaling --json`. Its `results` array contains the usual response for each query in input order. Limits and text budgets apply to each query. Semantic and hybrid batches load each embedding model once.
 
@@ -78,33 +78,37 @@ Exit 7 means a claim failed verification or the passages could not answer. The c
 
 ## Handle JSON results and errors
 
-Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
+Searches with zero matches succeed and report `total_returned: 0`. When a command returns a JSON error, branch on `error.code` and read `error.message` on stderr. Several codes share an exit status.
 
-| Chatty exit | Code | Action |
+### Suite exit statuses
+
+Chatty, text-fetch and LitKit use these statuses for their structured CLI errors. Each tool emits the codes relevant to its commands.
+
+| Exit | Error codes | Action |
 |---|---|---|
-| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus`, `invalid_config`, `endpoint_error`, `invalid_model_response` | Inspect the message. Exact mode can query a valid database without LitKit. For an `ask` endpoint or model error, run `chatty doctor` or answer from retrieved passages yourself. |
-| 2 | `invalid_argument`, `context_too_small` | Correct the arguments. For `context_too_small`, shorten the `ask` question or use a model with a larger `context_window`. |
-| 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
-| 4 | `index_not_built` | Index the source documents in the named corpus. |
-| 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
-| 6 | `offline_mode` | Use cached models and local indices. |
-| 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. When an `ask` report's `verification.code` is `insufficient_evidence`, search further or report the gap. |
+| 1 | `error`, `internal_error`, `checkpoint_unreadable`, `collection_failed`, `corrupt_corpus`, `corrupt_job_record`, `dependency_missing`, `endpoint_error`, `invalid_config`, `invalid_model_response`, `job_record_failed`, `scheduler_error`, `scheduler_unavailable`, `source_error` | Read the message and remedies. For an endpoint or model error, run `chatty doctor`. |
+| 2 | `invalid_argument`, `usage_error`, `cap_required`, `context_too_small` | Correct the arguments. Supply a fetch cap when required. For a short model context, shorten the question or use a model with a larger context window. |
+| 3 | `not_found` | Check the corpus, path, paper handle or chunk ordinal. |
+| 4 | `index_not_built` | Build the missing index. |
+| 5 | `already_exists`, `ambiguous_identifier`, `collection_in_progress`, `index_in_progress`, `read_only`, `stale_handle`, `stale_job` | Check the target's state. For a stale citation, follow a supplied replacement handle or retrieve and verify the passage again. |
+| 6 | `offline_mode` | Use cached models, passages and indices. |
+| 7 | `claim_not_supported` | Read the per-claim verdict on stdout. For insufficient evidence, search further or report the gap. |
 | 8 | `confirmation_required` | Confirm the intended operation with the user, then rerun with `--yes`. |
-| 10 | `auth_required` | Check the API key or credentials. From doctor, read its report. |
-| 11 | `network_error` | Check the endpoint URL, network and TLS settings, then retry. From doctor, read its report. |
-| 12 | `endpoint_incompatible` | Doctor only. Read the failed check in its report: a 404 means the endpoint is not OpenAI-compatible, while another HTTP error may be temporary. |
-
-text-fetch and LitKit exit with the same status for the same code. text-fetch also exits 9 for `rate_limited` and 130 when interrupted.
+| 9 | `rate_limited` | Wait before retrying the service. |
+| 10 | `auth_required` | Check the API key and credentials. |
+| 11 | `network_error` | Check connectivity, the endpoint URL and TLS settings before retrying. |
+| 12 | `endpoint_incompatible` | Read the failed check in the doctor report. |
+| 130 | `interrupted` | The operation was interrupted. Check saved progress before resuming. |
 
 The doctor command writes its report to stdout even when `ok` is false, and exits with the status of the code its failure matches: 0 when the checks pass, 1 for missing configuration or retrieval setup, 10 for an authentication failure, 11 for a connection, TLS or other unexpected failure and 12 when the endpoint rejects the test chat request (404 or another HTTP error). The failed check in the report says which. An unknown corpus produces a `not_found` error on stderr.
 
 ## Local document examples
 
-Retrieve the historical passage about household stoves, then expand it using the handle and chunk ordinal returned by retrieval.
+Retrieve the historical passage about household stoves, then read the physical page returned by retrieval.
 
 ```bash
 chatty retrieve '"Black Beauties"' --corpus demo --mode exact --limit 3 --json
-chatty context 'file:gosling-los-alamos-excerpt.pdf#p:26' 28 --window 1 --corpus demo --json
+chatty context 'file:gosling-los-alamos-excerpt.pdf#p:26' --corpus demo --json
 ```
 
 The page handle `file:gosling-los-alamos-excerpt.pdf#p:26` opens physical page 26 of the bundled Gosling excerpt. That is physical page 77 of the original report. For a citation that must survive reindexing, keep the returned `evidence_handle`.
