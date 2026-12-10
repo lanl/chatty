@@ -217,6 +217,7 @@ async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
             assert wrong.structuredContent["citations"][0]["quote"] == "invented quotation"
     finally:
         model.shutdown()
+        model.server_close()
 
 
 async def test_write_tools_preview_then_apply() -> None:
