@@ -17,7 +17,7 @@ chatty corpus status kras-signaling --json
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
-Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
+Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest and page mappings. Add `--abstract` to `context --json` to include the paper abstract. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
 For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. This example uses searchable PDFs, so the fast PDF backend is sufficient. Indexing needs the suite's indexing tools and embedding models.
 

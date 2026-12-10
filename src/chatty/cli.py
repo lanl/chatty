@@ -476,6 +476,9 @@ def corpus_create(
             help="Install two public-domain Los Alamos history excerpts and their search index.",
         ),
     ] = False,
+    provenance: Annotated[
+        bool, typer.Option(help="Include full document provenance in JSON.")
+    ] = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -534,7 +537,12 @@ def corpus_create(
         _handle_runtime_error(exc, as_json=as_json)
 
     if as_json:
-        emit_json({**record.to_dict(), "hf_cache": str(model_cache(record.path))})
+        emit_json(
+            {
+                **record.to_dict(full_provenance=provenance),
+                "hf_cache": str(model_cache(record.path)),
+            }
+        )
     else:
         typer.echo(f"Created corpus '{record.name}' at {record.path}")
 
@@ -577,6 +585,9 @@ def corpus_attach(
 @corpus_app.command(name="status")
 def corpus_status(
     name: Annotated[str, typer.Argument(help="Corpus name to inspect.")],
+    provenance: Annotated[
+        bool, typer.Option(help="Include full document provenance in JSON.")
+    ] = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -591,7 +602,7 @@ def corpus_status(
         _handle_runtime_error(exc, as_json=as_json)
 
     if as_json:
-        emit_json(st.to_dict())
+        emit_json(st.to_dict(full_provenance=provenance))
         return
 
     typer.echo(f"Corpus: {st.corpus.name}")
@@ -1370,6 +1381,7 @@ def context(
         int | None,
         typer.Option("--max-chars", help="Maximum character budget across returned chunk text."),
     ] = None,
+    abstract: Annotated[bool, typer.Option(help="Include the paper abstract in JSON.")] = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -1386,6 +1398,7 @@ def context(
             window=window,
             corpus=record.name if record else corpus,
             max_chars=max_chars,
+            include_abstract=abstract,
         )
     except (StructuredCLIError, sqlite3.Error, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)

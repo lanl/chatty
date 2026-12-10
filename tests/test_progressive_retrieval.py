@@ -885,6 +885,15 @@ class TestRetrieveCLI:
 class TestContextAndPaperCLI:
     """Test `chatty context` and `chatty paper` progressive drill-down commands."""
 
+    def test_context_metadata_abstract_is_opt_in(self) -> None:
+        _seed_corpus("context-abstract", with_faiss=False)
+        args = ["context", "paper:1", "0", "--corpus", "context-abstract", "--json"]
+        brief = json.loads(runner.invoke(app, args).stdout)
+        full = json.loads(runner.invoke(app, [*args, "--abstract"]).stdout)
+        assert "abstract" not in brief["paper"]
+        assert "nucleotide exchange" in full["paper"]["abstract"]
+        assert brief["chunks"] == full["chunks"]
+
     def test_abstract_ordinal_round_trips_through_context(self) -> None:
         workspace = _seed_corpus("abstract")
         with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:

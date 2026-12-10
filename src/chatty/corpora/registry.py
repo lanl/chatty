@@ -248,7 +248,12 @@ class CorpusRecord:
 
     mode: str = CorpusMode.research
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, full_provenance: bool = True) -> dict[str, Any]:
+        provenance = self.provenance
+        documents = provenance.get("documents")
+        if not full_provenance and isinstance(documents, list):
+            provenance = {key: value for key, value in provenance.items() if key != "documents"}
+            provenance["document_count"] = len(documents)
         return {
             "name": self.name,
             "mode": self.mode,
@@ -258,7 +263,7 @@ class CorpusRecord:
             "read_only": self.read_only,
             "schema_version": self.schema_version,
             "created_at": self.created_at,
-            "provenance": self.provenance,
+            "provenance": provenance,
         }
 
 
@@ -283,9 +288,9 @@ class CorpusStatus:
     modes: dict[str, dict[str, Any]]
     job: dict[str, Any]
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, full_provenance: bool = True) -> dict[str, Any]:
         return {
-            **self.corpus.to_dict(),
+            **self.corpus.to_dict(full_provenance=full_provenance),
             "exists": self.exists,
             "database_path": str(self.database_path),
             "database_present": self.database_present,

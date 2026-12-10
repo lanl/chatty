@@ -1883,6 +1883,7 @@ def get_chunk_context(
     paper_identifier: str,
     chunk_ord: int | None = None,
     *,
+    include_abstract: bool = False,
     window: int = 2,
     corpus: str | None = None,
     max_chars: int | None = None,
@@ -1905,6 +1906,8 @@ def get_chunk_context(
             ]
         )
         paper_dict = _row_to_paper_dict(paper_row, chunk_count=total_chunks)
+        if not include_abstract:
+            paper_dict.pop("abstract")
         _disambiguate_file_handles(conn, [paper_dict])
         rows, chunk_ord = _context_rows(conn, paper_dict, paper_identifier, chunk_ord, window)
         ordinals = list(dict.fromkeys(int(row["ord"]) for row in rows if row["ord"] is not None))

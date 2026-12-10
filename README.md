@@ -431,6 +431,8 @@ When a command returns a JSON error, branch on `error.code`. See the [suite exit
 
 Pass a chunk or evidence handle directly to `context` to read its neighbors. A physical page handle such as `file:report.pdf#p:6` returns the indexed passages on that page. Include an ordinal to read a window centered on a passage from the page.
 
+Piped JSON output uses one compact line. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest. With `context --json`, request the paper abstract with `--abstract`.
+
 Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
 
 Ask the configured model one question with `chatty ask 'What were the Black Beauties?' --corpus demo --json`. The command sends the question and numbered passages to the configured endpoint, then checks each returned quotation locally against its cited passage. It accepts a bare JSON object or a single JSON Markdown block. An invalid reply or citation gets one correction attempt with the same evidence if it fits. The correction requests schema-constrained JSON when the endpoint supports it. Both attempts share the configured endpoint timeout. Each can generate up to a quarter of the context window, capped at 2,048 tokens. The JSON contains the numbered answer, its citations, and the same literal verification report used by `chatty verify`. Exit status 7 means a quotation failed verification or the retrieved passages supplied insufficient evidence. Scripts can read the report on stdout in either case. Use `--mode exact` for a keyword search or `--max-chars` to adjust the passage text budget. Each object in `citations` can be saved as one JSONL record for `chatty verify --claims`.
@@ -552,9 +554,9 @@ Create `chatty.toml` in your project directory or `~/.config/chatty/config.toml`
 #   2. ./chatty.toml (repo-local)
 #   3. ~/.config/chatty/config.toml (user default)
 
-# =============================================================================
+# ===============================================================
 # REQUIRED: API Endpoint
-# =============================================================================
+# ===============================================================
 
 # Base URL for OpenAI-compatible API
 base_url = "https://your-endpoint/v1"
@@ -566,9 +568,9 @@ api_key = "your-api-key-here"
 # Option 2: Key file (recommended for HPC/shared systems)
 # api_key_file = "/home/user/.secrets/chatty-api-key"
 
-# =============================================================================
+# ===============================================================
 # MODEL SETTINGS
-# =============================================================================
+# ===============================================================
 
 # Model name (depends on your endpoint)
 model = "gpt-4.1"
@@ -579,9 +581,9 @@ context_window = "auto"
 # Temperature (0.0 = deterministic, 1.0+ = creative)
 temperature = 0.2
 
-# =============================================================================
+# ===============================================================
 # BEHAVIOR
-# =============================================================================
+# ===============================================================
 
 # Enable streaming responses (show tokens as they arrive)
 stream = true
@@ -593,9 +595,9 @@ system_prompt = "You are a helpful assistant."
 # precedence over CHATTY_TIMEOUT_S when both environment variables are set.
 timeout_s = 60
 
-# =============================================================================
+# ===============================================================
 # TLS / NETWORK (for institutional endpoints)
-# =============================================================================
+# ===============================================================
 
 # Custom CA bundle for institutional endpoints
 # ca_bundle = "/etc/pki/tls/certs/institutional-ca.pem"
@@ -609,9 +611,9 @@ timeout_s = 60
 # Hosts that bypass the proxy
 # no_proxy = "localhost,127.0.0.1"
 
-# =============================================================================
+# ===============================================================
 # SESSION PERSISTENCE
-# =============================================================================
+# ===============================================================
 
 # Session location options (Ctrl+S to save, Ctrl+L to load):
 #   "./sessions"                        # repo-local (default)
@@ -619,27 +621,27 @@ timeout_s = 60
 #   "~/.local/share/chatty/sessions"    # XDG data dir
 # session_path = "./sessions"
 
-# =============================================================================
+# ===============================================================
 # COPY FALLBACK (for headless HPC)
-# =============================================================================
+# ===============================================================
 
 # Where to save copied content when clipboard is unavailable:
 #   "./copies"                          # repo-local (default)
 #   "~/.config/chatty/copies"           # user config dir
 # copy_fallback_path = "./copies"
 
-# =============================================================================
+# ===============================================================
 # MARKDOWN EXPORT
-# =============================================================================
+# ===============================================================
 
 # Where to save exported Markdown files (Ctrl+E):
 #   "./exports"                         # repo-local (default)
 #   "~/.config/chatty/exports"          # user config dir
 # export_path = "./exports"
 
-# =============================================================================
+# ===============================================================
 # TRANSCRIPT LOGGING
-# =============================================================================
+# ===============================================================
 
 # Enable JSONL transcript logging (saves all conversations)
 # transcript_enabled = false
