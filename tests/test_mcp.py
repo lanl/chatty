@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -338,6 +339,45 @@ async def test_mcp_reaps_running_model_process_on_cancellation_or_timeout(
             if child.returncode is None:
                 child.kill()
                 await child.communicate()
+
+
+async def test_mcp_cancel_returns_when_a_descendant_holds_an_exited_leaders_pipes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from chatty import mcp_server
+
+    child_pid = tmp_path / "descendant.pid"
+    script = (
+        "import pathlib, subprocess, sys; "
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        "pathlib.Path(sys.argv[1]).write_text(str(child.pid))"
+    )
+    launch = asyncio.create_subprocess_exec
+    leaders = []
+
+    async def launch_tree(*_args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        leader = await launch(sys.executable, "-c", script, str(child_pid), **kwargs)
+        leaders.append(leader)
+        return leader
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch_tree)
+    task = asyncio.create_task(mcp_server._cli(["ask"], None))
+    try:
+        async with asyncio.timeout(5):
+            while not leaders or leaders[0].returncode is None:
+                await asyncio.sleep(0.01)
+        leader = leaders[0]
+        assert leader.stdout is not None and not leader.stdout.at_eof()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 3)
+        if os.name != "nt":
+            # The descendant in the original process group closed both pipes.
+            await asyncio.wait_for(leader.communicate(), 3)
+    finally:
+        if child_pid.exists() and leaders and leaders[0].stdout and not leaders[0].stdout.at_eof():
+            os.kill(int(child_pid.read_text()), signal.SIGTERM)
+            await asyncio.wait_for(leaders[0].communicate(), 3)
 
 
 async def test_write_tools_preview_then_apply() -> None:

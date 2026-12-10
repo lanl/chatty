@@ -86,23 +86,28 @@ async def _cli(args: list[str], timeout: int | None) -> CallToolResult:
             for reader in readers:
                 reader.cancel()
             await asyncio.gather(*readers, return_exceptions=True)
-            if process.returncode is None:
-                if os.name == "nt":
-                    killer = await asyncio.create_subprocess_exec(
-                        "taskkill",
-                        "/T",
-                        "/F",
-                        "/PID",
-                        str(process.pid),
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
-                    await killer.wait()
-                else:
+            running = process.returncode is None
+            if os.name != "nt":
+                # A child may keep the group's output pipe open after its leader exits.
+                if running or not (process.stdout.at_eof() and process.stderr.at_eof()):
                     with suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGKILL)
-            # Drain pipes after termination so asyncio can complete the transport.
-            await process.communicate()
+            elif running:
+                killer = await asyncio.create_subprocess_exec(
+                    "taskkill",
+                    "/T",
+                    "/F",
+                    "/PID",
+                    str(process.pid),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                await killer.wait()
+                running = killer.returncode == 0 or process.returncode is None
+            # Reap a running leader. An already-exited leader needs no drain and
+            # an inherited pipe can stay open outside its surviving process tree.
+            if running:
+                await process.communicate()
         if isinstance(exc, _OutputTooLarge):
             return _error(
                 "output_too_large",
