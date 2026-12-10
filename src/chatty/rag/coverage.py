@@ -10,6 +10,7 @@ from typing import Any
 
 from chatty.corpora import open_readonly_db
 from chatty.rag.retrieval import (
+    PassageHit,
     RetrievalError,
     _bound_chunk_dicts,
     _budgeted_passages,
@@ -74,9 +75,8 @@ class DocumentCoverage:
 
 def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
     spans = [(m.start(), m.end(), m["path"]) for m in _QUOTED_FILE.finditer(question)]
-    for hit in hits:
-        if not (path := hit.get("source_path")):
-            continue
+    paths = {str(hit["source_path"]) for hit in hits if hit.get("source_path")}
+    for path in paths:
         for identifier in {path, Path(path).name}:
             pattern = r"(?<![\w./-])" + re.escape(identifier) + r"(?![\w/-]|\.\w)"
             spans.extend(
@@ -90,9 +90,7 @@ def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
     }
     # A multiword filename stem can be used in prose, as in "the field recorder manual".
     # Require a source noun so a question about the device alone keeps ordinary retrieval.
-    for hit in hits:
-        if not (path := hit.get("source_path")):
-            continue
+    for path in paths:
         words = re.findall(r"[^\W_]+", Path(path).stem)
         if len(words) < 2:
             continue
@@ -132,7 +130,7 @@ def expand_named_file(
         is_abstract = " OR ".join(abstract) or "0"
         count, chars, abstracts = db.execute(
             f"SELECT count(*), coalesce(sum(length(text)), 0), "
-            f"sum(CASE WHEN {is_abstract} THEN 1 ELSE 0 END) FROM chunks WHERE paper_id = ?",
+            f"sum(CASE WHEN {is_abstract} THEN 1 ELSE 0 END) FROM chunks WHERE paper_id = ? AND length(trim(text)) > 0",
             (pid,),
         ).fetchone()
         named = [h for h in hits if h.get("paper_id") == pid]
@@ -147,7 +145,7 @@ def expand_named_file(
             others, _, _ = _bound_chunk_dicts(others, max_chars - chars)
             available = max_chars - sum(len(h["text"]) for h in others)
         if count and available > 0 and (complete or not named):
-            ranked = []
+            ranked: list[PassageHit] = []
             if not complete:
                 ranked, _ = _exact_search_chunks(
                     db, question, section=None, limit=1, paper_ids=[pid], indexed_only=False
@@ -157,7 +155,7 @@ def expand_named_file(
                 order = "c.ord, c.id" if "ord" in cols else "c.id"
                 rows = db.execute(
                     f"SELECT {_chunk_select_sql(cols)}, {fields} FROM chunks c "
-                    f"JOIN papers p ON p.id=c.paper_id WHERE p.id=? ORDER BY {order} LIMIT ?",
+                    f"JOIN papers p ON p.id=c.paper_id WHERE p.id=? AND length(trim(c.text)) > 0 ORDER BY {order} LIMIT ?",
                     (pid, count if complete else 1),
                 )
                 ranked = [_exact_hit(item, 0) for item in rows]
