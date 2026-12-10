@@ -38,7 +38,8 @@ class PartialImportError(RuntimeError):
     def __init__(self, missing: list[str], papers: int, chunks: int) -> None:
         self.details = {"missing_sources": sorted(missing), "papers": papers, "chunks": chunks}
         super().__init__(
-            f"Indexed {papers} documents and {chunks} passages. "
+            f"Indexed {papers} document{'s' if papers != 1 else ''} and "
+            f"{chunks} passage{'s' if chunks != 1 else ''}. "
             f"Fix and retry {len(missing)} missing source(s): {', '.join(sorted(missing))}."
         )
 
