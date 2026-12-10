@@ -11,10 +11,14 @@ from typing import Any
 from chatty.corpora import open_readonly_db
 from chatty.rag.retrieval import (
     RetrievalError,
+    _budgeted_passages,
+    _chunk_select_sql,
+    _exact_hit,
+    _exact_search_chunks,
+    _paper_select_sql,
     _require_db,
     _resolve_paper_row,
     _table_columns,
-    get_paper,
 )
 
 _FILE = re.compile(r"(?<![\w./-])(?:file:)?([\w./-]+\.(?:pdf|txt|md|xml|html?))(?![\w/-])", re.I)
@@ -70,6 +74,7 @@ def expand_named_file(
     if name is None:
         return hits, None
     with closing(open_readonly_db(_require_db(workspace))) as db:
+        db.execute("BEGIN")
         try:
             row = _resolve_paper_row(db, name)
         except RetrievalError as exc:
@@ -89,17 +94,30 @@ def expand_named_file(
             f"sum(CASE WHEN {is_abstract} THEN 1 ELSE 0 END) FROM chunks WHERE paper_id = ?",
             (pid,),
         ).fetchone()
-    others = [h for h in hits if h.get("paper_id") != pid]
-    named = [h for h in hits if h.get("paper_id") == pid]
+        others = [h for h in hits if h.get("paper_id") != pid]
+        named = [h for h in hits if h.get("paper_id") == pid]
+        available = max_chars - sum(len(h["text"]) for h in others)
+        complete = count <= available and chars <= available
+        if count and available > 0 and (complete or not named):
+            ranked = []
+            if not complete:
+                ranked, _ = _exact_search_chunks(
+                    db, question, section=None, limit=1, paper_ids=[pid], indexed_only=False
+                )
+            if not ranked:
+                fields = _paper_select_sql(_table_columns(db, "papers"))
+                order = "c.ord, c.id" if "ord" in cols else "c.id"
+                rows = db.execute(
+                    f"SELECT {_chunk_select_sql(cols)}, {fields} FROM chunks c "
+                    f"JOIN papers p ON p.id=c.paper_id WHERE p.id=? ORDER BY {order} LIMIT ?",
+                    (pid, count if complete else 1),
+                )
+                ranked = [_exact_hit(item, 0) for item in rows]
+            named, _ = _budgeted_passages(db, ranked, available)
+            hits = named + others
     coverage = DocumentCoverage(
         row["source_path"] or name, count, bool(count and abstracts == count), {}
     )
-    # Keep evidence from competing sources. Read the entire document only when it fits.
-    if count and count <= max_chars and chars + sum(len(h["text"]) for h in others) <= max_chars:
-        paper = get_paper(workspace, f"paper:{pid}", max_chars=max_chars)
-        named = [dict(c, paper_title=paper["paper"]["title"]) for c in paper["chunks"]]
-        coverage.indexed = paper["paper"]["chunk_count"]
-        hits = named + others
     for hit in named:
         # -1 records a passage clipped by retrieval even if the entire prefix fits the model.
         coverage.lengths[passage_id(hit)] = -1 if hit["text_truncated"] else len(hit["text"])

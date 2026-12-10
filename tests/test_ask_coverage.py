@@ -102,7 +102,7 @@ def test_coverage_keeps_scope_and_prompt_limits(
         )
         return httpx.Response(200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]})
 
-    with respx.mock() as router:
+    with respx.mock(assert_all_called=bound not in {"ambiguous", "empty"}) as router:
         router.post("https://model.test/v1/chat/completions").mock(side_effect=complete)
         res = CliRunner().invoke(app, args)
     assert res.exit_code == 7, (res.output, res.exception)
