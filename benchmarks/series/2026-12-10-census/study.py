@@ -30,7 +30,7 @@ def prepare(workspace: Path, files: Path) -> None:
             )
 
 
-def grade(path: Path) -> dict:
+def grade(path: Path) -> dict[str, int | float | None]:
     key = {tuple(k) for k in INPUTS["key"]}
     expected = {}
     for item in key:
@@ -64,7 +64,7 @@ def grade(path: Path) -> dict:
         wrong += int(not valid)
         if row["status"] == "accepted":
             accepted += 1
-            if valid:
+            if valid and match is not None:
                 correct.add(match[0])
             else:
                 wrong_accepted += 1

@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -35,7 +36,7 @@ def census_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def run(files: Path, *opts: str, status: int = 0) -> dict:
+def run(files: Path, *opts: str, status: int = 0) -> dict[str, Any]:
     args = [
         "census",
         "Measured widths?",
@@ -52,10 +53,12 @@ def run(files: Path, *opts: str, status: int = 0) -> dict:
     ]
     result = runner.invoke(app, args)
     assert result.exit_code == status, (result.exception, result.stdout, result.stderr)
-    return json.loads(result.stderr if status else result.stdout)
+    report = json.loads(result.stderr if status else result.stdout)
+    assert isinstance(report, dict)
+    return report
 
 
-def ledger(files: Path) -> list[dict]:
+def ledger(files: Path) -> list[dict[str, Any]]:
     return [
         json.loads(line)
         for line in (files / "out/ledger.jsonl").read_text(encoding="utf-8").splitlines()
@@ -171,13 +174,13 @@ def test_wal_write_between_pages_cannot_publish_mixed_sweep(
             ((i, f"A slit width {i}.") for i in range(1, 514)),
         )
 
-    retrieve = census.retrieve_passages
+    from chatty.rag.retrieval import retrieve_passages
 
-    def mutate(*args, **kwargs):
+    def mutate(*args: Any, **kwargs: Any) -> dict[str, Any]:
         if kwargs["offset"] == 512:
             with sqlite3.connect(db_path) as writer:
                 writer.execute("DELETE FROM chunks WHERE id=1")
-        return retrieve(*args, **kwargs)
+        return retrieve_passages(*args, **kwargs)
 
     monkeypatch.setattr(census, "retrieve_passages", mutate)
     error = run(census_files, status=5)
@@ -196,7 +199,7 @@ def test_concurrent_reindex_while_model_screens_does_not_publish_stale_ledger(
     with sqlite3.connect(census_files / "corpus/sqlite/litkit.sqlite3") as db:
         db.execute("PRAGMA journal_mode=WAL")
 
-    async def change_source(*args):
+    async def change_source(*_args: object) -> census.Decision:
         with sqlite3.connect(census_files / "corpus/sqlite/litkit.sqlite3") as db:
             db.execute("UPDATE chunks SET text='Corrected slit width is 10 mm.' WHERE id=1")
         return census.Decision(rows=[], reason="Out of scope.")
