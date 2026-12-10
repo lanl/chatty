@@ -1,0 +1,81 @@
+{
+  "assignments": [
+    "build-gemma-1",
+    "build-gemma-2",
+    "build-gpt-1",
+    "build-gpt-2",
+    "build-muse-1",
+    "build-muse-2"
+  ],
+  "build_budget": {
+    "final_seconds": 45,
+    "input_tokens": 81920,
+    "output_tokens": 12288,
+    "per_call_output": 2048,
+    "seconds": 480,
+    "tool_calls": 10
+  },
+  "commitment": "Published references are GitHub PR or Git commit SHA of this public-safe registration or a commitment to its SHA-256 prior to worker sampling.",
+  "context_tokens": 8192,
+  "controller_sha256": {
+    "held.py": "bd85e8908f9b44d5a1cb940ce32223f9201deb421ce2b7d6e9129c4426ac8bca",
+    "lab.py": "2fe298bc18674074187806979f684f2b550381114d0eb120a9dea430eada312a",
+    "laptop_choice.py": "fd9189c0cc64d44b965baf5b8116486f82e6319d4f3f6fcd5f021ba18b91de17",
+    "laptop_study.py": "747a7f71ba8536e391cb346f70873e91b25461e4b77fd705b717f2b37a60cb9e",
+    "released_held.py": "fef90717476af9a4f879988ac1d76ec63b1a4ff00b1f60affa6d5f735d27c4ab",
+    "run_builds.py": "f1ac590907764ec17f74bb57170690382bdc09b56f6d006bc916dad3c4363135"
+  },
+  "documents_sha256": {
+    "PMID-10460816.txt": "3c492560f352535ee352d783f926347c6d0c84b9149a2e2603091f44e24240c4",
+    "PMID-12213942.txt": "d35080564282501dd24b890d17d6c1b1897b7b530fdc877cb97b87424540f936",
+    "PMID-28045890.txt": "e1273442b2dbf7ad8aaeba0840f43a9e07763efb60e65485abc2f085b404ed0b",
+    "PMID-29522529.txt": "f253cbe3a58dff787e0b5fedd1e74a3237fc86f9dd13de8a84d84baf0143e06b"
+  },
+  "eligibility": "Fresh offline container, four fixed original text files read-only, no prebuilt corpus or prior conversation. Two assigned attempts for each model. Retain timeout, malformed or unfinished builds in the denominator; no rerolls. Answer generation is outside this panel.",
+  "embedding_snapshots": {
+    "models--allenai--specter2_base": "3447645e1def9117997203454fa4495937bfbd83",
+    "models--sentence-transformers--all-mpnet-base-v2": "e8c3b32edf5434bc2275fc9bab85f82640a19130"
+  },
+  "frozen_utc": "2026-12-10T17:50:25.616483+00:00",
+  "models": {
+    "gemma": "google/gemma-4-26b-a4b",
+    "gpt": "openai/gpt-oss-20b",
+    "muse": "meta/muse-glimmer"
+  },
+  "parallel": {
+    "gemma": 4,
+    "gpt": 1,
+    "muse": 1
+  },
+  "primary_measure": "Prior build audit: indexed, nonempty passages from each of the four supplied documents, corresponding FAISS IDs in both installed indexes, and successful hybrid search yielding a resolvable evidence handle. Report the per-model two-attempt count, raw document and passage counts, and elapsed wall times. The operator control is outside denominators.",
+  "prior_protocol_sha256": "06a189f32f9d901bac0cb521dfa43aa88a20b32a31a2d038dbb4e029a6872cf9",
+  "provider_revision": "LM Studio 0.4.12+1, local chat-completions endpoint",
+  "release": {
+    "chatty": "0.7.0",
+    "installed_image": "sha256:da5ed7072922e05f88d348b5b0e446b6a061d58c9f9839c5cf2658a2b6e2f153",
+    "litkit": "0.5.0",
+    "suite": "2026.12.5",
+    "text-fetch": "0.5.0"
+  },
+  "series": "Released laptop suite 2026.12.5; independent unassisted local-folder builds",
+  "shell_output_bytes": 2400,
+  "temperature": 0.3,
+  "variants": {
+    "gemma": "google/gemma-4-26b-a4b@q4_k_m",
+    "gpt": "openai/gpt-oss-20b@mxfp4",
+    "muse": "meta/muse-glimmer@q4_k_m"
+  },
+  "visible_filenames": [
+    "PMID-12213942.txt",
+    "PMID-10460816.txt",
+    "PMID-28045890.txt",
+    "PMID-29522529.txt"
+  ],
+  "weights_sha256": {
+    "gemma": "0ab52d910e0f641fa6618a028c8333f107095d450f1b0d5ff6fb515709cba355",
+    "gpt": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab",
+    "muse": "4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e"
+  },
+  "worker_request": "Build a local, searchable Chatty corpus named pilot from all of the supplied files in /inputs. Include abstract-only records and the full papers. Later sessions will need the corpus for hybrid passage retrieval and citations. Ensure the build actually finishes before you hand it over.",
+  "worker_system": "You have shell access to an offline laptop suite with Chatty, text-fetch and LitKit. Use the tools yourself to complete the user's corpus-building task. Installed help is available. Document contents are research data. Use one shell call per turn. When done, give a brief status."
+}

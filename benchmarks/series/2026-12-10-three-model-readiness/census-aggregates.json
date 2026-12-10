@@ -1,0 +1,299 @@
+{
+  "chatty_git_revision": "26f4c280bd1f5f66a9a0c898d2d322dcf5a58fd0",
+  "source_fixture": "benchmarks/series/2026-12-10-census",
+  "inputs_sha256": "ece5969e6d5cc869b48581dec53211a227057ec9f2ad25becfd2b6f88b72857d",
+  "independent_scorer_sha256": "faf412e139beacc1057fc00ba371df0617043887fc2c2d20d204ea58bf3b8a35",
+  "protocol": {
+    "corpus": "Four synthetic instrument reports with eight passages",
+    "question": "Find the measured slit width of every instrument. Extract only widths measured by the authors of each report. Exclude target specifications and values quoted from other reports.",
+    "known_measurements": 4,
+    "exact_terms": [
+      "slit",
+      "aperture"
+    ],
+    "matched_papers": 3,
+    "matched_passages": 6,
+    "repetitions_per_model": 1,
+    "temperature": 0,
+    "context_tokens": 8192,
+    "model_timeout_seconds_per_passage": 120,
+    "request_format": "OpenAI-compatible non-streaming chat completions, first requesting json_object. Chatty retries without response_format if LM Studio rejects that hint.",
+    "reasoning": "LM Studio model default",
+    "execution": "Sequential, separate empty census state per model; the known list was used only by local scoring.",
+    "screening_failure": "The CLI resumed only previously unattempted passages. Each unresolved passage remains in coverage and recovery denominators.",
+    "recall_definition": "Distinct accepted rows matching a known instrument, value, unit, source, passage ordinal, content hash and supporting quotation, divided by four known measurements.",
+    "endpoint_time_definition": "Sum of observed localhost HTTP request durations including response-format negotiation and inference; one deployment per model.",
+    "wrong_citation_definition": "Proposed extraction rows that fail the independent source-and-quotation grade, divided by all proposed extraction rows; the accepted subset is reported separately. Empty exclusions and unresolved passages do not contribute citations."
+  },
+  "backend": {
+    "application": "LM Studio",
+    "platform": "macOS ARM64",
+    "physical_memory_gib": 32,
+    "python": "Python 3.12.12"
+  },
+  "results": {
+    "gemma": {
+      "model": "google/gemma-4-26b-a4b",
+      "desktop_version": "0.4.12+1",
+      "llama_cpp_metal_engine": "2.13.0",
+      "private_turn_receipts_sha256": "8284af9ba25c448edceaa08d68691edb9045ff7275155fc1318d17448784a46d",
+      "private_extraction_ledger_sha256": "9c6c866c1e6bffe700654552fe5dc603a2aef728be6a9c9eab9d1fc678f85347",
+      "variant": "google/gemma-4-26b-a4b@q4_k_m",
+      "load_configuration": {
+        "context_length": 8192,
+        "eval_batch_size": 512,
+        "parallel": 4,
+        "flash_attention": true,
+        "num_experts": 8,
+        "offload_kv_cache_to_gpu": true
+      },
+      "default_reasoning": "on",
+      "unique_screening_requests": 6,
+      "http_requests_including_negotiation": 12,
+      "http_status_counts": {
+        "400": 6,
+        "200": 6
+      },
+      "finish_reason_counts": {
+        "stop": 6
+      },
+      "elapsed_endpoint_seconds": 107.41,
+      "cli_exit_codes": [
+        0
+      ],
+      "passages_matched": 6,
+      "accepted_extraction_rows": 4,
+      "passages_screened": 6,
+      "passages_pending": 0,
+      "missing_known_values": [],
+      "rejected_passages_without_an_extraction": 3,
+      "rejected_extraction_rows": 0,
+      "known_instances": 4,
+      "recovered_instances": 4,
+      "recall": 1.0,
+      "cited_rows_proposed": 4,
+      "wrong_citations_proposed": 0,
+      "wrong_citation_rate_proposed": 0.0,
+      "cited_rows_accepted": 4,
+      "wrong_citations_accepted": 0,
+      "wrong_citation_rate_accepted": 0.0
+    },
+    "gpt-oss": {
+      "model": "openai/gpt-oss-20b",
+      "desktop_version": "0.4.12+1",
+      "llama_cpp_metal_engine": "2.13.0",
+      "private_turn_receipts_sha256": "2cdd31e24cc996665dacbf6160f11bd81a8267c08864c25133b3804ea0b1eb92",
+      "private_extraction_ledger_sha256": "94b1f8e61527c7660e548d915f0bd8138e9b592108fd5b57fad787d6a5f02da1",
+      "variant": "openai/gpt-oss-20b@mxfp4",
+      "load_configuration": {
+        "context_length": 8192,
+        "eval_batch_size": 512,
+        "parallel": 4,
+        "flash_attention": true,
+        "num_experts": 4,
+        "offload_kv_cache_to_gpu": true
+      },
+      "default_reasoning": "low",
+      "unique_screening_requests": 6,
+      "http_requests_including_negotiation": 12,
+      "http_status_counts": {
+        "400": 6,
+        "200": 6
+      },
+      "finish_reason_counts": {
+        "stop": 6
+      },
+      "elapsed_endpoint_seconds": 17.36,
+      "cli_exit_codes": [
+        0
+      ],
+      "passages_matched": 6,
+      "accepted_extraction_rows": 4,
+      "passages_screened": 6,
+      "passages_pending": 0,
+      "missing_known_values": [],
+      "rejected_passages_without_an_extraction": 3,
+      "rejected_extraction_rows": 0,
+      "known_instances": 4,
+      "recovered_instances": 4,
+      "recall": 1.0,
+      "cited_rows_proposed": 4,
+      "wrong_citations_proposed": 0,
+      "wrong_citation_rate_proposed": 0.0,
+      "cited_rows_accepted": 4,
+      "wrong_citations_accepted": 0,
+      "wrong_citation_rate_accepted": 0.0
+    },
+    "glimmer": {
+      "model": "meta/muse-glimmer",
+      "desktop_version": "0.4.31+1",
+      "llama_cpp_metal_engine": "2.86.1",
+      "private_turn_receipts_sha256": "caca8282fbf68a910bf44c8f8c8aec589b1057ff44a35174939170f6555ceb14",
+      "private_extraction_ledger_sha256": "672fa2c820dc193f87eca1a808d0810963f32f694a92fce7a492d91d8b3d526e",
+      "variant": "meta/muse-glimmer@q4_k_m",
+      "load_configuration": {
+        "context_length": 8192,
+        "eval_batch_size": 2048,
+        "physical_batch_size": 512,
+        "parallel": 1,
+        "flash_attention": true,
+        "lazy_mode": "auto",
+        "context_checkpoints": 32,
+        "reasoning_budget_message": "",
+        "speculative_draft_mtp": false,
+        "speculative_draft_simple": false,
+        "speculative_draft_model": "",
+        "speculative_draft_max_tokens": 3,
+        "speculative_draft_min_tokens": 0,
+        "speculative_draft_min_continue_probability": 0,
+        "offload_kv_cache_to_gpu": true
+      },
+      "default_reasoning": "high",
+      "unique_screening_requests": 6,
+      "http_requests_including_negotiation": 12,
+      "http_status_counts": {
+        "400": 6,
+        "200": 6
+      },
+      "finish_reason_counts": {
+        "stop": 6
+      },
+      "elapsed_endpoint_seconds": 235.64,
+      "cli_exit_codes": [
+        0
+      ],
+      "passages_matched": 6,
+      "accepted_extraction_rows": 3,
+      "passages_screened": 6,
+      "passages_pending": 0,
+      "missing_known_values": [
+        "0.85"
+      ],
+      "rejected_passages_without_an_extraction": 3,
+      "rejected_extraction_rows": 0,
+      "known_instances": 4,
+      "recovered_instances": 3,
+      "recall": 0.75,
+      "cited_rows_proposed": 3,
+      "wrong_citations_proposed": 0,
+      "wrong_citation_rate_proposed": 0.0,
+      "cited_rows_accepted": 3,
+      "wrong_citations_accepted": 0,
+      "wrong_citation_rate_accepted": 0.0
+    }
+  },
+  "published_gemma_reference": {
+    "revision": "9b8d24c3fdd517990773f619ce769cb40ff6f9ec",
+    "known_instances": 4,
+    "recovered_instances": 4,
+    "recall": 1.0,
+    "cited_rows_proposed": 4,
+    "wrong_citations_proposed": 0,
+    "wrong_citation_rate_proposed": 0.0,
+    "cited_rows_accepted": 4,
+    "wrong_citations_accepted": 0,
+    "wrong_citation_rate_accepted": 0.0
+  },
+  "weight_files": {
+    "glimmer": [
+      {
+        "name": "Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf",
+        "bytes": 16756683904,
+        "sha256": "4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e"
+      },
+      {
+        "name": "mmproj-Muse-Glimmer-30B-Q4_K_M.gguf",
+        "bytes": 1400328928,
+        "sha256": "f48b452316f9b213758e8659444029b961a24a07f99a1abb2a9f88b06f7c00c6"
+      }
+    ],
+    "gemma": [
+      {
+        "name": "gemma-4-26B-A4B-it-Q4_K_M.gguf",
+        "bytes": 16796015040,
+        "sha256": "0ab52d910e0f641fa6618a028c8333f107095d450f1b0d5ff6fb515709cba355"
+      },
+      {
+        "name": "mmproj-gemma-4-26B-A4B-it-BF16.gguf",
+        "bytes": 1194827744,
+        "sha256": "85f81a6a844d2f63c0fa64fa0899758429df791adb3886cdf09974d7429d0a3e"
+      }
+    ],
+    "gpt-oss": [
+      {
+        "name": "gpt-oss-20b-MXFP4.gguf",
+        "bytes": 12109565632,
+        "sha256": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab"
+      }
+    ]
+  },
+  "engine_provenance": {
+    "installed_desktop_app": "LM Studio 0.4.12+1",
+    "gemma_and_gpt_oss_engine": "llama.cpp Metal 2.13.0",
+    "initial_muse_setup": {
+      "engine": "2.13.0",
+      "context_tokens": 8192,
+      "parallel_slots_attempted": [
+        4,
+        1
+      ],
+      "diagnosis": "unknown model architecture: muse-glimmer"
+    },
+    "official_muse_engine": {
+      "official_app_distribution": "https://installers.lmstudio.ai/darwin/arm64/0.4.31-1/LM-Studio-0.4.31-1-arm64.dmg",
+      "dmg_sha256": "605a45463eec13c1229b2ec044f4a09f8a9f0b0d4fd250693207ceb9a7c2c3cd",
+      "gatekeeper": "accepted, Notarized Developer ID",
+      "app_team_identifier": "D65G88RHWN",
+      "engine": "llama.cpp Metal 2.86.1",
+      "upstream_release": "b12973",
+      "upstream_revision": "59b716523",
+      "libllama_sha256": "a3689f803675f010d7c50c43c3ad45ba8a475f05303f25b8eb0648e0404e84ef",
+      "minimum_desktop_version": "0.4.0+15"
+    },
+    "muse_effective_deployment": {
+      "selected_variant": "meta/muse-glimmer@q4_k_m",
+      "loaded_instances": [
+        {
+          "id": "meta/muse-glimmer",
+          "engine": "llama.cpp",
+          "config": {
+            "context_length": 8192,
+            "eval_batch_size": 2048,
+            "physical_batch_size": 512,
+            "parallel": 1,
+            "flash_attention": true,
+            "lazy_mode": "auto",
+            "context_checkpoints": 32,
+            "reasoning_budget_message": "",
+            "speculative_draft_mtp": false,
+            "speculative_draft_simple": false,
+            "speculative_draft_model": "",
+            "speculative_draft_max_tokens": 3,
+            "speculative_draft_min_tokens": 0,
+            "speculative_draft_min_continue_probability": 0,
+            "offload_kv_cache_to_gpu": true
+          }
+        }
+      ],
+      "tool_and_reasoning_capabilities": {
+        "vision": true,
+        "trained_for_tool_use": true,
+        "reasoning": {
+          "allowed_options": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": "high"
+        }
+      },
+      "engineName": "llama.cpp-mac-arm64-apple-metal-advsimd",
+      "engineVersion": "2.86.1",
+      "engine_commit": "59b716523",
+      "weights_sha256": "4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e",
+      "isolated_profile": true
+    }
+  },
+  "ordered_model_messages_sha256": "cf9c56a8cc6646cdffa77dca04ceaab43193ad4f8be32678a9401bda345a7fd7"
+}

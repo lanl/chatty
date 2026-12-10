@@ -1,0 +1,91 @@
+{
+  "registered_utc": "2026-12-10T17:49:29Z",
+  "public_plan_revision": "a45bced",
+  "harness_revision": "755d7f95d4945908044f898527fd47afff919250",
+  "release_registration_sha256": "5b92aca555f8e9c844a28d7c8580ec48d651f4a582629662c044741b28edc45a",
+  "laptop_spec_sha256": "4ff6e51e482b1055608acac19ed74b7870cb925313abb6d740fc80dec8e98b58",
+  "extension_driver_sha256": "a15c0383ffed11908cf18c5b46348358e63f05354932d4b062e0054c4a1ba420",
+  "workers": {
+    "gemma": {
+      "label": "Gemma 4 26B-A4B",
+      "model": "google/gemma-4-26b-a4b",
+      "variant": "google/gemma-4-26b-a4b@q4_k_m",
+      "weights_sha256": "0ab52d910e0f641fa6618a028c8333f107095d450f1b0d5ff6fb515709cba355",
+      "weights_file": "gemma-4-26B-A4B-it-Q4_K_M.gguf",
+      "context_length": 8192,
+      "parallel": 4
+    },
+    "gpt": {
+      "label": "GPT-OSS 20B",
+      "model": "openai/gpt-oss-20b",
+      "variant": "openai/gpt-oss-20b@mxfp4",
+      "weights_sha256": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab",
+      "weights_file": "gpt-oss-20b-MXFP4.gguf",
+      "context_length": 8192,
+      "parallel": 1
+    },
+    "muse": {
+      "label": "Muse-Glimmer-30B",
+      "model": "meta/muse-glimmer",
+      "variant": "meta/muse-glimmer@q4_k_m",
+      "weights_sha256": "4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e",
+      "weights_file": "Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf",
+      "context_length": 8192,
+      "parallel": 1
+    }
+  },
+  "model_block_order": [
+    "gemma",
+    "gpt",
+    "muse"
+  ],
+  "protocol": "Apply the original released-installer tool-choice and installed-ask drivers with the three registered workers. Run 24 choice trials then 12 installed ask trials per worker. Each panel inherits its prompts, evidence and tool budgets, timeouts, strict decoder and scoring. Deterministically shuffle by worker, task and repetition using the published schedule. Count all planned trials, including errors; no rerolls.",
+  "matrix": {
+    "questions": 6,
+    "repetitions": 2,
+    "workers": 3,
+    "arms": [
+      "shell",
+      "mcp",
+      "installed_ask"
+    ],
+    "trials": 108,
+    "temperature": 0.3,
+    "context": 8192,
+    "choice": {
+      "seconds": 150,
+      "input_tokens": 32768,
+      "output_tokens": 6144,
+      "per_call_output": 2048,
+      "tool_calls": 5,
+      "final_seconds": 45
+    },
+    "ask_seconds": 150
+  },
+  "release": "laptop-2026.12.5",
+  "chatty": "0.7.0",
+  "litkit": "0.5.0",
+  "text_fetch": "0.5.0",
+  "platform": "Docker Desktop Linux ARM64 on Apple M1 Max",
+  "provider": "LM Studio 0.4.12+1, local chat-completions endpoint",
+  "muse_catalog": {
+    "model_key": "meta/muse-glimmer",
+    "displayed_parameter_count": "28B",
+    "architecture": "muse-glimmer",
+    "trained_for_tool_use": false,
+    "reasoning_options": [
+      "on"
+    ],
+    "text_only_prompts": true
+  },
+  "grading": "Reuse frozen source references, questions, correct archived blinded adjudications for identical packets, and the original released_installer_report.py reducer. An independent grader adjudicates novel blinded packets against the original documents without model, repetition or tool-arm labels.",
+  "source_index": "Reuse the December 10 operator-built managed index, after verifying its full tree hash and matching passage map. The six fresh autonomous build attempts are a separate panel.",
+  "installed_image": "sha256:da5ed7072922e05f88d348b5b0e446b6a061d58c9f9839c5cf2658a2b6e2f153",
+  "mcp_image": "sha256:e2df3e6f371bef8ff0ef749d0687e8c04120521cb7bcab459c18c80ef66885cd",
+  "index_sha256": "8a47a277e192f175dc31a96732ff1a1a29973ac15254bdf05cccff7b2e4a8770",
+  "handles_sha256": "a992551496d06c388b6a949085121d313f7be804a47c596ff26afe1d3335da06",
+  "questions_sha256": "9892aa0ea068da303c551ca7b308f27ef9a3c1e3b02f7f92f4c747c8642d5b39",
+  "references_sha256": "4c8fef6626ac648b6217df45a729b28a1fca8a12cc22c5a6bcf2efb4af864b90",
+  "installer_sha256": "131d69dff12952258eda76fd985d0e6025308577e7cf9e63a0efa7c6824927c2",
+  "manifest_sha256": "9f87e9676090ff2c8963e078541bb50795c42ee57be8e816e59ca78dd367f302"
+}

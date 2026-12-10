@@ -1,0 +1,161 @@
+{
+  "registration_sha256": "8c78872ed8ae8151f67986c7a58c497e1b1d8349d9d16dd0dce46bbdef7ca049",
+  "controllers_sha256": {
+    "run_builds.py": "f1ac590907764ec17f74bb57170690382bdc09b56f6d006bc916dad3c4363135",
+    "released_held.py": "fef90717476af9a4f879988ac1d76ec63b1a4ff00b1f60affa6d5f735d27c4ab",
+    "run_muse.py": "29ade62512584839f78903eac5eed48e22cfa826314b8f709c722533cfa0c57e"
+  },
+  "muse_provider_amendment_sha256": "cc03e3b8f5957b7d0e796a9bee0040562b9b480018919bb8142416cee05875d1",
+  "observed_providers": {
+    "gemma": {
+      "provider_revision": "LM Studio 0.4.12+1, local chat-completions endpoint",
+      "model": "google/gemma-4-26b-a4b",
+      "variant": "google/gemma-4-26b-a4b@q4_k_m",
+      "weights_sha256": "0ab52d910e0f641fa6618a028c8333f107095d450f1b0d5ff6fb515709cba355",
+      "context_length": 8192,
+      "parallel": 4
+    },
+    "gpt": {
+      "provider_revision": "LM Studio 0.4.12+1, local chat-completions endpoint",
+      "model": "openai/gpt-oss-20b",
+      "variant": "openai/gpt-oss-20b@mxfp4",
+      "weights_sha256": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab",
+      "context_length": 8192,
+      "parallel": 1
+    },
+    "muse": {
+      "provider_revision": "LM Studio 0.4.31+1 (isolated official desktop), llama.cpp Apple Metal 2.86.1 (b12973, 59b716523), local chat-completions endpoint",
+      "model": "meta/muse-glimmer",
+      "variant": "meta/muse-glimmer@q4_k_m",
+      "weights_sha256": "4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e",
+      "context_length": 8192,
+      "parallel": 1
+    }
+  },
+  "operator_control": {
+    "audit": "passed",
+    "documents": 4,
+    "passages": 110,
+    "paper_vectors": 4,
+    "passage_vectors": 110,
+    "wall_seconds_including_audit": 277.23
+  },
+  "attempts": [
+    {
+      "assignment": "build-gemma-1",
+      "model": "gemma",
+      "repetition": 1,
+      "worker_started": true,
+      "status": "completed",
+      "audit": "failed",
+      "indexed_input_documents": 0,
+      "indexed_nonempty_passages": 0,
+      "audited_paper_vectors": null,
+      "audited_passage_vectors": null,
+      "resolvable_hybrid_hit_verified": null,
+      "shell_actions": 10,
+      "worker_final_seconds": 82.74,
+      "wall_seconds_including_audit": 83.76
+    },
+    {
+      "assignment": "build-gemma-2",
+      "model": "gemma",
+      "repetition": 2,
+      "worker_started": true,
+      "status": "completed",
+      "audit": "failed",
+      "indexed_input_documents": 0,
+      "indexed_nonempty_passages": 0,
+      "audited_paper_vectors": null,
+      "audited_passage_vectors": null,
+      "resolvable_hybrid_hit_verified": null,
+      "shell_actions": 10,
+      "worker_final_seconds": 61.84,
+      "wall_seconds_including_audit": 63.04
+    },
+    {
+      "assignment": "build-gpt-1",
+      "model": "gpt",
+      "repetition": 1,
+      "worker_started": true,
+      "status": "completed",
+      "audit": "passed",
+      "indexed_input_documents": 4,
+      "indexed_nonempty_passages": 110,
+      "audited_paper_vectors": 4,
+      "audited_passage_vectors": 110,
+      "resolvable_hybrid_hit_verified": true,
+      "shell_actions": 4,
+      "worker_final_seconds": 188.77,
+      "wall_seconds_including_audit": 193.77
+    },
+    {
+      "assignment": "build-gpt-2",
+      "model": "gpt",
+      "repetition": 2,
+      "worker_started": true,
+      "status": "completed",
+      "audit": "passed",
+      "indexed_input_documents": 4,
+      "indexed_nonempty_passages": 110,
+      "audited_paper_vectors": 4,
+      "audited_passage_vectors": 110,
+      "resolvable_hybrid_hit_verified": true,
+      "shell_actions": 4,
+      "worker_final_seconds": 184.08,
+      "wall_seconds_including_audit": 188.64
+    },
+    {
+      "assignment": "build-muse-1",
+      "model": "muse",
+      "repetition": 1,
+      "worker_started": true,
+      "status": "error",
+      "audit": "failed",
+      "indexed_input_documents": 0,
+      "indexed_nonempty_passages": 0,
+      "audited_paper_vectors": null,
+      "audited_passage_vectors": null,
+      "resolvable_hybrid_hit_verified": null,
+      "shell_actions": 10,
+      "worker_final_seconds": null,
+      "wall_seconds_including_audit": 277.04
+    },
+    {
+      "assignment": "build-muse-2",
+      "model": "muse",
+      "repetition": 2,
+      "worker_started": true,
+      "status": "error",
+      "audit": "failed",
+      "indexed_input_documents": 0,
+      "indexed_nonempty_passages": 0,
+      "audited_paper_vectors": null,
+      "audited_passage_vectors": null,
+      "resolvable_hybrid_hit_verified": null,
+      "shell_actions": 10,
+      "worker_final_seconds": null,
+      "wall_seconds_including_audit": 252.32
+    }
+  ],
+  "by_model": {
+    "gemma": {
+      "assigned": 2,
+      "worker_started": 2,
+      "audits_passed": 0,
+      "runtime_unavailable": 0
+    },
+    "gpt": {
+      "assigned": 2,
+      "worker_started": 2,
+      "audits_passed": 2,
+      "runtime_unavailable": 0
+    },
+    "muse": {
+      "assigned": 2,
+      "worker_started": 2,
+      "audits_passed": 0,
+      "runtime_unavailable": 0
+    }
+  }
+}

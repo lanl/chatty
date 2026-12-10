@@ -2,19 +2,21 @@
 
 ## Results by workflow
 
-The latest release benchmark ran **72 trials on laptop suite 2026.12.5** (Chatty 0.7.0, Linux ARM64). The installed tools rebuilt the index from the seven original documents. Gemma 4 and GPT-OSS 20B each received six familiar questions twice per condition. Each verified final required a complete answer with supporting citations or a justified abstention. [Release study, methods and per-task scores](series/2026-12-10-released-installer/) · [Preregistration](https://github.com/lanl/chatty/blob/60c723b746badd630d6eb1afc22dab298fad7eac/benchmarks/series/2026-12-10-released-installer/registration.json)
+The latest agent-readiness benchmark ran **108 trials on the released laptop suite 2026.12.5** (Chatty 0.7.0, Linux ARM64). Each model received the same six familiar questions twice per interface using an operator-built index of seven documents. A verified final required a complete source-supported answer or a justified abstention. [Three-model study and per-task results](series/2026-12-10-three-model-readiness/)
 
-| On the released suite | Gemma 4 | GPT-OSS 20B |
-| --- | ---: | ---: |
-| Verified finals with shell access and installed CLI | **9/12** | **3/12** |
-| Verified finals with shell and optional MCP search and source inspection | **10/12** | **10/12** |
-| Verified finals when assigned the stock `chatty ask` command, which retrieved its own evidence | **10/12** | **7/12** |
+| Workflow | Gemma 4 | GPT-OSS 20B | Glimmer |
+| --- | ---: | ---: | ---: |
+| Shell and installed CLI · verified finals | 9/12 | 3/12 | 2/12 |
+| Shell with optional MCP search and source inspection · verified finals | 8/12 | **12/12** | 5/12 |
+| Assigned stock `chatty ask` · verified finals | **10/12** | 7/12 | **8/12** |
+| Build a searchable corpus from four local documents unaided · successful builds | 0/2 | 2/2 | 0/2 |
+| Development `chatty census` · known measurements recovered | 4/4 | 4/4 | 3/4 |
 
-With MCP offered, both models chose native search first in **12/12** trials each. With shell alone, neither successfully invoked a suite CLI. The choice comparison added the optional MCP SDK to the installer image. Across all 72 trials, the grader found **zero wrong citations among 57 scorable claims**. On the missing specification, stock `chatty ask` abstained all four times, but saw too little of the manual to verify any of those abstentions. [Tool use, citation errors and abstentions](series/2026-12-10-released-installer/#results)
+With optional MCP, Gemma, GPT-OSS and Glimmer successfully used native search in 12/12, 12/12 and 11/12 trials. With shell alone, none successfully invoked a suite CLI. Across all 108 assignments, the grader found zero wrong citations among 70 scorable claims. All six assigned `chatty ask` attempts on the missing specification returned insufficient evidence, with too little source coverage to justify the abstention. [Verified answers and tool use](series/2026-12-10-three-model-readiness/#released-installer-results)
 
-**Building a corpus unaided.** The latest build retest used a development revision that shipped in 0.7.0. With revised CLI help, GPT-OSS passed the four-document build audit in **2/2** attempts and Gemma in **1/2**, up from **0/2** each. Each model verified **1/4** answers in a separate diagnostic using an operator-prepared PubMed index. [Build retest](series/2026-12-09-local-folder-build/) · [PubMed diagnostic](series/2026-12-09-agent-readiness/)
+Glimmer required a newer LM Studio runtime. Its native output parser rejected ten shell finals, and every MCP trial experienced a provider timeout. Six of those MCP trials still produced a parseable final. The local-folder build and the one-run-per-model development census used separate fixtures. All three models screened all six census passages and made zero incorrect citations in their proposed rows. [Runtime diagnostics](series/2026-12-10-three-model-readiness/#runtime-and-answer-format) · [Build audit](series/2026-12-10-three-model-readiness/#unaided-local-folder-builds) · [Census results](series/2026-12-10-three-model-readiness/#development-census-fixture)
 
-The December 9 development studies also report the earlier MCP comparison and GPT-OSS's **12/12** source-inspection result. The December 8 fixed-evidence comparison measured answer generation with identical input passages. [Source inspection](series/2026-12-09-source-inspection/) · [Fixed evidence](series/2026-12-08-laptop-followups/#fixed-evidence-results)
+The earlier 72-trial release study provides a separate sample on the same six questions. The December 9 studies document earlier source-inspection, corpus-build and build-to-answer results. [Earlier released-installer sample](series/2026-12-10-released-installer/) · [Source inspection](series/2026-12-09-source-inspection/) · [Local-folder builds](series/2026-12-09-local-folder-build/) · [PubMed build-to-answer diagnostic](series/2026-12-09-agent-readiness/)
 
 <!-- series-index:start (generated by benchmarks/series_index.py; do not edit) -->
 ## Series index
@@ -24,6 +26,7 @@ The latest release is laptop suite 2026.12.5 with Chatty 0.7.0. The newest serie
 | Series | Date | Suite versions | Model | Interface measured | Headline outcome | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | [2026-12-10-census](series/2026-12-10-census/) | 2026-12-10 | Chatty 0.7.0+9b8d24c (development build awaiting release), LitKit unused and text-fetch unused | Gemma 4 26B A4B | chatty census, exact search, configured endpoint and local citation checks | 4/4 known instrument measurements recovered, 0/4 wrong citations among proposed and accepted rows | exploratory |
+| [2026-12-10-three-model-readiness](series/2026-12-10-three-model-readiness/) | 2026-12-10 | Chatty 0.7.0, LitKit 0.5.0 and text-fetch 0.5.0 (laptop suite 2026.12.5) | Gemma 4 26B-A4B, GPT-OSS 20B and Muse-Glimmer | Released CLI and MCP retrieval, assigned chatty ask, and unaided local-folder builds. Separate development census on 26f4c280. | Verified finals out of 12 (shell, optional MCP, assigned ask). Gemma 9, 8, 10. GPT-OSS 3, 12, 7. Glimmer 2, 5, 8. Successful local-folder builds out of two each were 0, 2 and 0. | current |
 | [2026-12-10-released-installer](series/2026-12-10-released-installer/) | 2026-12-10 | Chatty 0.7.0, LitKit 0.5.0 and text-fetch 0.5.0 (laptop suite 2026.12.5) | Gemma 4 26B-A4B (Q4_K_M) and GPT-OSS 20B (MXFP4) | Stock installed chatty ask with live hybrid retrieval. Shell and installed CLI with or without native MCP search and source inspection on an image augmented with the MCP extra. | Verified finals out of 12 per condition: Gemma 9/12 with shell, 10/12 with optional MCP, 10/12 with assigned chatty ask. GPT-OSS 3/12, 10/12 and 7/12, respectively. | current |
 | [2026-12-09-source-inspection](series/2026-12-09-source-inspection/) | 2026-12-09 | Chatty 0.6.0+14cf827 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | GPT-OSS 20B (MXFP4) | Shell and optional native MCP search and source inspection | 12/12 verified on six familiar questions answered twice, including both abstentions. Zero jobs had a wrong citation. The separate positive control passed 1/1. | current |
 | [2026-12-09-local-folder-build](series/2026-12-09-local-folder-build/) | 2026-12-09 | Chatty 0.6.0+35124c5 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | Gemma 4 26B-A4B (Q4_K_M) and GPT-OSS 20B (MXFP4) | Unassisted CLI corpus construction from four local PubMed documents | After revised CLI help, GPT-OSS passed the build audit in 2/2 attempts and Gemma in 1/2. Both had passed 0/2 in the prior study. | current |

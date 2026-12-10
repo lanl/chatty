@@ -1,0 +1,44 @@
+{
+  "date_utc": "2026-12-10",
+  "workers": {
+    "gemma": "google/gemma-4-26b-a4b@q4_k_m",
+    "gpt": "openai/gpt-oss-20b@mxfp4",
+    "glimmer": "meta/muse-glimmer@q4_k_m"
+  },
+  "released_installer": {
+    "prior_registration": "../2026-12-10-released-installer/registration.json",
+    "suite": "laptop-2026.12.5",
+    "platform": "linux-arm64 on Apple M1 Max, Docker Desktop",
+    "installed_image": "sha256:da5ed7072922e05f88d348b5b0e446b6a061d58c9f9839c5cf2658a2b6e2f153",
+    "mcp_image": "sha256:e2df3e6f371bef8ff0ef749d0687e8c04120521cb7bcab459c18c80ef66885cd",
+    "index_sha256": "8a47a277e192f175dc31a96732ff1a1a29973ac15254bdf05cccff7b2e4a8770",
+    "handles_sha256": "a992551496d06c388b6a949085121d313f7be804a47c596ff26afe1d3335da06",
+    "questions_sha256": "9892aa0ea068da303c551ca7b308f27ef9a3c1e3b02f7f92f4c747c8642d5b39",
+    "references_sha256": "4c8fef6626ac648b6217df45a729b28a1fca8a12cc22c5a6bcf2efb4af864b90",
+    "tasks": 6,
+    "repetitions": 2,
+    "models": 3,
+    "arms": [
+      "shell and installed CLI",
+      "shell with native MCP search and source inspection",
+      "assigned stock chatty ask"
+    ],
+    "planned_trials": 108,
+    "context_tokens": 8192,
+    "temperature": 0.3,
+    "scoring": "Use the previous released-installer questions, prompts, per-arm budgets and answer criteria. Count every scheduled trial including unsuccessful tool calls, timeouts and missing answers. Adjudicate new cases against the sources with model, arm and repetition concealed. Report complete supported answers or justified abstentions per 12 trials, voluntary tool use and wrong-citation numerators and denominators. Do not pool the earlier 72 trials into these results."
+  },
+  "local_folder_build": {
+    "prior_study": "../2026-12-09-local-folder-build/",
+    "tasks": "Build a searchable corpus from the same four local documents, unaided, in a fresh workspace.",
+    "repetitions_per_model": 2,
+    "planned_attempts": 6,
+    "limits": "Use the original request and audit, ten shell actions, eight minutes per attempt. Report successful audits over all assigned attempts, with any runtime differences documented."
+  },
+  "census": {
+    "prior_fixture": "../2026-12-10-census/",
+    "study_type": "Exploratory repeat on the development census command.",
+    "metric": "Grade the per-model ledgers against the same four known measurements, including their instrument, passage, value and unit. Report recall and wrong cited rows with denominators.",
+    "repetitions_per_model": 1
+  }
+}

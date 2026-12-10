@@ -79,12 +79,33 @@ def verify_model(identity: str, weights: Path) -> Record:
                     actual = hashlib.file_digest(stream, "sha256").hexdigest()
                 if actual != SPEC["weights_sha256"][model]:
                     raise ValueError("GGUF weights do not match the selected model")
-                return {
+                receipt = {
                     "model": identity,
                     "variant": row["selected_variant"],
                     "config": instance["config"],
                     "weights_sha256": actual,
-                    "provider_revision": SPEC["provider_revision"],
+                }
+                expected = SPEC.get("registered_deployments", {}).get(model)
+                if expected is None:
+                    return {**receipt, "provider_revision": SPEC["provider_revision"]}
+                observed = {
+                    "engine": instance.get("engine"),
+                    "capabilities": row.get("capabilities"),
+                    "config": instance["config"],
+                }
+                if (
+                    row["key"] != identity
+                    or observed["config"].get("parallel") != expected["parallel"]
+                    or any(observed[key] != expected[key] for key in observed if key in expected)
+                ):
+                    raise ValueError("Loaded deployment differs from the registered configuration")
+                # The model catalog reports the engine family and configuration.
+                # Binary versions come from a separate control-plane measurement.
+                return {
+                    **receipt,
+                    "registered_provider_revision": expected["registered_provider_revision"],
+                    "observed_engine": observed["engine"],
+                    "observed_capabilities": observed["capabilities"],
                 }
     raise ValueError("Load the registered model at the registered context before sampling")
 
