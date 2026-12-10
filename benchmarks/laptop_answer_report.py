@@ -185,6 +185,7 @@ def summarize_arm(
         summary.update(first_choice=dict(first), retrieval=dict(routes))
         current = [row["result"] for row in rows if row["result"].get("choice_protocol")]
         if current:
+            summary["research_clarifications"] = sum("clarification_reason" in r for r in current)
             summary["synthesis_reasons"] = dict(
                 Counter(r["final_reason"] for r in current if "final_reason" in r)
             )

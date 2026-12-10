@@ -303,3 +303,133 @@ def test_research_and_final_account_for_the_schema_within_the_same_input_budget(
 
     body = final_request([{"role": "user", "content": "Measure."}], [], 6500)
     assert request_input_bound(body) > request_input_bound({"messages": body["messages"]})
+
+
+@pytest.mark.parametrize("repair", ["native", "repeats_text", "empty_response"])
+def test_one_tool_enabled_clarification_before_any_source_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repair: str
+) -> None:
+    import laptop_choice as worker
+    from discovery import CORPUS
+    from laptop_study import Provider, plan
+
+    calls: list[str] = []
+    modes: list[str] = []
+    tool_text = (
+        "<|start|>assistant<|channel|>commentary to=functions.shell<|constrain|>json"
+        '<|message|>{"command":"cat /inputs/fake.txt"}'
+    )
+    first = "" if repair == "empty_response" else tool_text
+    source_quote = "Empty the collector before resetting the event counter."
+
+    def shell(container: str, command: str, seconds: float, **options: Any) -> str:
+        assert container == "offline-worker" and options["cwd"] == CORPUS
+        assert 0 < seconds <= 105 and command == "cat /inputs/service.md"
+        calls.append(command)
+        return "exit 0\n" + source_quote
+
+    async def post(_provider: Provider, payload: dict[str, Any], **limits: int) -> httpx.Response:
+        mode = payload.get("tool_choice", "synthesis")
+        modes.append(mode)
+        assert limits["reserve_seconds"] == (0 if mode == "synthesis" else 45)
+        assert limits["reserve_output"] == (0 if mode == "synthesis" else 2048)
+        messages = payload["messages"]
+        assert tool_text not in str(messages) and "fake.txt" not in str(messages)
+        if len(modes) == 1:
+            msg: dict[str, Any] = {"content": first}
+        elif len(modes) == 2:
+            assert mode == "auto" and messages[-1]["content"] == worker.CLARIFY
+            if repair == "native":
+                msg = {
+                    "tool_calls": [
+                        {
+                            "id": "actual",
+                            "function": {
+                                "name": "shell",
+                                "arguments": '{"command":"cat /inputs/service.md"}',
+                            },
+                        }
+                    ]
+                }
+            else:
+                msg = {"content": tool_text}
+        else:
+            assert len(modes) == 3
+            if repair == "native":
+                assert mode == "auto" and any(
+                    m.get("role") == "tool" and source_quote in m["content"] for m in messages
+                )
+                msg = {
+                    "content": json.dumps(
+                        {
+                            "claims": [
+                                {
+                                    "statement": source_quote,
+                                    "source": "service.md",
+                                    "quote": source_quote,
+                                }
+                            ]
+                        }
+                    )
+                }
+            else:
+                assert (
+                    mode == "synthesis" and "tools" not in payload and "response_format" in payload
+                )
+                msg = {"content": '{"claims":[]}'}
+        return httpx.Response(
+            200, request=httpx.Request("POST", "http://test"), json={"choices": [{"message": msg}]}
+        )
+
+    monkeypatch.setattr(worker, "shell", shell)
+    monkeypatch.setattr(Provider, "post", post)
+    job = next(j for j in plan("choice", "gpt") if j["arm"] == "shell")
+    job["start_monotonic"] = time.monotonic()
+    asyncio.run(worker.bounded_job(job, "offline-worker", tmp_path, {}))
+    assert job["first_choice"] == ("answer" if first else "no_action")
+    assert job["clarification_reason"] == ("invalid_answer" if first else "missing_answer")
+    assert job["intermediate_answer"] == first
+    if repair == "native":
+        assert calls == ["cat /inputs/service.md"] and len(job["actions"]) == 1
+        assert job["answer"]["claims"][0]["quote"] == source_quote and "final_reason" not in job
+    else:
+        assert not calls and not job["actions"]
+        assert job["answer"] == {"claims": []} and job["final_reason"] == "invalid_answer"
+
+
+def test_final_tool_text_cannot_reopen_exhausted_research(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import laptop_choice as worker
+    from laptop_study import SPEC, Provider, plan
+
+    modes: list[str] = []
+
+    async def post(_provider: Provider, payload: dict[str, Any], **_limits: int) -> httpx.Response:
+        mode = payload.get("tool_choice", "synthesis")
+        modes.append(mode)
+        if mode == "auto":
+            msg: dict[str, Any] = {
+                "tool_calls": [
+                    {
+                        "id": "native",
+                        "function": {"name": "shell", "arguments": '{"command":"pwd"}'},
+                    }
+                ]
+            }
+        else:
+            msg = {"content": '{"tool_calls":[{"function":{"name":"shell","arguments":"pwd"}}]}'}
+        return httpx.Response(
+            200, request=httpx.Request("POST", "http://test"), json={"choices": [{"message": msg}]}
+        )
+
+    monkeypatch.setitem(SPEC["choice"], "tool_calls", 1)
+    monkeypatch.setattr(worker, "shell", lambda *_args, **_kwargs: "exit 0\n")
+    monkeypatch.setattr(Provider, "post", post)
+    job = next(j for j in plan("choice", "gpt") if j["arm"] == "shell")
+    job["start_monotonic"] = time.monotonic()
+    asyncio.run(worker.bounded_job(job, "offline-worker", tmp_path, {}))
+    assert modes == ["auto", "synthesis"] and len(job["actions"]) == 1
+    assert "clarification_reason" not in job and job["final_reason"] == "action_limit"
+    assert job["terminal_reason"] == "invalid_answer" and job["answer"] is None

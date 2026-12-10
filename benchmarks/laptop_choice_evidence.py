@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 from direct_search import shorten_exchange
 from laptop_study import BENCH, HANDLES, SOURCES, Record, request_input_bound
 
-PROTOCOL = "serial-retrieve-evidence-final-v1"
+PROTOCOL = "serial-retrieve-evidence-final-v2"
 FINAL_PREFIX = (
     "Research is finished. Answer the original question using the quoted tool results below. "
     "Copy each quote from its cited source. Include only claims supported by the evidence. "
@@ -121,6 +121,15 @@ def fit_evidence(
                     continue
             retained[index] = turn
     return render([retained[i] for i in sorted(retained)])
+
+
+def has_source_output(item: Record) -> bool:
+    if item["tool"] == "shell":
+        status, _, text = item["output"].partition("\n")
+        return status == "exit 0" and bool(text.strip())
+    if item["tool"] in {"retrieve", "read_source"}:
+        return any(p["text"].strip() for p in json.loads(item["output"])["passages"])
+    return False
 
 
 def displayed_handles(item: Record) -> list[str]:

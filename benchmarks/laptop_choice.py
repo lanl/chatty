@@ -21,6 +21,7 @@ from laptop_choice_evidence import (
     displayed_handles,
     final_request,
     fit_evidence,
+    has_source_output,
     quotes_grounded,
     request_evidence,
 )
@@ -51,6 +52,11 @@ Example using a fictional source:
 If the evidence is insufficient, return:
 {"claims":[]}"""
 FINAL = "Return your final answer now using the evidence you have."
+CLARIFY = (
+    "No source evidence or usable answer was returned. Use an available native tool to "
+    "inspect the originals in /inputs or the pilot corpus, then answer the question. "
+    "A tool invocation written as answer text does not run."
+)
 
 
 def check_choice_prompt(out: Path, inspect_sources: bool = False) -> None:
@@ -464,8 +470,20 @@ async def research(
         elif not quotes_grounded(answer, evidence):
             invalid = "ungrounded_answer"
         if invalid and not reason:
-            record["intermediate_answer"] = content
-            reason = invalid
+            record.setdefault("intermediate_answer", content)
+            limit = research_limit(provider, record["actions"])
+            if (
+                tools
+                and not limit
+                and "clarification_reason" not in record
+                and not any(has_source_output(item) for item in evidence)
+            ):
+                # Offer the native interface once without replaying or interpreting the text.
+                # A clarification consumes provider time and tokens but executes no action.
+                record["clarification_reason"] = invalid
+                turns.append([{"role": "user", "content": CLARIFY}])
+                continue
+            reason = limit or invalid
             continue
         record.update(
             raw_answer=content,
