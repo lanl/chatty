@@ -74,5 +74,25 @@
     "flash_attention": true,
     "num_experts": 8,
     "offload_kv_cache_to_gpu": true
+  },
+  "versions": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "chatty": "0.6.0+03bf683",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "suite": null,
+    "released": false,
+    "shipped_in": {
+      "chatty": "0.7.0",
+      "suite": "laptop-2026.12.5"
+    },
+    "interface": "assigned native retrieve() calling chatty retrieve --mode hybrid vs shell",
+    "derived_from": "Same Chatty main 03bf683 wheel (sha256 68967bfd) and LitKit/text-fetch 0.5.0 wheels as 2026-12-08-worked-retrieval. 03bf683 descends from the 0.6.0 release revision c69db97 and first shipped in 0.7.0."
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "model": "Gemma 4 26B A4B (Q4_K_M)",
+    "headline": "Registered: 0/54 verified (every answer was Markdown-fenced). Exploratory fence audit: search 5/27 vs shell 2/27 verified",
+    "status": "current"
   }
 }

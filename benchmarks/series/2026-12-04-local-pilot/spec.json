@@ -51,5 +51,21 @@
   "model_file_revisions": {
     "models--allenai--specter2_base": "3447645e1def9117997203454fa4495937bfbd83",
     "models--sentence-transformers--all-mpnet-base-v2": "e8c3b32edf5434bc2275fc9bab85f82640a19130"
+  },
+  "versions": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "chatty": "0.5.0",
+    "litkit": "0.4.0",
+    "text-fetch": "0.4.0",
+    "suite": "laptop-2026.12.3",
+    "released": true,
+    "interface": "shell with JSON-text actions; installed suite vs raw files",
+    "derived_from": "release_manifest_sha256 96e1d5b0 is the laptop-2026.12.3 manifest pinned in release/install.sh (commit 3392120); its release/sources.json (commit 3612d5b) lists Chatty 0.5.0 at d26d3cc, LitKit 0.4.0 and text-fetch 0.4.0, matching the registered projects."
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "model": "GPT-OSS 20B (MXFP4)",
+    "headline": "0/60 verified in both arms; the JSON-text action parser rejected nearly every turn, so this measured action formatting, not the suite",
+    "status": "superseded by 2026-12-04-native-tools"
   }
 }

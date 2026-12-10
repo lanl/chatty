@@ -53,5 +53,21 @@
     "models--sentence-transformers--all-mpnet-base-v2": "e8c3b32edf5434bc2275fc9bab85f82640a19130"
   },
   "tool_protocol": "native-functions",
-  "previous_series": "laptop-2026.12.3-local-gpt-oss-20b-pilot-1"
+  "previous_series": "laptop-2026.12.3-local-gpt-oss-20b-pilot-1",
+  "versions": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "chatty": "0.5.0",
+    "litkit": "0.4.0",
+    "text-fetch": "0.4.0",
+    "suite": "laptop-2026.12.3",
+    "released": true,
+    "interface": "shell with native function calls; installed suite vs raw files",
+    "derived_from": "release_manifest_sha256 96e1d5b0 is the laptop-2026.12.3 manifest pinned in release/install.sh (commit 3392120); its release/sources.json (commit 3612d5b) lists Chatty 0.5.0 at d26d3cc, LitKit 0.4.0 and text-fetch 0.4.0, matching the registered projects."
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "model": "GPT-OSS 20B (MXFP4)",
+    "headline": "0/60 verified in both arms; no suite-arm job invoked chatty, litkit or text-fetch (2/30 read the installed guide)",
+    "status": "superseded by 2026-12-08-worked-retrieval"
+  }
 }
