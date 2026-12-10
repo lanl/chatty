@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, TextIO
@@ -61,14 +61,33 @@ def _schema(path: Path | None) -> dict[str, str]:
     return fields
 
 
+@contextmanager
+def _watch_corpus(workspace: Path) -> Iterator[Callable[[], None]]:
+    # Keep this connection out of the transaction opened by evidence validation.
+    # Otherwise data_version is fixed at the start of that read snapshot in WAL mode.
+    path = _require_db(workspace)
+    identity = path.stat()
+    with closing(open_readonly_db(path)) as watch:
+        version = watch.execute("PRAGMA data_version").fetchone()[0]
+
+        def unchanged() -> None:
+            current = watch.execute("PRAGMA data_version").fetchone()[0]
+            if current != version or not os.path.samestat(identity, path.stat()):
+                raise StructuredCLIError(
+                    "stale_handle",
+                    "The corpus changed during the sweep. Rerun the census.",
+                    exit_code=EXIT_CONFLICT,
+                )
+
+        yield unchanged
+
+
 def _discover(state: sqlite3.Connection, workspace: Path, terms: list[str]) -> None:
     state.execute(
         "CREATE TEMP TABLE matches(handle TEXT PRIMARY KEY, paper TEXT, passage TEXT, chunk_id INTEGER)"
     )
     db_path = _require_db(workspace)
-    identity = db_path.stat()
     with closing(open_readonly_db(db_path)) as source:
-        version = source.execute("PRAGMA data_version").fetchone()[0]
         for term in terms:
             offset = 0
             while True:
@@ -89,14 +108,6 @@ def _discover(state: sqlite3.Connection, workspace: Path, terms: list[str]) -> N
                 if page["next_offset"] is None:
                     break
                 offset = page["next_offset"]
-        if source.execute("PRAGMA data_version").fetchone()[0] != version or not os.path.samestat(
-            identity, db_path.stat()
-        ):
-            raise StructuredCLIError(
-                "stale_handle",
-                "The corpus changed during the sweep. Rerun the census.",
-                exit_code=EXIT_CONFLICT,
-            )
 
 
 async def _screen(config: Config, question: str, schema: dict[str, str], text: str) -> Decision:
@@ -206,8 +217,10 @@ def _save(
     schema: dict[str, str],
     decision: Decision,
     screened_by: str,
+    unchanged: Callable[[], None],
 ) -> None:
     rows = _checked(workspace, handle, schema, decision)
+    unchanged()
     for row in rows:
         row["screened_by"] = screened_by
     state.execute("INSERT OR REPLACE INTO screens VALUES(?,?)", (handle, json.dumps(rows)))
@@ -220,6 +233,7 @@ def _decisions(
     schema: dict[str, str],
     stream: TextIO,
     cap: int | None,
+    unchanged: Callable[[], None],
 ) -> int:
     count = 0
     for i, line in enumerate(stream, 1):
@@ -241,12 +255,14 @@ def _decisions(
         if match is None:
             raise _invalid(f"Decision on line {i} names a passage outside the current sweep.")
         if match[0] is None:
-            _save(state, workspace, handle, schema, decision, "agent")
+            _save(state, workspace, handle, schema, decision, "agent", unchanged)
             count += 1
     return count
 
 
-def _export(state: sqlite3.Connection, out: Path, known: list[str] | None) -> dict[str, Any]:
+def _export(
+    state: sqlite3.Connection, out: Path, known: list[str] | None, unchanged: Callable[[], None]
+) -> dict[str, Any]:
     screened = accepted = rejected = uncertain = 0
     found: set[str] = set()
     targets = set(known or [])
@@ -275,6 +291,7 @@ def _export(state: sqlite3.Connection, out: Path, known: list[str] | None) -> di
                     )
                     + "\n"
                 )
+    unchanged()
     temp.replace(path)
     report: dict[str, Any] = {
         "passages_screened": screened,
@@ -326,47 +343,50 @@ async def census(
     if not dry_run:
         out.mkdir(parents=True, exist_ok=True)
     with (
+        _watch_corpus(workspace) as unchanged,
         _run_lock(out) if not dry_run else nullcontext(),
         closing(sqlite3.connect(out / "census.sqlite3" if not dry_run else "")) as state,
     ):
         if not dry_run:
             _setup(state, spec)
         _discover(state, workspace, phrases)
+        unchanged()
         matched, papers = state.execute(
             "SELECT count(*), count(DISTINCT paper) FROM matches"
         ).fetchone()
         report = {**spec, "passages_matched": matched, "papers_covered": papers, "dry_run": dry_run}
         if dry_run:
             return report
-        count = 0
-        if decisions:
-            with decisions.open(encoding="utf-8") as stream:
-                count = _decisions(state, workspace, fields, stream, max_passages)
-        if config.base_url.strip() and not candidates_only:
-            pending = state.execute(
-                "SELECT handle, passage FROM matches WHERE handle NOT IN (SELECT handle FROM screens) ORDER BY chunk_id"
-            )
-            for handle, passage in pending:
-                if max_passages == count:
-                    break
-                try:
-                    config.get_api_key()
-                except ValueError as exc:
-                    raise StructuredCLIError("invalid_config", str(exc)) from exc
-                # A crash after dispatch leaves an ambiguous endpoint outcome. Preserve
-                # that fact and require an agent decision instead of submitting twice.
-                state.execute("INSERT INTO screens VALUES(?,NULL)", (handle,))
-                state.commit()
-                try:
-                    decision = await _screen(config, question, fields, passage)
-                    _save(state, workspace, handle, fields, decision, config.model)
-                except StructuredCLIError:
-                    _export(state, out, targets)
-                    raise
-                count += 1
-        report.update(_export(state, out, targets))
-        report["passages_pending"] = matched - report["passages_screened"]
-        summary = out / ".report.json.tmp"
-        summary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        summary.replace(out / "report.json")
+        try:
+            count = 0
+            if decisions:
+                with decisions.open(encoding="utf-8") as stream:
+                    count = _decisions(state, workspace, fields, stream, max_passages, unchanged)
+            if config.base_url.strip() and not candidates_only:
+                with closing(
+                    state.execute(
+                        "SELECT handle, passage FROM matches WHERE handle NOT IN (SELECT handle FROM screens) ORDER BY chunk_id"
+                    )
+                ) as pending:
+                    for handle, passage in pending:
+                        if max_passages == count:
+                            break
+                        unchanged()
+                        try:
+                            config.get_api_key()
+                        except ValueError as exc:
+                            raise StructuredCLIError("invalid_config", str(exc)) from exc
+                        # A crash after dispatch leaves an ambiguous endpoint outcome. Preserve
+                        # that fact and require an agent decision instead of submitting twice.
+                        state.execute("INSERT INTO screens VALUES(?,NULL)", (handle,))
+                        state.commit()
+                        decision = await _screen(config, question, fields, passage)
+                        _save(state, workspace, handle, fields, decision, config.model, unchanged)
+                        count += 1
+        finally:
+            report.update(_export(state, out, targets, unchanged))
+            report["passages_pending"] = matched - report["passages_screened"]
+            summary = out / ".report.json.tmp"
+            summary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            summary.replace(out / "report.json")
         return report

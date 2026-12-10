@@ -136,6 +136,9 @@ def test_census_handles_interruption_and_incremental_index(
         assert run(files, "--dry-run")["passages_matched"] == 2 and not seen
         error = run(files, status=1)
         assert error["error"]["code"] == "endpoint_error"
+        interrupted = json.loads((files / "out/report.json").read_text())
+        assert interrupted["passages_screened"] == interrupted["needs_decision"] == 1
+        assert len(ledger(files)) == 2
         report = run(files)
         assert report["needs_decision"] == report["passages_pending"] == 1
         assert len(seen) == 2
@@ -153,3 +156,54 @@ def test_census_handles_interruption_and_incremental_index(
         assert report["needs_decision"] == 0 and report["passages_screened"] == 3
         assert len(seen) == 3 and seen[-1] == "New aperture report."
     assert len(set(seen)) == len(seen)
+
+
+def test_wal_write_between_pages_cannot_publish_mixed_sweep(
+    census_files: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.rag import census
+
+    db_path = census_files / "corpus/sqlite/litkit.sqlite3"
+    with sqlite3.connect(db_path) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executemany(
+            "INSERT INTO chunks(paper_id,ord,text) VALUES(1,?,?)",
+            ((i, f"A slit width {i}.") for i in range(1, 514)),
+        )
+
+    retrieve = census.retrieve_passages
+
+    def mutate(*args, **kwargs):
+        if kwargs["offset"] == 512:
+            with sqlite3.connect(db_path) as writer:
+                writer.execute("DELETE FROM chunks WHERE id=1")
+        return retrieve(*args, **kwargs)
+
+    monkeypatch.setattr(census, "retrieve_passages", mutate)
+    error = run(census_files, status=5)
+    assert error["error"]["code"] == "stale_handle"
+    assert not (census_files / "out/ledger.jsonl").exists()
+
+
+def test_concurrent_reindex_while_model_screens_does_not_publish_stale_ledger(
+    census_files: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.rag import census
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:8357/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
+
+    with sqlite3.connect(census_files / "corpus/sqlite/litkit.sqlite3") as db:
+        db.execute("PRAGMA journal_mode=WAL")
+
+    async def change_source(*args):
+        with sqlite3.connect(census_files / "corpus/sqlite/litkit.sqlite3") as db:
+            db.execute("UPDATE chunks SET text='Corrected slit width is 10 mm.' WHERE id=1")
+        return census.Decision(rows=[], reason="Out of scope.")
+
+    monkeypatch.setattr(census, "_screen", change_source)
+    assert run(census_files, status=5)["error"]["code"] == "stale_handle"
+    assert not (census_files / "out/ledger.jsonl").exists()
+    report = run(census_files, "--candidates-only")
+    assert report["passages_screened"] == report["needs_decision"] == 0
+    assert ledger(census_files)[0]["text"] == "Corrected slit width is 10 mm."
