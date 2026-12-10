@@ -456,6 +456,8 @@ Starting with Chatty 0.7.0, `chatty corpus create` places an `AGENTS.md` in the 
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 
+With `chatty retrieve --mode exact --json`, `total_matches` counts every matching passage. Pass `next_offset` as `--offset` until it is null. Semantic and hybrid searches return ranked shortlists.
+
 ### Warm retrieval across commands
 
 The first hybrid or semantic search starts a private local worker for the corpus.

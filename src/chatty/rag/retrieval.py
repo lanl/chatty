@@ -952,6 +952,26 @@ def _enrich_semantic_chunks(
     return hits
 
 
+def _exact_hit(row: sqlite3.Row, score: float) -> PassageHit:
+    return PassageHit(
+        chunk_id=int(row["chunk_id"]),
+        paper_id=_clean_int(row["paper_id"]),
+        chunk_ord=_clean_int(row["ord"]),
+        text=str(row["text"] or ""),
+        paper_title=_clean_str(row["title"]) or "",
+        pmcid=_clean_str(row["pmcid"]),
+        pmid=_clean_str(row["pmid"]),
+        doi=_clean_str(row["doi"]),
+        year=_clean_int(row["year"]),
+        source_path=_clean_str(row["source_path"]),
+        page=_clean_int(row["page"]),
+        section=_clean_str(row["section"]),
+        doc_id=_clean_str(row["doc_id"]),
+        score=score,
+        match_type="exact",
+    )
+
+
 def _exact_search_chunks(
     conn: sqlite3.Connection,
     query: str,
@@ -1044,39 +1064,82 @@ def _exact_search_chunks(
         score = _score_text_match(text, phrases, tokens)
         if score <= 0:
             continue
-        scored.append(
-            PassageHit(
-                chunk_id=int(row["chunk_id"]),
-                paper_id=_clean_int(row["paper_id"]),
-                chunk_ord=_clean_int(row["ord"]),
-                text=text,
-                paper_title=_clean_str(row["title"]) or "",
-                pmcid=_clean_str(row["pmcid"]),
-                pmid=_clean_str(row["pmid"]),
-                doi=_clean_str(row["doi"]),
-                year=_clean_int(row["year"]),
-                source_path=_clean_str(row["source_path"]),
-                page=_clean_int(row["page"]),
-                section=sec_val,
-                doc_id=_clean_str(row["doc_id"]),
-                score=score,
-                match_type="exact",
-            )
-        )
+        scored.append(_exact_hit(row, score))
 
     scored.sort(key=lambda h: (-h.score, h.chunk_id))
     return scored[:limit], warnings
 
 
+def _exact_page(
+    conn: sqlite3.Connection, query: str, section: str | None, limit: int, offset: int
+) -> tuple[list[PassageHit], list[str], int]:
+    """Count every lexical match, then reopen just the full rows for this page."""
+    paper_cols = _table_columns(conn, "papers")
+    chunk_cols = _table_columns(conn, "chunks")
+    warnings: list[str] = []
+    if section and "section" not in chunk_cols:
+        warnings.append(
+            "Corpus database has no 'chunks.section' column; using leading-heading heuristic for --section."
+        )
+
+    phrases, tokens = _parse_query(query)
+    terms = [term.lower() for term in (*phrases, *tokens)]
+    if not terms:
+        return [], warnings, 0
+
+    def matches(text: str | None) -> bool:
+        lowered = (text or "").lower()
+        return any(term in lowered for term in terms)
+
+    def score(text: str) -> float:
+        return _score_text_match(text, phrases, tokens)
+
+    conn.create_function("matches_query", 1, matches, deterministic=True)
+    conn.create_function("exact_score", 1, score, deterministic=True)
+    filters = ["matches_query(c.text)"]
+    if section:
+        has_section = "section" in chunk_cols
+
+        def matches_section(value: str | None, text: str | None) -> bool:
+            return _section_matches(section or "", value, text or "", has_section_col=has_section)
+
+        conn.create_function("matches_section", 2, matches_section, deterministic=True)
+        column = "c.section" if has_section else "NULL"
+        filters.append(f"matches_section({column}, c.text)")
+
+    # Only IDs and scores for matching rows enter the sort. The count comes from
+    # the same read snapshot even when an offset past the end gives an empty page.
+    sql = f"""
+        WITH matches AS MATERIALIZED (
+            SELECT c.id, exact_score(c.text) AS score FROM chunks c
+            JOIN papers p ON p.id = c.paper_id WHERE {" AND ".join(filters)}
+        ), page AS (
+            SELECT id, score FROM matches ORDER BY score DESC, id LIMIT ? OFFSET ?
+        )
+        SELECT totals.n, page.score, {_chunk_select_sql(chunk_cols)}, {_paper_select_sql(paper_cols)}
+        FROM (SELECT count(*) AS n FROM matches) totals
+        LEFT JOIN page ON 1 = 1
+        LEFT JOIN chunks c ON c.id = page.id LEFT JOIN papers p ON p.id = c.paper_id
+        ORDER BY page.score DESC, page.id
+    """
+    rows = conn.execute(sql, (min(limit, 2**63 - 1), min(offset, 2**63 - 1))).fetchall()
+    hits = [_exact_hit(row, row["score"]) for row in rows if row["chunk_id"] is not None]
+    return hits, warnings, int(rows[0]["n"])
+
+
 def _budgeted_passages(
-    conn: sqlite3.Connection, hits: list[PassageHit], max_chars: int | None
+    conn: sqlite3.Connection,
+    hits: list[PassageHit],
+    max_chars: int | None,
+    *,
+    contiguous: bool = False,
 ) -> tuple[list[dict[str, Any]], bool]:
     lengths = [len(hit.text) for hit in hits]
     truncated = max_chars is not None and sum(lengths) > max_chars
     if max_chars is not None and truncated:
         # Reserve up to half for whole complementary passages, in rank order.
         # Spend everything left on the highest ranks, including one prefix.
-        reserved = max_chars // 2
+        reserved = 0 if contiguous else max_chars // 2
         limits = [0] * len(hits)
         for i in range(1, len(hits)):
             if lengths[i] <= reserved:
@@ -1170,6 +1233,8 @@ def retrieve_passages(
     mode: str = "hybrid",
     section: str | None = None,
     limit: int = 30,
+    offset: int = 0,
+    for_prompt: bool = False,
     top_papers: int = 500,
     max_chars: int | None = None,
 ) -> dict[str, Any]:
@@ -1182,6 +1247,8 @@ def retrieve_passages(
         section=section,
         limit=limit,
         top_papers=top_papers,
+        offset=offset,
+        for_prompt=for_prompt,
         max_chars=max_chars,
     )[0]
 
@@ -1194,12 +1261,22 @@ def retrieve_passage_batch(
     mode: str = "hybrid",
     section: str | None = None,
     limit: int = 30,
+    offset: int = 0,
+    for_prompt: bool = False,
     top_papers: int = 500,
     max_chars: int | None = None,
 ) -> list[dict[str, Any]]:
     """Retrieve ordered, independent query results using one model load per stage."""
     if limit <= 0:
         raise _minimum_error("--limit", limit, 1, "a positive integer")
+    if offset < 0:
+        raise _minimum_error("--offset", offset, 0, "non-negative")
+    if offset and mode != "exact":
+        raise RetrievalError(
+            "invalid_argument",
+            "Use --mode exact to page through all matches.",
+            exit_code=EXIT_USAGE,
+        )
     if max_chars is not None and max_chars <= 0:
         raise _minimum_error("--max-chars", max_chars, 1, "a positive integer")
     if mode not in {"hybrid", "semantic", "exact"}:
@@ -1226,13 +1303,28 @@ def retrieve_passage_batch(
         with closing(open_readonly_db(db_path)) as conn:
             payloads = []
             for query in queries:
-                hits, warnings = _exact_search_chunks(conn, query, section=section, limit=limit)
+                total = None
+                if for_prompt:
+                    hits, warnings = _exact_search_chunks(conn, query, section=section, limit=limit)
+                else:
+                    hits, warnings, total = _exact_page(conn, query, section, limit, offset)
                 if vectors_pending:
                     warnings.append(
-                        "Vector indexing has not finished; returning exact passage matches."
+                        "Vector indexing has not finished; returning exact passage matches. Use --mode exact to continue paging."
                     )
                 payload = _passage_payload(
-                    conn, workspace, corpus, query, mode, section, limit, max_chars, hits, warnings
+                    conn,
+                    workspace,
+                    corpus,
+                    query,
+                    mode,
+                    section,
+                    limit,
+                    max_chars,
+                    hits,
+                    warnings,
+                    total=total,
+                    offset=offset,
                 )
                 if vectors_pending:
                     payload["effective_mode"] = "exact"
@@ -1394,8 +1486,13 @@ def _passage_payload(
     max_chars: int | None,
     final_hits: list[PassageHit],
     warnings: list[str],
+    *,
+    total: int | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
-    results, truncated = _budgeted_passages(conn, final_hits, max_chars)
+    results, truncated = _budgeted_passages(
+        conn, final_hits, max_chars, contiguous=total is not None
+    )
     payload: dict[str, Any] = {
         "corpus": corpus,
         "workspace": str(workspace),
@@ -1408,6 +1505,15 @@ def _passage_payload(
         "truncated": truncated,
         "results": results,
     }
+    if total is None:
+        if mode != "exact":
+            payload["result_scope"] = "ranked_shortlist"
+    else:
+        following = offset + len(results)
+        payload.update(
+            total_matches=total, offset=offset, next_offset=following if following < total else None
+        )
+        payload["truncated"] = truncated or following < total
     if warnings:
         payload["warnings"] = warnings
     return payload

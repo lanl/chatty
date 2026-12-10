@@ -183,8 +183,9 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
         limit: Limit = 10,
         max_chars: Budget = 8000,
         section: str | None = None,
+        offset: Annotated[int, Field(ge=0)] = 0,
     ) -> CallToolResult:
-        """Retrieve cited passages from the named corpus."""
+        """Retrieve cited passages. Exact search pages every match. Other modes rank a shortlist."""
         opts = [
             "--corpus",
             corpus,
@@ -192,6 +193,8 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
             mode,
             "--limit",
             str(limit),
+            "--offset",
+            str(offset),
             "--max-chars",
             str(max_chars),
         ]

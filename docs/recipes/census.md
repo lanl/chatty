@@ -14,7 +14,7 @@
 
 ## Route
 
-1. **Gather candidates.** For a new corpus, follow [build-corpus](build-corpus.md), expanding along references. Then search with `--mode exact` and several phrasings, including notation and synonyms. Do not rely on the default hybrid mode: it searches only a shortlist of papers.
+1. **Gather candidates.** For a new corpus, follow [build-corpus](build-corpus.md), expanding along references. Then search with `--mode exact` and several phrasings, including notation and synonyms. For each query, read `total_matches` and pass `next_offset` as `--offset` until it is null. Use `chatty cited-by HANDLE` for papers citing a source. The default hybrid mode is unsuitable for a census because it searches only a shortlist of papers.
 2. **Screen.** Sort candidates into real instances and papers that only mention one, first by title and abstract, then by full text for the survivors.
 3. **Tabulate.** Fill each row from the paper's Methods, Results or tables. Give each cell a handle. Record whether a value was measured or estimated in the paper, or taken from another paper.
 4. **Check recall** against the known list, if there is one.
@@ -38,5 +38,3 @@ A table with a handle in every cell, sorted into the user's categories, and a sh
 ## Needs
 
 - Batch screening with a model from an OpenAI-compatible endpoint (a future ADR).
-- Export of every match from exact search, not only the top `--limit`.
-- A "papers that cite X" query, and a LitKit release with the bibliography index.
