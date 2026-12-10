@@ -811,6 +811,7 @@ class TestRetrieveCLI:
         )
         assert hyb.exit_code == 0, (hyb.stdout, hyb.stderr)
         data = json.loads(hyb.stdout)
+        assert data["result_scope"] == "ranked_shortlist" and "next_offset" not in data
         assert data["results"][0]["chunk_id"] == 102
         assert data["results"][0]["match_type"] == "hybrid"
         assert data["results"][0]["handle"] == "pmcid:PMC1234567#chunk:2"
