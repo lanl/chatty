@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from chatty.cli_json import SUITE_EXIT_CODES
 from chatty.client.http import build_sync_client
 from chatty.client.openai_client import model_context_length
 from chatty.config import CHECK_KEY_FILE_MODE
@@ -25,12 +26,13 @@ if TYPE_CHECKING:
     from chatty.config import ConfigWithSources
 
 
-# Exit codes per ARCHITECTURE.md spec
+# Doctor exits with the suite-wide status of the error code each failure
+# matches, so it reads like every other command in the suite.
 EXIT_OK = 0
-EXIT_MISSING_CONFIG = 1
-EXIT_AUTH_FAILURE = 2
-EXIT_NETWORK_FAILURE = 3
-EXIT_API_INCOMPATIBLE = 4
+EXIT_MISSING_CONFIG = SUITE_EXIT_CODES["invalid_config"]  # 1
+EXIT_AUTH_FAILURE = SUITE_EXIT_CODES["auth_required"]  # 10
+EXIT_NETWORK_FAILURE = SUITE_EXIT_CODES["network_error"]  # 11
+EXIT_API_INCOMPATIBLE = SUITE_EXIT_CODES["endpoint_incompatible"]  # 12
 
 
 @dataclass

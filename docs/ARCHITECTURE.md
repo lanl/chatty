@@ -635,7 +635,7 @@ def doctor(verbose: bool = False):
 4. Authenticate with API key
 5. **Verify endpoint supports `/chat/completions`** (single-turn test request)
 
-If step 5 returns 404 or unexpected schema, doctor fails with exit code 4.
+If step 5 returns 404 or unexpected schema, doctor fails with exit code 12.
 
 **`doctor` Output (source attribution):**
 
@@ -661,13 +661,16 @@ All checks passed.
 Source attribution helps debug "works on laptop, fails in container" issues by revealing whether a value came from env var, config file, or default.
 
 **`doctor` Exit Codes:**
-| Code | Meaning |
-|------|---------|
-| 0 | OK |
-| 1 | Missing required config (base_url, api_key) |
-| 2 | Authentication failure |
-| 3 | Network/TLS failure |
-| 4 | API incompatibility (endpoint does not support `/chat/completions`) |
+
+Doctor exits with the suite-wide status of the error code that matches its failure (`SUITE_EXIT_CODES` in `cli_json.py`), so the numbers mean the same as in every other chatty, text-fetch and LitKit command.
+
+| Code | Suite code | Meaning |
+|------|------------|---------|
+| 0 | | OK |
+| 1 | `invalid_config` | Missing required config (base_url, api_key) or local retrieval setup |
+| 10 | `auth_required` | Authentication failure |
+| 11 | `network_error` | Network/TLS failure |
+| 12 | `endpoint_incompatible` | API incompatibility (endpoint does not support `/chat/completions`) |
 
 ## Data Flow
 

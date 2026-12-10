@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking:** `confirmation_required` now exits 8 instead of 2, so that each structured error code exits with the same status in Chatty, text-fetch and LitKit. Among structured errors, exit 2 now means only that the arguments need correcting. `chatty doctor` keeps its own diagnostic statuses. A refusal to delete a managed corpus whose directory resolves outside `corpora_dir` now reports `corrupt_corpus` instead of `invalid_argument`, still with exit 1. Scripts that branch on the old numbers should read `error.code` from the JSON error, or use the table in the agent guide (`chatty skill`). The bundled text-fetch and LitKit move to the same table.
+- **Breaking:** `confirmation_required` now exits 8 instead of 2, so that each structured error code exits with the same status in Chatty, text-fetch and LitKit. Among structured errors, exit 2 now means only that the arguments need correcting. A refusal to delete a managed corpus whose directory resolves outside `corpora_dir` now reports `corrupt_corpus` instead of `invalid_argument`, still with exit 1. Scripts that branch on the old numbers should read `error.code` from the JSON error, or use the table in the agent guide (`chatty skill`). The bundled text-fetch and LitKit move to the same table.
+- **Breaking:** `chatty doctor` exits with the suite's status for each failure: 10 (`auth_required`) instead of 2 for an authentication failure, 11 (`network_error`) instead of 3 for a connection or TLS failure, and 12 (`endpoint_incompatible`, a new status) instead of 4 when the endpoint does not serve `/chat/completions`. Exits 0 and 1 are unchanged. Scripts that check doctor's exit status or the `exit_code` in its `--json` report need the new numbers.
 
 ## [0.7.0] - 2026-12-09
 

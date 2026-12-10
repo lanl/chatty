@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from chatty import cli_json
+from chatty import cli_json, diagnostics
 from chatty.cli_json import EXIT_ERROR, SUITE_EXIT_CODES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,8 +113,35 @@ def test_agent_guide_table_matches_the_suite_table() -> None:
     assert documented, "The agent guide no longer has an exit table"
     assert {code: SUITE_EXIT_CODES.get(code) for code in documented} == documented
     # Every status chatty itself can exit with is documented.
-    chatty_statuses = {status for _, _, status in _call_sites()}
+    chatty_statuses = {status for _, _, status in _call_sites()} | set(DOCTOR.values())
     assert chatty_statuses <= set(documented.values())
+
+
+# chatty doctor writes a report instead of a structured error, but exits with
+# the suite status of the code each failure matches.
+DOCTOR_CODES = {
+    "EXIT_MISSING_CONFIG": "invalid_config",
+    "EXIT_AUTH_FAILURE": "auth_required",
+    "EXIT_NETWORK_FAILURE": "network_error",
+    "EXIT_API_INCOMPATIBLE": "endpoint_incompatible",
+}
+DOCTOR = {name: SUITE_EXIT_CODES[code] for name, code in DOCTOR_CODES.items()}
+
+
+def test_doctor_exits_with_the_suite_status_of_each_failure() -> None:
+    statuses = {
+        name: value
+        for name, value in vars(diagnostics).items()
+        if name.startswith("EXIT_") and name != "EXIT_OK"
+    }
+    assert statuses == DOCTOR, "Map each new doctor status to a suite code in DOCTOR_CODES"
+    assert statuses == {
+        "EXIT_MISSING_CONFIG": 1,
+        "EXIT_AUTH_FAILURE": 10,
+        "EXIT_NETWORK_FAILURE": 11,
+        "EXIT_API_INCOMPATIBLE": 12,
+    }
+    assert diagnostics.EXIT_OK == 0
 
 
 def test_text_fetch_uses_the_suite_table() -> None:
@@ -166,4 +193,5 @@ def test_statuses_are_not_renumbered() -> None:
         "auth_required": 10,
         "network_error": 11,
         "interrupted": 130,
+        "endpoint_incompatible": 12,
     }

@@ -90,10 +90,13 @@ Searches with zero matches succeed and report `total_returned: 0`. For a failed 
 | 6 | `offline_mode` | Use cached models and local indices. |
 | 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. When an `ask` report's `verification.code` is `insufficient_evidence`, search further or report the gap. |
 | 8 | `confirmation_required` | Confirm the intended operation with the user, then rerun with `--yes`. |
+| 10 | `auth_required` | Check the API key or credentials. |
+| 11 | `network_error` | Check the endpoint URL, network and TLS settings, then retry. |
+| 12 | `endpoint_incompatible` | Point Chatty at an OpenAI-compatible endpoint that serves `/chat/completions`. |
 
-text-fetch and LitKit exit with the same status for the same code. text-fetch also exits 9 for `rate_limited`, 10 for `auth_required`, 11 for `network_error` and 130 when interrupted.
+text-fetch and LitKit exit with the same status for the same code. text-fetch also exits 9 for `rate_limited` and 130 when interrupted.
 
-The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.
+The doctor command writes its report to stdout even when `ok` is false, and exits with the status of the code its failure matches: 0 when the checks pass, 1 for missing configuration or retrieval setup, 10 for an authentication failure, 11 for a connection or TLS failure and 12 when the endpoint does not serve `/chat/completions`. An unknown corpus produces a `not_found` error on stderr.
 
 ## Local document examples
 

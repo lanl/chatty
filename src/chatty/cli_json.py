@@ -80,6 +80,8 @@ SUITE_EXIT_CODES: dict[str, int] = {
     "auth_required": 10,
     "network_error": 11,
     "interrupted": 130,  # text-fetch, Ctrl-C
+    # chatty doctor: the endpoint does not serve /chat/completions.
+    "endpoint_incompatible": 12,
 }
 
 
