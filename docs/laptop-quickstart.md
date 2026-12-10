@@ -22,10 +22,9 @@ base_url = "http://127.0.0.1:1234/v1"
 model = "google/gemma-4-26b-a4b"
 api_key = "local"
 context_window = 8192
-reasoning_effort = "none"
 ```
 
-For an authenticated endpoint, use your provider’s model ID, base URL and `api_key_file` pointing to a file containing your key on its own line. On Linux or macOS, restrict access with `chmod 600 /path/to/your/key-file`. Set the context window to the loaded model’s limit and use its supported reasoning settings. [Endpoint configuration](../README.md#configuration)
+For an authenticated endpoint, use your provider’s model ID, base URL and `api_key_file` pointing to a file containing your key on its own line. On Linux or macOS, restrict access with `chmod 600 /path/to/your/key-file`. Set the context window to the loaded model’s limit. You can set `reasoning_effort` to override the endpoint’s default. [Endpoint configuration](../README.md#configuration)
 
 ```sh
 chatty ask "What were the Black Beauties in Los Alamos kitchens?" --corpus demo --mode exact --extractive
@@ -88,9 +87,9 @@ For a client that accepts an MCP configuration file, use an absolute command pat
 {"mcpServers":{"chatty":{"command":"/absolute/path/to/.venv/bin/chatty","args":["mcp","--corpus","manuals"]}}}
 ```
 
-Repeat `--corpus` to allow more names. Each call has a 120-second time limit, adjustable with `--timeout`. An administrator can add `--allow-writes` to expose creation, collection, missing-reference acquisition, indexing of documents under the corpus’s own sources directory, and deletion. The write tools preview by default and take a boolean confirmation to apply.
+Repeat `--corpus` to allow more names. Corpus operations have a default 120-second time limit. Set `--timeout SECONDS` to cap every tool call, including `ask`. An administrator can add `--allow-writes` to expose creation, collection, missing-reference acquisition, indexing of documents under the corpus’s own sources directory, and deletion. The write tools preview by default and take a boolean confirmation to apply.
 
-Add `--allow-ask` to expose an `ask` tool that answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint. Clients may run it without asking, because it changes no files, so enable it only for corpora whose text may go to that endpoint. For a slow model, raise `timeout_s` in `config.toml` (60 seconds by default) and keep `--timeout` above `timeout_s` plus the retrieval time.
+Add `--allow-ask` to expose an `ask` tool that answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint. Clients may run it without asking, because it changes no files, so enable it only for corpora whose text may go to that endpoint. By default, Chatty lets `ask` run until the model finishes or the client cancels. You can set `timeout_s` in `config.toml` to limit inference, and `--timeout` on the server to limit the entire call including retrieval.
 
 ## Advanced / Custom Pipelines
 

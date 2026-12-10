@@ -98,7 +98,7 @@ The client reads settings from Config, including:
     - api_key or api_key_file: Authentication
     - model: Model name to use
     - temperature: Sampling temperature
-    - timeout_s: Request timeout in seconds
+    - timeout_s: Optional inference timeout in seconds
     - ca_bundle, verify_tls: TLS settings
     - http_proxy: Proxy configuration
 """
@@ -129,6 +129,7 @@ MAX_RETRIES = 2
 RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 BASE_BACKOFF_SECONDS = 1.0
 MAX_RETRY_AFTER_SECONDS = 60
+DEFAULT_NETWORK_TIMEOUT = 60.0
 
 
 class ChattyClientError(Exception):
@@ -235,8 +236,17 @@ class OpenAIClient:
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create the HTTP client."""
         if self._client is None:
-            self._client = build_async_client(self.config, timeout=float(self.config.timeout_s))
+            self._client = build_async_client(
+                self.config, timeout=self.config.timeout_s or DEFAULT_NETWORK_TIMEOUT
+            )
         return self._client
+
+    def _generation_timeout(self) -> httpx.Timeout:
+        # Slow inference can wait indefinitely between bytes while connect,
+        # request-body writes and connection-pool acquisition stay bounded.
+        return httpx.Timeout(
+            self.config.timeout_s or DEFAULT_NETWORK_TIMEOUT, read=self.config.timeout_s
+        )
 
     def _get_headers(self) -> dict[str, str]:
         """Get request headers with authentication."""
@@ -406,7 +416,7 @@ class OpenAIClient:
                     continue
                 raise ChattyClientError(
                     f"Request timed out after {max_retries + 1} attempts. "
-                    f"Try increasing timeout_s (currently {self.config.timeout_s}s)."
+                    f"The HTTP transport reported {type(e).__name__}."
                 ) from e
 
         # Should not reach here, but just in case
@@ -450,7 +460,12 @@ class OpenAIClient:
         while True:
             try:
                 response = await self._request_with_retry(
-                    "POST", url, json=payload, headers=headers, max_retries=max_retries
+                    "POST",
+                    url,
+                    json=payload,
+                    headers=headers,
+                    max_retries=max_retries,
+                    timeout=self._generation_timeout(),
                 )
                 break
             except UnsupportedTokenParameter:
@@ -484,7 +499,7 @@ class OpenAIClient:
         headers = self._get_headers()
 
         async with httpx_sse.aconnect_sse(
-            client, "POST", url, json=payload, headers=headers
+            client, "POST", url, json=payload, headers=headers, timeout=self._generation_timeout()
         ) as event_source:
             # Check for errors before streaming
             if event_source.response.status_code == 401:
@@ -520,12 +535,7 @@ class OpenAIClient:
 
     async def models(self) -> list[str]:
         """List available models."""
-        url = f"{self.config.base_url}/models"
-        headers = self._get_headers()
-
-        response = await self._request_with_retry("GET", url, headers=headers)
-        data = response.json()
-
+        data = await self._model_metadata()
         return [model["id"] for model in data.get("data", [])]
 
     async def get_model_context_length(self, model: str) -> int | None:
@@ -542,18 +552,20 @@ class OpenAIClient:
         Raises:
             ChattyClientError: If the request fails.
         """
-        url = f"{self.config.base_url}/models"
-        headers = self._get_headers()
+        return model_context_length(await self._model_metadata(), model)
 
-        # Retrieval may be waiting for this budget. Bound the whole lookup, including retries.
+    async def _model_metadata(self) -> dict[str, Any]:
+        # A model list or context-window lookup should also bound retry delays.
+        timeout = self.config.timeout_s or DEFAULT_NETWORK_TIMEOUT
         try:
-            async with asyncio.timeout(self.config.timeout_s):
-                response = await self._request_with_retry("GET", url, headers=headers)
+            async with asyncio.timeout(timeout):
+                response = await self._request_with_retry(
+                    "GET", f"{self.config.base_url}/models", headers=self._get_headers()
+                )
         except TimeoutError as e:
-            raise APIError(
-                f"Context window lookup timed out after {self.config.timeout_s}s."
-            ) from e
-        return model_context_length(response.json(), model)
+            raise APIError(f"Model metadata lookup timed out after {timeout:g}s.") from e
+        data: dict[str, Any] = response.json()
+        return data
 
     async def close(self) -> None:
         """Close the HTTP client."""

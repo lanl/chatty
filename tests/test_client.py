@@ -1,5 +1,6 @@
 """Tests for OpenAI-compatible async client."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -449,6 +450,51 @@ class TestOpenAIClientErrors:
         await client.close()
 
 
+@pytest.mark.parametrize("stream", [True, False])
+async def test_generation_can_wait_for_the_endpoint_or_be_cancelled(
+    client: OpenAIClient, sample_messages: list[Message], stream: bool
+) -> None:
+    client.config.timeout_s = None
+    received = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed(request: httpx.Request) -> httpx.Response:
+        limits = request.extensions["timeout"]
+        assert limits["read"] is None
+        assert all(limits[key] == 60 for key in ("connect", "write", "pool"))
+        received.set()
+        await release.wait()
+        if stream:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                text='data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n',
+            )
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Done"}}]})
+
+    async def consume() -> str | None:
+        result = await client.chat(sample_messages, stream=stream)
+        if isinstance(result, AssistantMessage):
+            return result.content
+        return "".join([token async for token in result])
+
+    with respx.mock() as router:
+        router.post("https://api.test.com/v1/chat/completions").mock(side_effect=delayed)
+        for cancel in [True, False]:
+            received.clear()
+            task = asyncio.create_task(consume())
+            await asyncio.wait_for(received.wait(), 5)
+            assert not task.done()
+            if cancel:
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            else:
+                release.set()
+                assert await task == "Done"
+    await client.close()
+
+
 class TestOpenAIClientModels:
     """Tests for models endpoint."""
 
@@ -489,6 +535,21 @@ class TestOpenAIClientModels:
         respx.get("https://api.test.com/v1/models").respond(429, headers={"Retry-After": "60"})
         with pytest.raises(APIError, match="lookup timed out"):
             await client.get_model_context_length("unfamiliar")
+        await client.close()
+
+    @pytest.mark.parametrize("context", [True, False])
+    @respx.mock
+    async def test_metadata_deadline_with_unlimited_generation(
+        self, client: OpenAIClient, monkeypatch: pytest.MonkeyPatch, context: bool
+    ) -> None:
+        client.config.timeout_s = None
+        monkeypatch.setattr("chatty.client.openai_client.DEFAULT_NETWORK_TIMEOUT", 0.05)
+        respx.get("https://api.test.com/v1/models").respond(429, headers={"Retry-After": "60"})
+        with pytest.raises(APIError, match="metadata lookup timed out"):
+            if context:
+                await client.get_model_context_length("local")
+            else:
+                await client.models()
         await client.close()
 
     @respx.mock

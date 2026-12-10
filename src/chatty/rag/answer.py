@@ -324,8 +324,6 @@ async def _answer_from_sources(
     *,
     visible_text: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    if config.model == "meta/muse-glimmer" and config.reasoning_effort is None:
-        config = config.model_copy(update={"reasoning_effort": "low"})
     previous: dict[str, Any] | None = None
     try:
         async with answer_client(config) as client:

@@ -156,8 +156,8 @@ class Config(BaseSettings):
     reasoning_effort: str | None = None
     stream: bool = True
     system_prompt: str = "You are a helpful assistant."
-    timeout_s: int = Field(
-        default=60, validation_alias=AliasChoices("CHATTY_TIMEOUT", "CHATTY_TIMEOUT_S")
+    timeout_s: int | None = Field(
+        default=None, validation_alias=AliasChoices("CHATTY_TIMEOUT", "CHATTY_TIMEOUT_S")
     )
 
     @field_validator("context_window")
@@ -189,9 +189,9 @@ class Config(BaseSettings):
 
     @field_validator("timeout_s")
     @classmethod
-    def validate_timeout(cls, v: int) -> int:
+    def validate_timeout(cls, v: int | None) -> int | None:
         """Validate timeout is positive."""
-        if v <= 0:
+        if v is not None and v <= 0:
             raise ValueError("timeout_s must be positive")
         return v
 
@@ -296,7 +296,9 @@ class Config(BaseSettings):
             "temperature": str(self.temperature),
             "reasoning_effort": self.reasoning_effort or "(endpoint default)",
             "stream": str(self.stream),
-            "timeout_s": str(self.timeout_s),
+            "timeout_s": str(self.timeout_s)
+            if self.timeout_s is not None
+            else "(no generation deadline)",
             "show_timestamps": str(self.show_timestamps),
             "transcript_enabled": str(self.transcript_enabled),
             "transcript_path": self.transcript_path,
@@ -448,7 +450,9 @@ def format_config_with_sources(config_with_sources: ConfigWithSources) -> str:
             if len(config.system_prompt) > 40
             else config.system_prompt
         ),
-        "timeout_s": str(config.timeout_s),
+        "timeout_s": str(config.timeout_s)
+        if config.timeout_s is not None
+        else "(no generation deadline)",
         "show_timestamps": str(config.show_timestamps),
         "transcript_enabled": str(config.transcript_enabled),
         "transcript_path": config.transcript_path,

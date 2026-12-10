@@ -147,7 +147,7 @@ no_proxy = "localhost,127.0.0.1"                        # bypass proxy for these
 temperature = 0.2
 stream = true
 system_prompt = "You are a helpful assistant."
-timeout_s = 60
+# timeout_s = 300  # Optional inference deadline in seconds
 ```
 
 **Key Design Decisions:**
@@ -171,7 +171,7 @@ timeout_s = 60
 | `temperature` | `CHATTY_TEMPERATURE` | |
 | `stream` | `CHATTY_STREAM` | |
 | `system_prompt` | `CHATTY_SYSTEM_PROMPT` | |
-| `timeout_s` | `CHATTY_TIMEOUT`, `CHATTY_TIMEOUT_S` | First listed takes precedence |
+| `timeout_s` | `CHATTY_TIMEOUT`, `CHATTY_TIMEOUT_S` | Optional. First listed takes precedence |
 | `rag_workspace` | `CHATTY_RAG_WORKSPACE`, `LITKIT_WORKSPACE` | First listed takes precedence |
 
 **Naming convention:**
@@ -250,7 +250,7 @@ def _build_client(config: Config) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         verify=verify,
         proxies=proxies,
-        timeout=httpx.Timeout(config.timeout_s),
+        timeout=httpx.Timeout(config.timeout_s or 60),  # generation overrides the read timeout
     )
 ```
 

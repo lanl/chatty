@@ -437,7 +437,7 @@ Piped JSON output uses one compact line. Add `--provenance` to `corpus status --
 
 Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
 
-Ask the configured model one question with `chatty ask 'What were the Black Beauties?' --corpus demo --json`. The command sends the question and numbered passages to the configured endpoint, then checks each returned quotation locally against its cited passage. It accepts a bare JSON object or a single JSON Markdown block. An invalid reply or citation gets one correction attempt with the same evidence if it fits. The correction requests schema-constrained JSON when the endpoint supports it. Both attempts share the configured endpoint timeout. Each can generate up to a quarter of the context window, capped at 2,048 tokens. The JSON contains the numbered answer, its citations, and the same literal verification report used by `chatty verify`. Exit status 7 means a quotation failed verification or the retrieved passages supplied insufficient evidence. Scripts can read the report on stdout in either case. Use `--mode exact` for a keyword search or `--max-chars` to adjust the passage text budget. Each object in `citations` can be saved as one JSONL record for `chatty verify --claims`.
+Ask the configured model one question with `chatty ask 'What were the Black Beauties?' --corpus demo --json`. The command sends the question and numbered passages to the configured endpoint, then checks each returned quotation locally against its cited passage. It accepts a bare JSON object or a single JSON Markdown block. An invalid reply or citation gets one correction attempt with the same evidence if it fits. The correction requests schema-constrained JSON when the endpoint supports it. When you set an endpoint timeout, both attempts share it. Each can generate up to a quarter of the context window, capped at 2,048 tokens. The JSON contains the numbered answer, its citations, and the same literal verification report used by `chatty verify`. Exit status 7 means a quotation failed verification or the retrieved passages supplied insufficient evidence. Scripts can read the report on stdout in either case. Use `--mode exact` for a keyword search or `--max-chars` to adjust the passage text budget. Each object in `citations` can be saved as one JSONL record for `chatty verify --claims`.
 
 When a citation needs repair, Chatty retains the verified statements and asks the model to correct the citations for the remaining statements. The `repair.retained_supported_claims` list contains their original verified citation numbers. Read `verification.claims` for individual verdicts if a repair leaves any citation unresolved. For a table measurement, quote the cell value and copy its row and column labels. When a unit comes from the column heading, the report sets `measurement_unit_in_column` to true.
 
@@ -445,7 +445,7 @@ For factual questions that can be answered with source text, use `chatty ask 'Wh
 
 In extractive mode, exit 0 means every identified part passed both checks. Exit 7 can include verified excerpts for answered parts. Read `parts` for their citation numbers and `missing_parts` for what still needs evidence. Invalid model replies and endpoint failures have separate error codes. The local check establishes that a passage contains the quotation. The model still judges which population, outcome and time point answer the question.
 
-The model calls share `CHATTY_TIMEOUT_S`. If a local reasoning model exhausts its output budget before selecting IDs, set the endpoint’s supported reasoning level through `CHATTY_REASONING_EFFORT`. For Gemma 4 served by LM Studio, the laptop checks used `CHATTY_REASONING_EFFORT=none`. Ordinary `ask` defaults to `low` reasoning for `meta/muse-glimmer` so time remains to generate the cited answer. Explicit settings take precedence. Other models and extractive mode use the endpoint default when this setting is unset.
+Chatty waits for inference until the model finishes or you cancel. The endpoint chooses its reasoning level unless you set `reasoning_effort` or `CHATTY_REASONING_EFFORT`. To bound a job, set `timeout_s` in your configuration or `CHATTY_TIMEOUT_S` in its environment. For ordinary and extractive `ask`, the model calls share that deadline. For `census`, it applies per passage. Interactive chat uses the configured timeout between response reads. Connections, writes, pool acquisition and model metadata requests retain finite timeouts.
 
 When the ranked passages exceed `retrieve --max-chars`, Chatty reserves up to half the text budget for complete passages below the first hit. It considers them in rank order, skipping those too long for the reserve. It spends the rest from the top of the ranking and can include a prefix of one passage. Results retain their original ranks and citation handles. `chatty ask` also applies this policy when fitting the evidence to the model context, after accounting for instructions and space for the reply.
 
@@ -595,9 +595,9 @@ stream = true
 # System prompt (sets assistant behavior)
 system_prompt = "You are a helpful assistant."
 
-# Request timeout in seconds. CHATTY_TIMEOUT overrides TOML and takes
+# Optional inference timeout in seconds. CHATTY_TIMEOUT overrides TOML and takes
 # precedence over CHATTY_TIMEOUT_S when both environment variables are set.
-timeout_s = 60
+# timeout_s = 300
 
 # ===============================================================
 # TLS / NETWORK (for institutional endpoints)
