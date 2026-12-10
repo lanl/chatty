@@ -82,7 +82,7 @@ Searches with zero matches succeed and report `total_returned: 0`. For a failed 
 
 | Chatty exit | Code | Action |
 |---|---|---|
-| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus` | Inspect the message. Exact mode can query a valid database without LitKit. |
+| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus`, `invalid_config`, `endpoint_error`, `invalid_model_response` | Inspect the message. Exact mode can query a valid database without LitKit. For an `ask` endpoint or model error, run `chatty doctor` or answer from retrieved passages yourself. |
 | 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
 | 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
 | 4 | `index_not_built` | Index the source documents in the named corpus. |
