@@ -34,6 +34,12 @@ _QUOTED_FILE = re.compile(
 _FILE = re.compile(r"(?<![\w./-])(?:file:)?([\w./-]+" + _EXT + r")(?![\w/-]|\.\w)", re.I)
 
 
+def included_sources(directive: re.Match[str]) -> str:
+    return re.split(
+        r"\s+(?:(?:but\s+)?not|except|excluding)\b", directive[1], maxsplit=1, flags=re.I
+    )[0]
+
+
 def passage_id(hit: dict[str, Any]) -> str:
     return str(
         hit.get("evidence_handle")
@@ -105,7 +111,7 @@ def expand_named_file(
     directive = SOURCE_ONLY.search(question)
     exclusive = bool(
         directive
-        and _named_file(directive[1], hits) == name
+        and _named_file(included_sources(directive), hits) == name
         and not re.search(r"[?;]", question[: directive.start()])
     )
     with closing(open_readonly_db(_require_db(workspace))) as db:

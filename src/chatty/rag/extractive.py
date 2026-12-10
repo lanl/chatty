@@ -17,7 +17,7 @@ from chatty.client.openai_client import Message, OpenAIClient
 from chatty.config import Config
 from chatty.core.compression import estimate_messages_tokens
 from chatty.rag.answer import _response_allowance, answer_client, answer_window
-from chatty.rag.coverage import SOURCE_ONLY
+from chatty.rag.coverage import SOURCE_ONLY, included_sources
 from chatty.rag.models import is_offline_mode
 from chatty.rag.retrieval import (
     _parse_query,
@@ -146,9 +146,7 @@ class _SourceScope:
 def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> list[int] | None:
     if not directive:
         return None
-    phrase = re.split(
-        r"\s+(?:(?:but\s+)?not|except|excluding)\b", directive[1], maxsplit=1, flags=re.I
-    )[0]
+    phrase = included_sources(directive)
     named = _named_reports(papers, phrase, include_titles=True)
     # "Using only baseline data" describes a method. When a source-like
     # reference is explicit but unavailable, retain the empty allowlist.
