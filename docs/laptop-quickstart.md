@@ -81,7 +81,7 @@ Chatty stores SPECTER2 and all-MPNet-base-v2 in a shared Hugging Face cache unde
 
 Install the desktop integration from a checkout with `uv sync --locked --python 3.12 --extra mcp --extra index`. Create and index a named corpus with the same Chatty installation. The laptop suite doesn't include the `mcp` extra, so the integration needs a checkout.
 
-Download and open the [Chatty desktop extension](../integrations/chatty.mcpb?raw=1) in Claude Desktop. Select the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage.
+Download and open the [Chatty desktop extension](../integrations/chatty.mcpb?raw=1) in Claude Desktop. Select the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage. Its `ask` tool also answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint.
 
 For a client that accepts an MCP configuration file, use an absolute command path. This example limits the server to the corpus named `manuals`.
 

@@ -254,6 +254,25 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
             opts.extend(["--condition", condition])
         return await run(corpus, ["verify"], opts, handle)
 
+    async def ask(
+        corpus: str,
+        question: str,
+        mode: Mode = "hybrid",
+        max_chars: Budget = 16000,
+        extractive: StrictBool = False,
+    ) -> CallToolResult:
+        """Answer a question with Chatty's configured model and verify each cited quotation.
+
+        Retrieved passage text is sent to that model endpoint. Set extractive to answer with
+        verified source sentences or table cells and list unanswered parts separately. A
+        result marked as an error can still carry the full report when a claim or part lacks
+        evidence. Check its citations before relying on the answer.
+        """
+        opts = ["--corpus", corpus, "--mode", mode, "--max-chars", str(max_chars)]
+        if extractive:
+            opts.append("--extractive")
+        return await run(corpus, ["ask"], opts, question)
+
     async def refs(
         corpus: str,
         handle: str,
@@ -315,6 +334,8 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
         citation_graph,
     ):
         server.add_tool(tool, annotations=readonly)
+    # Asking reads the corpus but sends passages to the configured model endpoint.
+    server.add_tool(ask, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 
     if allow_writes:
 

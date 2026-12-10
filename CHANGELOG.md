@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `chatty mcp` serves an `ask` tool that runs `chatty ask`, with `extractive` for verified source excerpts. Like the other read-only tools it is available without `--allow-writes`, and it sends retrieved passages to Chatty's configured chat endpoint. The agent guide describes `chatty ask` and its report.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added
