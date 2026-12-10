@@ -163,3 +163,16 @@ def test_file_names_with_shared_suffixes(
     hits = retrieve_passages(root, "valley hatch", mode="exact")["results"]
     _, coverage = expand_named_file(root, question, hits, 1024)
     assert (coverage.document if coverage else None) == document
+
+
+def test_only_named_file_cannot_cite_a_competing_document(workspace: Path) -> None:
+    question = "Using only valley-compass.pdf, what does it say about the hatch?"
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]}
+        )
+        result = CliRunner().invoke(app, ["ask", question, "--mode", "exact", "--json"])
+    assert result.exit_code == 7, result.output
+    prompt = json.loads(json.loads(endpoint.calls[0].request.content)["messages"][-1]["content"])
+    assert {s["title"] for s in prompt["sources"]} == {"Valley compass"}
+    assert json.loads(result.stdout)["coverage"]["all_indexed_text_shown"]

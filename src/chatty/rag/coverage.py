@@ -22,6 +22,11 @@ from chatty.rag.retrieval import (
     _table_columns,
 )
 
+SOURCE_ONLY = re.compile(
+    r"\b(?:(?:use|using|cite|citing|consult|from|in)\s+(?:only|solely|exclusively)|"
+    r"(?:based|rely|relying)\s+(?:only|solely|exclusively)\s+on)\s+([^,;?!\n]+)",
+    re.I,
+)
 _EXT = r"\.(?:pdf|txt|md|xml|html?)"
 _QUOTED_FILE = re.compile(
     r"""(?P<q>["'`])(?:file:)?(?P<path>[^"'\n`]+?""" + _EXT + r")(?P=q)", re.I
@@ -97,12 +102,18 @@ def expand_named_file(
     name = _named_file(question, hits)
     if name is None:
         return hits, None
+    directive = SOURCE_ONLY.search(question)
+    exclusive = bool(
+        directive
+        and _named_file(directive[1], hits) == name
+        and not re.search(r"[?;]", question[: directive.start()])
+    )
     with closing(open_readonly_db(_require_db(workspace))) as db:
         db.execute("BEGIN")
         try:
             row = _resolve_paper_row(db, name)
         except RetrievalError as exc:
-            if exc.code in {"not_found", "ambiguous_identifier"}:
+            if not exclusive and exc.code in {"not_found", "ambiguous_identifier"}:
                 return hits, None
             raise
         pid = row["paper_id"]
@@ -118,8 +129,10 @@ def expand_named_file(
             f"sum(CASE WHEN {is_abstract} THEN 1 ELSE 0 END) FROM chunks WHERE paper_id = ?",
             (pid,),
         ).fetchone()
-        others = [h for h in hits if h.get("paper_id") != pid]
         named = [h for h in hits if h.get("paper_id") == pid]
+        if exclusive:
+            hits = named
+        others = [h for h in hits if h.get("paper_id") != pid]
         available = max_chars - sum(len(h["text"]) for h in others)
         # A compact named file gets space even when discovery filled the character
         # limit. Keep at least half of the budget for other ranked evidence.

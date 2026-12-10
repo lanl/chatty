@@ -17,6 +17,7 @@ from chatty.client.openai_client import Message, OpenAIClient
 from chatty.config import Config
 from chatty.core.compression import estimate_messages_tokens
 from chatty.rag.answer import _response_allowance, answer_client, answer_window
+from chatty.rag.coverage import SOURCE_ONLY
 from chatty.rag.models import is_offline_mode
 from chatty.rag.retrieval import (
     _parse_query,
@@ -136,13 +137,6 @@ def _named_reports(papers: list[_Paper], part: str, *, include_titles: bool = Fa
     return identified
 
 
-_SOURCE_ONLY = re.compile(
-    r"\b(?:(?:use|using|cite|citing|consult|from|in)\s+(?:only|solely|exclusively)|"
-    r"(?:based|rely|relying)\s+(?:only|solely|exclusively)\s+on)\s+([^,;?!\n]+)",
-    re.I,
-)
-
-
 @dataclass
 class _SourceScope:
     allowed: list[int] | None
@@ -167,10 +161,10 @@ def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> 
 
 
 def _source_scopes(papers: list[_Paper], question: str, parts: list[str]) -> list[_SourceScope]:
-    leading = _source_allowlist(papers, _SOURCE_ONLY.match(question.strip()))
+    leading = _source_allowlist(papers, SOURCE_ONLY.match(question.strip()))
     scopes = []
     for part in parts:
-        directive = _SOURCE_ONLY.search(part)
+        directive = SOURCE_ONLY.search(part)
         allowed = _source_allowlist(papers, directive)
         subject = part
         if allowed is not None and directive:
