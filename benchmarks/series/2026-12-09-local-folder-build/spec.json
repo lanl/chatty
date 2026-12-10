@@ -1,0 +1,25 @@
+{
+  "versions": {
+    "annotation": "Post-hoc annotation for publication of the archived December 9 study.",
+    "released": false,
+    "suite": null,
+    "chatty": "0.6.0+35124c5",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "shipped_in": {
+      "chatty": "0.7.0",
+      "suite": "laptop-2026.12.5"
+    },
+    "interface": "Unassisted CLI corpus construction from four local PubMed documents"
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation for publication of the archived December 9 study.",
+    "model": "Gemma 4 26B-A4B (Q4_K_M) and GPT-OSS 20B (MXFP4)",
+    "status": "current",
+    "headline": "After revised CLI help, GPT-OSS passed the build audit in 2/2 attempts and Gemma in 1/2. Both had passed 0/2 in the prior study."
+  },
+  "chatty_revision": "35124c5606e68e29dde184bf1e7ca06b44a2c054",
+  "suite_image": "sha256:e7497b179cb41d9a3439e06071bafb9d1d88dac56b33115263eba56005ee44e7",
+  "chatty_wheel_sha256": "3b801d95c000cf22ffded6ced02a3a3f387661f117def3a678aa3cbf71cc7e09",
+  "archived_protocol_sha256": "06a189f32f9d901bac0cb521dfa43aa88a20b32a31a2d038dbb4e029a6872cf9"
+}

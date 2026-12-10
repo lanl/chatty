@@ -1,0 +1,25 @@
+{
+  "versions": {
+    "annotation": "Post-hoc annotation for publication of the archived December 9 study.",
+    "released": false,
+    "suite": null,
+    "chatty": "0.6.0+14cf827",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "shipped_in": {
+      "chatty": "0.7.0",
+      "suite": "laptop-2026.12.5"
+    },
+    "interface": "Voluntary shell and MCP search on a prepared index, unaided PubMed corpus builds and an operator-index diagnostic"
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation for publication of the archived December 9 study.",
+    "model": "Gemma 4 26B-A4B (Q4_K_M) and GPT-OSS 20B (MXFP4)",
+    "status": "current",
+    "headline": "Gemma verified 9/12 with MCP and 7/12 with shell alone. GPT-OSS verified 10/12 and 2/12. Each verified 1/4 in the separate operator-index PubMed diagnostic."
+  },
+  "chatty_revision": "14cf8276e2009507d03dc16719e9ca5c673e538d",
+  "suite_image": "sha256:2c48946d2dbafe483136800b4944f695f98fbe3cbb15febeaafca20a52f6b043",
+  "chatty_wheel_sha256": "ccb85b2584235a48bf93a68bf0f829b08d6fc3f82e37e5dc5a67ade9b77d09a1",
+  "archived_protocol_sha256": "c9c8c50f45091fdc04e9e5d73307e56176a54e86d3a5b52881f1d15570e549cb"
+}

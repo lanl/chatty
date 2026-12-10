@@ -114,7 +114,12 @@ def status_text(status: str, prefix: str) -> str:
 
 
 def render_index(series: dict[str, Record], features: Record, latest: Record) -> str:
-    rows = []
+    rows: list[str] = []
+    historical: list[str] = []
+    header = [
+        "| Series | Date | Suite versions | Model | Interface measured | Headline outcome | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
     for name in reversed(chronological(series)):
         v, s = series[name]["versions"], series[name]["post_hoc_summary"]
         cells = [
@@ -126,7 +131,8 @@ def render_index(series: dict[str, Record], features: Record, latest: Record) ->
             s["headline"],
             status_text(s["status"], "series/"),
         ]
-        rows.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
+        group = historical if s["status"].startswith("superseded by ") else rows
+        group.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
     released = [n for n in chronological(series) if series[n]["versions"]["released"]]
     newest = series[released[-1]]["versions"]["suite"] if released else None
     measured_note = (
@@ -141,15 +147,10 @@ def render_index(series: dict[str, Record], features: Record, latest: Record) ->
         "",
         f"The latest release is {suite_label(latest['tag'])} with Chatty {latest['chatty']}. "
         + measured_note
-        + "Later series measured unreleased builds, named as version+revision with the "
-        "release that first shipped the code. `current` marks the latest series for its "
-        "question, not a measurement of the latest release. Versions, models, headlines and "
-        "statuses are post-hoc annotations in each `spec.json`; the registrations and results "
-        "are unchanged. After adding a series or a release, update them and "
-        "`series/release-features.json`, then run `python benchmarks/series_index.py`.",
+        + "Each development build is listed with the first release that shipped its code. "
+        "A series is current for the question and interface it studied.",
         "",
-        "| Series | Date | Suite versions | Model | Interface measured | Headline outcome | Status |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        *header,
         *rows,
         "",
         f"### Not yet measured in {suite_label(latest['tag'])}",
@@ -158,8 +159,28 @@ def render_index(series: dict[str, Record], features: Record, latest: Record) ->
         "[Feature list](series/release-features.json)",
         "",
         *[f"- {f['feature']}" for f in unmeasured],
-        END,
     ]
+    if historical:
+        lines.extend(
+            [
+                "",
+                "### Historical pilots",
+                "",
+                "These pilots measured earlier builds and interfaces. Each links to its successor.",
+                "",
+                *header,
+                *historical,
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "When publishing a series or release, update the workflow summary, the post-hoc "
+            "annotations in each affected `spec.json` and `series/release-features.json`. "
+            "Then run `python benchmarks/series_index.py`.",
+            END,
+        ]
+    )
     return "\n".join(lines)
 
 

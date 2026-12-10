@@ -55,3 +55,14 @@ def test_generated_index_and_banners_match_the_committed_readmes(index: ModuleTy
             f"{path.relative_to(BENCH.parent)} is out of date; "
             "run python benchmarks/series_index.py"
         )
+
+
+def test_superseded_studies_only_appear_as_rows_in_the_historical_table(index: ModuleType) -> None:
+    series = index.load_series()
+    features = json.loads(index.FEATURES.read_text(encoding="utf-8"))
+    rendered = index.render_index(series, features, index.latest_release())
+    current, historical = rendered.split("### Historical pilots")
+    for name, spec in series.items():
+        row = f"| [{name}](series/{name}/) |"
+        superseded = spec["post_hoc_summary"]["status"].startswith("superseded by ")
+        assert (row in historical, row in current) == (superseded, not superseded)
