@@ -133,6 +133,7 @@ def run_ask(job: Record, folder: Path, index: Path, models: Path, image: str, se
                 capture_output=True,
                 timeout=max(0.1, deadline - time.monotonic()),
             )
+            job["receipt_seconds"] = time.monotonic() - job["start_monotonic"]
             (folder / "stdout").write_bytes(proc.stdout)
             (folder / "stderr").write_bytes(proc.stderr)
             job["exit"] = proc.returncode
