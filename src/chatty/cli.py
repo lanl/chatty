@@ -667,7 +667,10 @@ def _create_from_folder(
                 }
             )
         else:
-            typer.echo(f"Corpus '{record.name}' is ready for hybrid retrieval.")
+            typer.echo(
+                f"Corpus '{record.name}' is ready for hybrid retrieval. "
+                f'Next: run chatty retrieve "your question" --corpus {record.name}.'
+            )
 
 
 @corpus_app.command(name="attach")
