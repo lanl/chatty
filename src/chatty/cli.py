@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from chatty import __version__
 from chatty.cli_json import (
     EXIT_CLAIM_NOT_SUPPORTED,
+    EXIT_CONFIRMATION_REQUIRED,
     EXIT_ERROR,
     EXIT_OFFLINE,
     EXIT_USAGE,
@@ -653,7 +654,7 @@ def corpus_delete(
                 "confirmation_required",
                 f"Deleting corpus {record.name!r} requires --yes in non-interactive or --json mode.",
                 as_json=as_json,
-                exit_code=EXIT_USAGE,
+                exit_code=EXIT_CONFIRMATION_REQUIRED,
                 details={"corpus": record.name},
             )
         action = (
@@ -1555,7 +1556,7 @@ def corpus_index_sources(
             raise StructuredCLIError(
                 "confirmation_required",
                 "Preview with --dry-run, then pass --yes to index.",
-                exit_code=EXIT_USAGE,
+                exit_code=EXIT_CONFIRMATION_REQUIRED,
             )
         if not documents:
             raise StructuredCLIError(
@@ -1866,12 +1867,14 @@ def models(
                     exit_code=EXIT_OFFLINE,
                 )
             if as_json:
-                code = (
+                emit_error(
                     "dependency_missing"
                     if isinstance(exc.__cause__, ImportError)
-                    else "internal_error"
+                    else "internal_error",
+                    str(exc),
+                    as_json=True,
+                    exit_code=EXIT_ERROR,
                 )
-                emit_error(code, str(exc), as_json=True, exit_code=EXIT_ERROR)
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
         if as_json:

@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 
 from chatty.cli import app
 from chatty.cli_json import (
+    EXIT_CONFIRMATION_REQUIRED,
     EXIT_CONFLICT,
     EXIT_NOT_FOUND,
     EXIT_OFFLINE,
@@ -484,7 +485,7 @@ class TestCorpusRegistryCLI:
 
             # Delete without --yes fails fast with confirmation_required.
             no_yes = runner.invoke(app, ["corpus", "delete", "pmc-oa", "--json"])
-            assert no_yes.exit_code == EXIT_USAGE
+            assert no_yes.exit_code == EXIT_CONFIRMATION_REQUIRED
             assert json.loads(no_yes.stderr)["error"]["code"] == "confirmation_required"
 
             # Delete with --yes detaches ONLY and preserves external files!
@@ -507,7 +508,7 @@ class TestCorpusRegistryCLI:
 
         # Non-interactive delete without --yes must not prompt or delete.
         refused = runner.invoke(app, ["corpus", "delete", "temp-topic"])
-        assert refused.exit_code == EXIT_USAGE
+        assert refused.exit_code == EXIT_CONFIRMATION_REQUIRED
         assert corpus_path.is_dir()
 
         deleted = runner.invoke(app, ["corpus", "delete", "temp-topic", "--yes", "--json"])

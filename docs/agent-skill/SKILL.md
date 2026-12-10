@@ -83,12 +83,15 @@ Searches with zero matches succeed and report `total_returned: 0`. For a failed 
 | Chatty exit | Code | Action |
 |---|---|---|
 | 1 | `internal_error`, `dependency_missing`, `corrupt_corpus`, `invalid_config`, `endpoint_error`, `invalid_model_response` | Inspect the message. Exact mode can query a valid database without LitKit. For an `ask` endpoint or model error, run `chatty doctor` or answer from retrieved passages yourself. |
-| 2 | `invalid_argument`, `confirmation_required`, `context_too_small` | Correct the arguments or confirm the intended operation. For `context_too_small`, shorten the `ask` question or use a model with a larger `context_window`. |
+| 2 | `invalid_argument`, `context_too_small` | Correct the arguments. For `context_too_small`, shorten the `ask` question or use a model with a larger `context_window`. |
 | 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
 | 4 | `index_not_built` | Index the source documents in the named corpus. |
 | 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
 | 6 | `offline_mode` | Use cached models and local indices. |
 | 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. When an `ask` report's `verification.code` is `insufficient_evidence`, search further or report the gap. |
+| 8 | `confirmation_required` | Confirm the intended operation with the user, then rerun with `--yes`. |
+
+text-fetch and LitKit exit with the same status for the same code. text-fetch also exits 9 for `rate_limited`, 10 for `auth_required`, 11 for `network_error` and 130 when interrupted.
 
 The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.
 

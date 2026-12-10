@@ -33,6 +33,54 @@ EXIT_INDEX_NOT_BUILT = 4
 EXIT_CONFLICT = 5
 EXIT_OFFLINE = 6
 EXIT_CLAIM_NOT_SUPPORTED = 7
+EXIT_CONFIRMATION_REQUIRED = 8
+
+# The exit status of every structured error code in the suite. An error code
+# exits with the same status in chatty, text-fetch and LitKit, so an agent can
+# read statuses the same way whichever tool it runs. Codes that only another
+# tool emits are listed so that no tool gives their status another meaning.
+# Add codes, but don't renumber them. tests/test_exit_codes.py checks chatty's
+# call sites and the other tools' tables against this one.
+SUITE_EXIT_CODES: dict[str, int] = {
+    # Unclassified failures; read the message.
+    "error": EXIT_ERROR,  # text-fetch
+    "internal_error": EXIT_ERROR,
+    "checkpoint_unreadable": EXIT_ERROR,
+    "collection_failed": EXIT_ERROR,
+    "corrupt_corpus": EXIT_ERROR,
+    "corrupt_job_record": EXIT_ERROR,
+    "dependency_missing": EXIT_ERROR,
+    "endpoint_error": EXIT_ERROR,
+    "invalid_config": EXIT_ERROR,
+    "invalid_model_response": EXIT_ERROR,
+    "job_record_failed": EXIT_ERROR,
+    "scheduler_error": EXIT_ERROR,
+    "scheduler_unavailable": EXIT_ERROR,
+    "source_error": EXIT_ERROR,
+    # Fix the arguments.
+    "invalid_argument": EXIT_USAGE,
+    "usage_error": EXIT_USAGE,  # text-fetch
+    "cap_required": EXIT_USAGE,  # text-fetch
+    "context_too_small": EXIT_USAGE,
+    "not_found": EXIT_NOT_FOUND,
+    "index_not_built": EXIT_INDEX_NOT_BUILT,
+    # The target's state conflicts with the request.
+    "already_exists": EXIT_CONFLICT,
+    "ambiguous_identifier": EXIT_CONFLICT,
+    "collection_in_progress": EXIT_CONFLICT,
+    "index_in_progress": EXIT_CONFLICT,
+    "read_only": EXIT_CONFLICT,
+    "stale_handle": EXIT_CONFLICT,
+    "stale_job": EXIT_CONFLICT,
+    "offline_mode": EXIT_OFFLINE,
+    "claim_not_supported": EXIT_CLAIM_NOT_SUPPORTED,
+    "confirmation_required": EXIT_CONFIRMATION_REQUIRED,
+    # text-fetch network failures
+    "rate_limited": 9,
+    "auth_required": 10,
+    "network_error": 11,
+    "interrupted": 130,  # text-fetch, Ctrl-C
+}
 
 
 class StructuredCLIError(Exception):

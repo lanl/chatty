@@ -19,7 +19,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from xml.etree.ElementTree import ParseError
 
-from chatty.cli_json import EXIT_OFFLINE, EXIT_USAGE, StructuredCLIError
+from chatty.cli_json import EXIT_CONFIRMATION_REQUIRED, EXIT_OFFLINE, StructuredCLIError
 from chatty.corpora.registry import (
     CorpusAlreadyExistsError,
     CorpusNotFoundError,
@@ -626,7 +626,7 @@ def collect(
         raise StructuredCLIError(
             "confirmation_required",
             "Preview with --dry-run, then pass --yes to fetch and index.",
-            exit_code=EXIT_USAGE,
+            exit_code=EXIT_CONFIRMATION_REQUIRED,
         )
     from text_fetch.common import normalize_pmcid
 
