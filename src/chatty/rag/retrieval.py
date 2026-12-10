@@ -1625,6 +1625,7 @@ def _context_rows(
     columns = _table_columns(conn, "chunks")
     select_chunk = _chunk_select_sql(columns, "c")
     page = None
+    center_id = None
     # _checked_paper_row already verified an evidence handle in this snapshot.
     evidence = parse_evidence_handle(identifier)
     fragment = _HANDLE_FRAGMENT_RE.search(identifier.strip())
@@ -1650,6 +1651,7 @@ def _context_rows(
                 return rows, None
         else:
             if kind == "chunk_id":
+                center_id = number
                 row = conn.execute(
                     f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id=? AND c.id=?",
                     (paper_id, number),
@@ -1673,7 +1675,7 @@ def _context_rows(
             exit_code=EXIT_USAGE,
         )
     return _ordinal_window(
-        conn, paper, identifier, select_chunk, chunk_ord, window, page
+        conn, paper, identifier, select_chunk, chunk_ord, window, page, center_id
     ), chunk_ord
 
 
@@ -1685,6 +1687,7 @@ def _ordinal_window(
     chunk_ord: int,
     window: int,
     page: int | None,
+    center_id: int | None,
 ) -> list[sqlite3.Row]:
     paper_id = paper["paper_id"]
     if not -(2**63) <= chunk_ord < 2**63:
@@ -1699,14 +1702,16 @@ def _ordinal_window(
                 "maximum": 2**63 - 1,
             },
         )
+    # A row ID or a page can distinguish records in legacy data with repeated ordinals.
+    order = "(c.page = ?) DESC, c.id" if page is not None else "c.id"
+    params = [paper_id, chunk_ord, center_id, center_id]
+    if page is not None:
+        params.append(page)
     centers = conn.execute(
-        f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? AND c.ord = ? LIMIT 2",
-        (paper_id, chunk_ord),
+        f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id=? AND c.ord=? "
+        f"AND (? IS NULL OR c.id=?) ORDER BY {order} LIMIT 2",
+        params,
     ).fetchall()
-    if len(centers) > 1:
-        raise RetrievalError(
-            "ambiguous_identifier", "Several passages share this ordinal.", exit_code=EXIT_CONFLICT
-        )
     if not centers:
         nearby: list[sqlite3.Row] = []
         for comparison, order in (("<", "DESC"), (">", "ASC")):
@@ -1751,12 +1756,17 @@ def _ordinal_window(
             exit_code=EXIT_USAGE,
             details={"chunk_ord": chunk_ord, "actual_page": actual, "requested_page": page},
         )
+    if len(centers) > 1 and (page is None or centers[1]["page"] == page):
+        raise RetrievalError(
+            "ambiguous_identifier", "Several passages share this ordinal.", exit_code=EXIT_CONFLICT
+        )
     lo = max(-(2**63), chunk_ord - window)
     hi = min(2**63 - 1, chunk_ord + window)
     rows = conn.execute(
         f"SELECT {select_chunk} FROM chunks c "
-        "WHERE c.paper_id = ? AND c.ord BETWEEN ? AND ? ORDER BY c.ord ASC",
-        (paper_id, lo, hi),
+        "WHERE c.paper_id = ? AND c.ord BETWEEN ? AND ? AND (c.ord != ? OR c.id = ?) "
+        "ORDER BY c.ord, c.id",
+        (paper_id, lo, hi, chunk_ord, centers[0]["chunk_id"]),
     ).fetchall()
 
     return rows
@@ -1791,6 +1801,17 @@ def get_chunk_context(
         paper_dict = _row_to_paper_dict(paper_row, chunk_count=total_chunks)
         _disambiguate_file_handles(conn, [paper_dict])
         rows, chunk_ord = _context_rows(conn, paper_dict, paper_identifier, chunk_ord, window)
+        ordinals = list(dict.fromkeys(int(row["ord"]) for row in rows if row["ord"] is not None))
+        repeated = {
+            r["ord"]
+            for r in _batched_in_rows(
+                conn,
+                "SELECT ord FROM chunks WHERE ord IN",
+                ordinals,
+                " AND paper_id=? GROUP BY ord HAVING count(*) > 1",
+                [paper_id],
+            )
+        }
         file_handle_path = (
             paper_dict["source_path"] if paper_dict["handle"].startswith("file:") else None
         )
@@ -1825,7 +1846,9 @@ def get_chunk_context(
         paper_dict["doc_id"], paper_dict["doi"], paper_dict["source_path"], paper_dict["title"]
     )
     for item in chunk_items:
-        if item["chunk_ord"] is not None:
+        if item["chunk_ord"] is None or item["chunk_ord"] in repeated:
+            item["handle"] = f"{paper_dict['handle']}#chunk_id:{item['chunk_id']}"
+        else:
             item["evidence_handle"] = evidence_handle(
                 item["handle"], item["chunk_ord"], item["text"], source
             )

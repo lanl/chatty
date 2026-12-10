@@ -916,6 +916,16 @@ class TestContextAndPaperCLI:
             result.exit_code == 5
             and json.loads(result.stderr)["error"]["code"] == "ambiguous_identifier"
         )
+        for args in (["paper:1#chunk_id:11"], ["paper:1#p:3"], ["paper:1#p:3", "1"]):
+            result = runner.invoke(app, ["context", *args, *flags])
+            assert result.exit_code == 0, result.output
+            [row] = json.loads(result.stdout)["chunks"]
+            assert row["chunk_id"] == 11 and "evidence_handle" not in row
+            assert row["handle"] == "file:manuals/gauge.pdf#chunk_id:11"
+            verify = runner.invoke(
+                app, ["verify", row["handle"], "--quote", "Mon", "--corpus", "ambiguous", "--json"]
+            )
+            assert json.loads(verify.stdout)["ok"]
 
     def test_context_expands_neighbor_window_and_respects_budget(self) -> None:
         _seed_corpus("kras-ctx", extended_schema=True, with_faiss=False)
