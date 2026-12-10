@@ -89,6 +89,16 @@ jobs:
               assert b"## Local document examples" in printed and b"## Local document examples" not in research
               subprocess.run(["chatty", "skill", "--mode", "research", "--out", target], cwd=outside_checkout, check=True)
               assert target.read_bytes() == research
+      - name: Check that the locked text-fetch and LitKit exit with Chatty's statuses
+        shell: python
+        run: |
+          from chatty.cli_json import SUITE_EXIT_CODES
+          from litkit.retrieval.cli_commands import EXIT_CODES as litkit
+          from text_fetch.cli._agent import EXIT_CODES as text_fetch
+
+          for name, table in (("text-fetch", text_fetch), ("LitKit", litkit)):
+              differ = {c: (s, SUITE_EXIT_CODES.get(c)) for c, s in table.items() if SUITE_EXIT_CODES.get(c) != s}
+              assert not differ, f"{name} exit statuses differ from Chatty's (theirs, ours): {differ}"
       - name: Download both models, build the example and retrieve its passage
         run: python ci/check_quickstart.py
       - name: Exercise the standalone commands in Advanced / Custom Pipelines

@@ -850,7 +850,7 @@ class CorpusRegistry:
             target = candidate.resolve()
             if target.parent != self.corpora_dir.resolve():
                 raise CorpusError(
-                    "invalid_argument",
+                    "corrupt_corpus",
                     f"Refusing to delete corpus outside corpora_dir: {target}",
                     exit_code=EXIT_ERROR,
                     details={"corpus": validated, "path": str(target)},

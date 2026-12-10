@@ -107,7 +107,7 @@ def check(root: Path) -> None:
             os.environ["HF_HUB_OFFLINE"] = "1"
             assert run(*args, "--dry-run", code=6)["error"]["code"] == "offline_mode"
             del os.environ["HF_HUB_OFFLINE"]
-            assert run(*args, code=2)["error"]["code"] == "confirmation_required"
+            assert run(*args, code=8)["error"]["code"] == "confirmation_required"
             assert not calls
             preview = run(*args, "--dry-run")
             assert preview["would_download"] == 2 and preview["from_expansion"] == 1
@@ -176,7 +176,7 @@ def check(root: Path) -> None:
             os.environ["TEXT_FETCH_OFFLINE"] = "1"
             assert run(*fetch_args, "--dry-run", code=6)["error"]["code"] == "offline_mode"
             del os.environ["TEXT_FETCH_OFFLINE"]
-            assert run(*fetch_args, code=2)["error"]["code"] == "confirmation_required"
+            assert run(*fetch_args, code=8)["error"]["code"] == "confirmation_required"
             assert calls == previous
             preview = run(*fetch_args, "--dry-run")
             assert preview["would_download"] == 1, preview
