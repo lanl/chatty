@@ -19,12 +19,13 @@ chatty doctor --retrieval --corpus kras-signaling --json
 
 Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest and page mappings. Add `--abstract` to `context --json` to include the paper abstract. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
-For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. This example uses searchable PDFs, so the fast PDF backend is sufficient. Indexing needs the suite's indexing tools and embedding models.
+Build a named corpus from a folder of local PDFs, Markdown or text files. Indexing needs the suite's indexing tools and embedding models. A local build waits for completion. Check the returned `papers`, `chunks` and `modes.hybrid`. On SLURM, follow the returned job ID.
 
 ```bash
-chatty corpus create field-manuals --json
-chatty index ./documents --corpus field-manuals --pdf-backend fast --json
+chatty corpus create field-manuals --from-folder ./documents --json
 ```
+
+To append another folder to an existing corpus, use `chatty index ./more-documents --corpus field-manuals --json`.
 
 Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
@@ -72,7 +73,7 @@ Check a quoted claim with `chatty verify HANDLE --quote TEXT --corpus NAME --jso
 
 ### Ask for a verified answer
 
-`chatty ask QUESTION --corpus NAME --json` retrieves passages, has Chatty's configured chat model answer from them, and checks every quotation locally. It needs the endpoint that `chatty doctor` checks, and it sends the retrieved passage text to that endpoint. Each entry in `citations` gives the `quote` and the `handle` it rests on, normally an `evidence:v1:` handle, and `verification.claims` gives its verdict in the same order. Add `--extractive` to answer with source sentences or labeled table cells instead of model prose. A multipart question then reports the parts without evidence in `missing_parts`. `--mode` and `--max-chars` (default 16000) bound the passages sent to the model.
+`chatty ask QUESTION --corpus NAME --json` retrieves passages, has Chatty's configured chat model answer from them, and checks every quotation locally. It needs the endpoint that `chatty doctor` checks, and it sends the retrieved passage text to that endpoint. Each entry in `citations` gives the `quote` and the `handle` it rests on, normally an `evidence:v1:` handle, and `verification.claims` gives its verdict in the same order. Add `--extractive` to answer with source sentences or labeled table cells instead of model prose. A multipart question then reports the parts without evidence in `missing_parts`. `--mode` and `--max-chars` (default 16000) bound the passages sent to the model. For a named local file, `coverage` reports how many of its indexed passages reached the model in full and whether the index holds only an abstract. An empty answer still means insufficient evidence.
 
 Exit 7 means a claim failed verification or the passages could not answer. The complete report is still on stdout. Treat the answer as a draft. Before citing it, open each handle with `context` or `paper` and confirm the conditions, units and attribution yourself.
 

@@ -67,7 +67,7 @@ class TestChattyHelp:
         # Shell agents see 2,400 bytes including the truncation marker. ANSI counts too.
         prefix = result.stdout[: 2400 - len(b"\n[output truncated]")]
         visible = " ".join(_ANSI.sub("", prefix.decode("utf-8", errors="ignore")).split())
-        assert visible.index("chatty corpus create NAME") < visible.index(
+        assert visible.index("chatty corpus create NAME --from-folder FOLDER") < visible.index(
             "chatty index FOLDER --corpus NAME"
         )
         for command in ("chatty retrieve", "chatty ask", "chatty skill"):

@@ -109,6 +109,45 @@ def test_submit_preview_status_and_scratch_cleanup(
     )
 
 
+def test_folder_build_uses_configured_scheduler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty import hpc
+
+    folder = tmp_path / "source documents"
+    folder.mkdir()
+    (folder / "note.txt").write_text("Check the straight edge.")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    site = hpc.Profile(
+        executor="slurm",
+        partition="gpu",
+        container_image="/site/image",
+        hf_cache="/site/cache",
+        local_ssd="/site/scratch",
+        cdi_spec_dir="/site/cdi",
+        cuda_lib_a="/site/cuda-a",
+        cuda_lib_b="/site/cuda-b",
+    )
+    monkeypatch.setattr(hpc, "profile", lambda: site)
+    cli = CliRunner()
+    args = ["corpus", "create", "manuals", "--from-folder", str(folder), "--json"]
+    preview = cli.invoke(app, [*args, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    plan = json.loads(preview.stdout)
+    assert plan["dry_run"] and not Path(plan["path"]).exists()
+
+    def submit(args: list[str], script: str) -> str:
+        assert args == plan["command"] and script == plan["script"]
+        return "142"
+
+    monkeypatch.setattr(hpc, "_command", submit)
+    submitted = cli.invoke(app, args)
+    assert submitted.exit_code == 0, submitted.output
+    receipt = json.loads(submitted.stdout)
+    assert receipt["job_id"] == "142" and receipt["state"] == "submitted"
+    assert Path(receipt["path"]).is_dir() and "modes" not in receipt
+
+
 def test_reconcile_completed_hold_and_later_local_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

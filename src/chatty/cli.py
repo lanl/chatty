@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sqlite3
 import tarfile
 import tomllib
@@ -38,7 +39,12 @@ from chatty.diagnostics import (
     format_doctor_result,
     run_doctor,
 )
-from chatty.rag.indexing import index_documents, install_example
+from chatty.rag.indexing import (
+    PartialImportError,
+    index_documents,
+    install_example,
+    validate_document_folder,
+)
 from chatty.rag.models import OfflineModeError, model_cache, prepare_models
 from chatty.rag.provider import source_location
 from chatty.rag.retrieval import (
@@ -62,9 +68,8 @@ app = typer.Typer(
     help=(
         "Build and search a corpus of documents with citations. Use chatty retrieve for "
         "passages, chatty ask for answers, or chatty skill for the agent guide.\n\n"
-        "To index local files, use your corpus name and the directory containing the files.\n"
-        "chatty corpus create NAME\n"
-        "chatty index FOLDER --corpus NAME"
+        "Build a searchable corpus from local files: chatty corpus create NAME --from-folder FOLDER. "
+        "For an existing corpus, add documents with chatty index FOLDER --corpus NAME."
     ),
     no_args_is_help=True,
 )
@@ -435,6 +440,9 @@ def _collect(
 @corpus_app.command(name="add")
 def corpus_add(
     name: str,
+    local_path: Annotated[
+        Path | None, typer.Argument(help="For local documents use chatty index PATH --corpus NAME.")
+    ] = None,
     topic: Topic = None,
     seed: Seeds = None,
     sources: Sources = "europepmc",
@@ -446,6 +454,19 @@ def corpus_add(
     as_json: Annotated[bool, typer.Option("--json", help="Emit structured JSON output.")] = False,
 ) -> None:
     """Collect new publications and index them in an existing writable corpus."""
+    if local_path is not None:
+        argv = ["chatty", "index", str(local_path.expanduser().resolve()), "--corpus", name]
+        if dry_run:
+            argv.append("--dry-run")
+        if as_json:
+            argv.append("--json")
+        emit_error(
+            "invalid_argument",
+            f"To index local documents in this corpus, run {shlex.join(argv)}.",
+            as_json=as_json,
+            exit_code=EXIT_USAGE,
+            remedies=[{"kind": "run_command", "argv": argv}],
+        )
     _collect(
         name, topic, seed, sources, expand, depth, max_papers, dry_run, yes, as_json, create=False
     )
@@ -454,6 +475,13 @@ def corpus_add(
 @corpus_app.command(name="create")
 def corpus_create(
     name: Annotated[str, typer.Argument(help="Unique name for the new corpus.")],
+    from_folder: Annotated[
+        Path | None,
+        typer.Option(
+            "--from-folder",
+            help="Import local PDFs, Markdown and text, and build a searchable index.",
+        ),
+    ] = None,
     description: Annotated[
         str,
         typer.Option("--description", "-d", help="Human-readable corpus description."),
@@ -485,15 +513,22 @@ def corpus_create(
     ] = False,
 ) -> None:
     """Create a new isolated local corpus."""
-    if (
+    collecting = (
         topic is not None
         or seed
-        or yes
         or expand
         or sources != "europepmc"
         or depth != 1
         or max_papers != 25
-    ):
+    )
+    if from_folder is not None and (example or collecting):
+        emit_error(
+            "invalid_argument",
+            "Use --from-folder with local documents, --example for the demo, or collection options for publications.",
+            as_json=as_json,
+            exit_code=EXIT_USAGE,
+        )
+    if collecting or (yes and from_folder is None):
         if example:
             _handle_runtime_error(
                 StructuredCLIError(
@@ -521,6 +556,9 @@ def corpus_create(
     config = _load_config_safe(as_json=as_json).config
     registry = CorpusRegistry(config.get_corpora_dir())
     try:
+        if from_folder is not None:
+            _create_from_folder(registry, name, from_folder, description, mode, dry_run, as_json)
+            return
         if dry_run:
             plan = {
                 **registry.preview_create(name, description),
@@ -545,6 +583,99 @@ def corpus_create(
         )
     else:
         typer.echo(f"Created corpus '{record.name}' at {record.path}")
+
+
+def _create_from_folder(
+    registry: CorpusRegistry,
+    name: str,
+    folder: Path,
+    description: str,
+    mode: CorpusMode,
+    dry_run: bool,
+    as_json: bool,
+) -> None:
+    from chatty.hpc import profile, submit
+
+    plan = registry.preview_create(name, description)
+    source = folder.expanduser().resolve()
+    workspace = Path(plan["path"]).resolve()
+    site = profile()
+    try:
+        validate_document_folder(source, workspace)
+        if site.executor == "slurm":
+            # Validate bind paths and scheduler arguments before creating the corpus.
+            plan.update(submit(site, workspace, source, [], dry_run=True))
+    except ValueError as exc:
+        emit_error("invalid_argument", str(exc), as_json=as_json, exit_code=EXIT_USAGE)
+    if dry_run:
+        if as_json:
+            emit_json(
+                {**plan, "source": str(source), "mode": mode.value, "executor": site.executor}
+            )
+        else:
+            typer.echo(
+                f"Would create corpus '{name}' and index {source} with the {site.executor} executor."
+            )
+        return
+
+    with registry.collection_lock(name):
+        record = registry.create(name, description=description, mode=mode)
+        try:
+            if site.executor == "slurm":
+                job = submit(site, record.path, source, [], dry_run=False)
+                if as_json:
+                    emit_json(
+                        {**record.to_dict(), **job, "corpus": record.name, "source": str(source)}
+                    )
+                else:
+                    typer.echo(f"Submitted index job {job['job_id']} for corpus '{record.name}'.")
+                return
+
+            messages: list[str] = []
+            summary = index_documents(
+                source,
+                record.path,
+                pdf_backend=None,
+                ocr_engine=None,
+                update=False,
+                report=messages.append if as_json else typer.echo,
+            )
+            status = registry.status_for_record(record, count_tars=False)
+            hybrid = status.modes["hybrid"]
+            if hybrid["state"] != "ready" or hybrid["effective_mode"] != "hybrid":
+                raise RuntimeError(
+                    f"Hybrid retrieval is {hybrid['state']} (effective mode {hybrid['effective_mode']})."
+                )
+        except (
+            RuntimeError,
+            ValueError,
+            ImportError,
+            OSError,
+            sqlite3.Error,
+            tarfile.TarError,
+        ) as exc:
+            _handle_index_error(
+                exc,
+                as_json=as_json,
+                resume=["chatty", "index", str(source), "--corpus", record.name],
+            )
+        if as_json:
+            emit_json(
+                {
+                    **record.to_dict(),
+                    **summary,
+                    "corpus": record.name,
+                    "source": str(source),
+                    "modes": status.modes,
+                    "hf_cache": str(status.hf_cache),
+                    "messages": messages,
+                }
+            )
+        else:
+            typer.echo(
+                f"Corpus '{record.name}' is ready for hybrid retrieval. "
+                f'Next: run chatty retrieve "your question" --corpus {record.name}.'
+            )
 
 
 @corpus_app.command(name="attach")
@@ -878,6 +1009,9 @@ def census(
             help="JSON object mapping extraction field names to descriptions.",
         ),
     ] = None,
+    include_rule: Annotated[
+        str | None, typer.Option(help="Inclusion criteria or equivalent terminology for screening.")
+    ] = None,
     known: Annotated[
         Path | None,
         typer.Option(
@@ -924,6 +1058,7 @@ def census(
                 workspace,
                 question,
                 terms=terms,
+                include_rule=include_rule,
                 schema=schema,
                 out=out,
                 known=known,
@@ -1870,28 +2005,7 @@ def index(
     except StructuredCLIError as exc:
         _handle_structured_error(exc, as_json=as_json)
     except (RuntimeError, ValueError, ImportError, OSError, sqlite3.Error, tarfile.TarError) as exc:
-        if _is_offline_exc(exc):
-            emit_error(
-                "offline_mode",
-                f"Could not index documents: {exc}",
-                as_json=as_json,
-                exit_code=EXIT_OFFLINE,
-            )
-        if as_json:
-            if isinstance(exc, ImportError) or isinstance(exc.__cause__, ImportError):
-                code, code_exit = "dependency_missing", EXIT_ERROR
-            elif isinstance(exc, ValueError):
-                code, code_exit = "invalid_argument", EXIT_USAGE
-            else:
-                code, code_exit = "internal_error", EXIT_ERROR
-            emit_error(
-                code,
-                f"Could not index documents: {exc}",
-                as_json=True,
-                exit_code=code_exit,
-            )
-        typer.echo(f"Could not index documents: {exc}", err=True)
-        raise typer.Exit(1) from exc
+        _handle_index_error(exc, as_json=as_json)
 
     if as_json:
         emit_json(
@@ -1906,6 +2020,33 @@ def index(
                 "messages": messages,
             }
         )
+
+
+def _handle_index_error(
+    exc: Exception, *, as_json: bool, resume: list[str] | None = None
+) -> NoReturn:
+    message = f"Could not index documents: {exc}"
+    remedies = []
+    if resume is not None:
+        argv = [*resume, *(["--json"] if as_json else [])]
+        remedies.append({"kind": "run_command", "argv": argv})
+        message += (
+            f" The corpus was created. After correcting the error, resume with {shlex.join(argv)}."
+        )
+    if isinstance(exc, PartialImportError):
+        emit_error("source_error", message, as_json=as_json, details=exc.details, remedies=remedies)
+    if _is_offline_exc(exc):
+        code, code_exit = "offline_mode", EXIT_OFFLINE
+    elif isinstance(exc, ImportError) or isinstance(exc.__cause__, ImportError):
+        code, code_exit = "dependency_missing", EXIT_ERROR
+    elif isinstance(exc, ValueError):
+        code, code_exit = "invalid_argument", EXIT_USAGE
+    else:
+        code, code_exit = "internal_error", EXIT_ERROR
+    if not as_json and resume is None and code != "offline_mode":
+        typer.echo(message, err=True)
+        raise typer.Exit(1) from exc
+    emit_error(code, message, as_json=as_json, exit_code=code_exit, remedies=remedies)
 
 
 @job_app.command(name="status")

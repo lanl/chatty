@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 
@@ -63,6 +64,216 @@ def test_ask_empty_retrieval_skips_endpoint(ask_demo: list[str]) -> None:
     assert result.exit_code == 7, result.output
     body = json.loads(result.stdout)
     assert body["citations"] == [] and not body["verification"]["ok"]
+
+
+@pytest.mark.parametrize(
+    ("repair", "expected", "status"),
+    [
+        ("empty", False, "unresolved"),
+        ("subset", False, "unresolved"),
+        ("missing-id-empty", False, "unresolved"),
+        ("missing-id-subset", False, "unresolved"),
+        ("missing-id-fixed", True, "verified"),
+        ("unrelated", False, "unresolved"),
+        ("malformed", False, "invalid_model_response"),
+        ("timeout", False, "endpoint_error"),
+        ("corrected", True, "verified"),
+    ],
+)
+def test_ask_preserves_verified_claims_and_unresolved_obligations_on_repair(
+    ask_demo: list[str], monkeypatch: pytest.MonkeyPatch, repair: str, expected: bool, status: str
+) -> None:
+    good = {
+        "statement": "The nickname is Black Beauties.",
+        "handle": "S1",
+        "quote": "Black Beauties",
+    }
+    bad = {
+        "statement": "The nickname includes Beauties.",
+        "handle": "S1",
+        "quote": "invented quote",
+    }
+    fixed = {**bad, "quote": "Beauties"}
+    if repair.startswith("missing-id"):
+        bad["handle"] = "S999"
+    if repair == "timeout":
+        monkeypatch.setenv("CHATTY_TIMEOUT_S", "1")
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        content = json.dumps({"claims": [good, bad]})
+        if "response_format" in payload:
+            prompt = json.loads(payload["messages"][-1]["content"])
+            assert bad["statement"] in prompt["correction"]
+            if repair == "timeout":
+                await asyncio.sleep(10)
+            claims = {
+                "empty": [],
+                "subset": [good],
+                "missing-id-empty": [],
+                "missing-id-subset": [good],
+                "missing-id-fixed": [fixed],
+                "unrelated": [{**good, "statement": "An unrelated statement."}],
+                "corrected": [fixed],
+            }.get(repair)
+            content = json.dumps({"claims": claims}) if claims is not None else "malformed"
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").mock(side_effect=respond)
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == (0 if expected else 7), result.output
+    # respx records the response only after the handler returns.
+    assert endpoint.call_count == (1 if repair == "timeout" else 2)
+    report = json.loads(result.stdout)
+    assert report["ok"] is expected
+    assert report["verification"]["code"] == ("ok" if expected else "claim_not_supported")
+    assert [c["supported"] for c in report["verification"]["claims"]] == [True, expected]
+    assert report["answer"] == f"{good['statement']} [1] {bad['statement']} [2]"
+    assert report["repair"] == {"status": status, "retained_supported_claims": [1]}
+
+
+@pytest.mark.parametrize(
+    ("statement", "label", "given", "retry_value", "expected", "checked_value"),
+    [
+        ("The output is 99%.", "Steel", 99, 12, False, "99"),
+        ("The output is 99%.", "Steel", 99, None, False, "99"),
+        ("The output is 99%.", "Steel", None, 12, False, "12"),
+        ("The output is 12%.", "Steel", None, None, True, "12"),
+        ("The output is 12 %/h.", "Steel", None, None, False, "12"),
+        ("The output is 12 ms.", "Steel", None, None, False, "12"),
+        ("Gear 1 output was 18 percent.", "Steel", None, None, False, "None"),
+        ("Gear 1 output was 12 percent.", "Gear 1", None, None, True, "12"),
+    ],
+)
+def test_ask_checks_the_claimed_table_measurement_after_repair(
+    ask_demo: list[str],
+    statement: str,
+    label: str,
+    given: int | None,
+    retry_value: int | None,
+    expected: bool,
+    checked_value: str,
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from chatty.rag.litkit_provider import database_path
+
+    created = CliRunner().invoke(app, ["corpus", "create", "sizes", "--json"])
+    text = f"| Fixture | Output (%) |\n| --- | --- |\n| {label} | 12 |"
+    with closing(sqlite3.connect(database_path(Path(json.loads(created.stdout)["path"])))) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, ord INTEGER, text TEXT, paper_id INTEGER);
+            INSERT INTO papers VALUES(1, 'Output measurements', 'sizes');
+        """)
+        db.execute("INSERT INTO chunks VALUES (1, 0, ?, 1)", (text,))
+        db.commit()
+    args = ["sizes" if arg == "demo" else arg for arg in ask_demo]
+    first = {
+        "handle": "S1",
+        "quote": f"{label} | 12",
+        "statement": statement,
+        "table_row": label,
+        "table_column": "Output (%)",
+        "value": given,
+        "unit": "%" if given else None,
+    }
+    retry = {**first, "quote": "12", "value": retry_value, "unit": "%" if retry_value else None}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        claim = retry if "response_format" in json.loads(request.content) else first
+        content = json.dumps({"claims": [claim]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").mock(side_effect=respond)
+        result = CliRunner().invoke(app, ["ask", label, *args])
+    assert result.exit_code == (0 if expected else 7), result.output
+    assert endpoint.call_count == (1 if expected else 2)
+    report = json.loads(result.stdout)
+    assert report["verification"]["claims"][0]["supported"] is expected
+    assert str(report["citations"][0].get("value")) == checked_value
+
+
+@pytest.mark.parametrize(
+    ("statement", "quote", "supported"),
+    [
+        ("Depth at North was 15 ± 2 mm.", "15 ± 2 mm", True),
+        ("Depth at North was 15 ± 4 mm.", "15 ± 2 mm", False),
+        ("Depth at North was 15 ± 4 mm.", "| North | 15 ± 2 mm | 15 ± 4 mm |", False),
+    ],
+)
+def test_ask_binds_stated_uncertainty_to_the_same_table_cell(
+    statement: str, quote: str, supported: bool
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from chatty.config import Config
+    from chatty.rag.answer import CitedStatement, Reply, _checked_answer
+    from chatty.rag.litkit_provider import database_path
+
+    created = CliRunner().invoke(app, ["corpus", "create", "depth", "--json"])
+    workspace = Path(json.loads(created.stdout)["path"])
+    source = "| Site | Depth | Width |\n| --- | --- | --- |\n| North | 15 ± 2 mm | 15 ± 4 mm |"
+    with closing(sqlite3.connect(database_path(workspace))) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, ord INTEGER, text TEXT, paper_id INTEGER);
+            INSERT INTO papers VALUES(1, 'Sites', 'depth');
+        """)
+        db.execute("INSERT INTO chunks VALUES (1, 0, ?, 1)", (source,))
+        db.commit()
+    claim = CitedStatement(
+        handle="S1",
+        statement=statement,
+        quote=quote,
+        value=15,
+        unit="mm",
+        table_row="North",
+        table_column="Depth",
+    )
+    result = _checked_answer(
+        Config(),
+        workspace,
+        "depth",
+        {"S1": "paper:1#chunk:0"},
+        [{"handle": "S1", "text": source}],
+        Reply(claims=[claim]),
+    )
+    assert result["ok"] is supported
+    assert result["verification"]["claims"][0]["supported"] is supported
+
+
+@pytest.mark.parametrize(
+    ("model", "configured", "sent"),
+    [
+        ("meta/muse-glimmer", None, "low"),
+        ("meta/muse-glimmer", "high", "high"),
+        ("test-model", None, None),
+    ],
+)
+def test_ask_reasoning_effort_payload(
+    ask_demo: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    configured: str | None,
+    sent: str | None,
+) -> None:
+    monkeypatch.setenv("CHATTY_MODEL", model)
+    if configured:
+        monkeypatch.setenv("CHATTY_REASONING_EFFORT", configured)
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]}
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert result.exit_code == 7, result.output
+    payload = json.loads(endpoint.calls.last.request.content)
+    assert payload.get("reasoning_effort") == sent
+    assert ("reasoning_effort" in payload) == (sent is not None)
 
 
 @pytest.mark.parametrize(

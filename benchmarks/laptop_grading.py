@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from laptop_choice_evidence import request_evidence
 from laptop_study import HANDLES, SOURCES, SPEC, Record, digest, plan, write_private_text
 from pydantic import ValidationError
 
@@ -229,14 +230,10 @@ def packet(
             # Only evidence submitted to a model request that returned successfully.
             # Keep commands alongside output for negative searches and PDF inspection.
             for req in accepted_requests(events):
-                commands = {}
-                for msg in req["messages"]:
-                    for call in msg.get("tool_calls", []):
-                        commands[call["id"]] = call["function"]["arguments"]
-                    if msg["role"] == "tool":
-                        value = commands.get(msg["tool_call_id"], "") + "\n" + msg["content"]
-                        if value not in access:
-                            access.append(value)
+                for item in request_evidence(req):
+                    value = item["arguments"] + "\n" + item["output"]
+                    if value not in access:
+                        access.append(value)
     return {
         "question": job["question"],
         "claims": entries,

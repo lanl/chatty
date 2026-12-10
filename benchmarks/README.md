@@ -1,5 +1,7 @@
 # Agent benchmark results
 
+Subsequent development checks exercised fixes for the model and interface failures below, including cited answers, multi-source retrieval, corpus builds and census screening. [Development checks and their scope](development-checks.md)
+
 ## Results by workflow
 
 The latest agent-readiness benchmark ran **108 trials on the released laptop suite 2026.12.5** (Chatty 0.7.0, Linux ARM64). Each model received the same six familiar questions twice per interface using an operator-built index of seven documents. A verified final required a complete source-supported answer or a justified abstention. [Three-model study and per-task results](series/2026-12-10-three-model-readiness/)
@@ -67,6 +69,8 @@ The version 1 pack has ten pilot requests, three held-out requests with separate
 The laptop follow-up measures how well `chatty ask` answers with fixed evidence, where hybrid retrieval loses evidence, and whether agents choose an optional MCP search tool. [Methods and aggregate results](series/2026-12-08-laptop-followups/)
 
 New voluntary tool-choice runs show both arms a worked JSON answer and an abstention. Use a fresh `--out` directory when changing prompts. To reproduce the published tool-choice results, run `laptop_choice.py` from sampling revision `b11fe9fdc3e0359206bb368573b9b7a81f3e461d`.
+
+The current choice worker accepts batches of native `retrieve` calls, executes them serially, and charges each attempted search against the five-action limit. Shell and source inspection take one call per turn. If a model returns unusable answer text before receiving source output, it can make one more tool-enabled request within the original budgets. Only native tool calls execute. The worker reserves 45 seconds and 2,048 output tokens for a structured final with the question and fitted source evidence. Glimmer uses low reasoning effort for this worker. The receipt records `choice_protocol`, the reason for synthesis, the source handles shown and the terminal outcome. Quote and source checks precede independent blinded grading of support, completeness and justified abstentions. Use a fresh output directory. To reproduce the December 10 three-model readiness series, use [its historical worker revision](https://github.com/lanl/chatty/tree/140d5b176a093dd0d331d08175d7329a0d8c5c41/benchmarks).
 
 Pass `--inspect-sources` to `laptop_choice.py` with a fresh output directory to offer the native-tool arm a source reader alongside search. The worker can open a listed filename or exact search handle and follow `next_offset` through the indexed passages in document order. Each read uses Chatty’s MCP `paper` or `context` tool and the same passage-character allowance as search. A null offset means the indexed text has ended. For an abstract-only paper this covers the indexed abstract. The original files remain available in the shell. The tool choice report records source inspection separately from retrieval.
 

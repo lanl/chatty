@@ -634,3 +634,48 @@ def test_strict_download_fetches_only_the_pinned_shards(
     )
     model.download(cache)
     assert model.ready(cache) and fetched == ["right.safetensors"]
+
+
+def test_partial_folder_build_identifies_missing_source_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "good.txt").write_text("Gauge readings.")
+    bad = docs / "problem.pdf"
+    bad.write_bytes(b"broken")
+    monkeypatch.setenv("CHATTY_CORPORA_DIR", str(tmp_path / "corpora"))
+    monkeypatch.setattr(indexing, "_command", lambda name: name)
+    monkeypatch.setattr(indexing, "prepare_models", lambda *_args, **_kwargs: [])
+    monkeypatch.setitem(
+        sys.modules,
+        "text_fetch.config",
+        SimpleNamespace(get_pdf_backend=lambda **_kwargs: "fast", load_config=lambda: {}),
+    )
+    batches = []
+
+    def convert(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        staged = Path(command[3])
+        files = {
+            p.name + ".xml": p.read_bytes() for p in staged.iterdir() if p.read_bytes() != b"broken"
+        }
+        batches.append(set(files))
+        write_archive(Path(command[command.index("--out") + 1]), files)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("chatty.rag.indexing.subprocess.run", convert)
+    monkeypatch.setattr(indexing, "_build", lambda *_args: None)
+    monkeypatch.setattr(indexing, "missing_indices", lambda *_args: [])
+    monkeypatch.setattr(indexing, "_index_counts", lambda *_args: (len(batches), len(batches)))
+    first = runner.invoke(app, ["corpus", "create", "pilot", "--from-folder", str(docs), "--json"])
+    assert first.exit_code == 1, (first.output, first.exception)
+    err = json.loads(first.stderr)["error"]
+    assert err["code"] == "source_error"
+    assert err["details"] == {"missing_sources": ["problem.pdf"], "papers": 1, "chunks": 1}
+    bad.write_bytes(b"fixed")
+    retry = runner.invoke(app, err["remedies"][0]["argv"][1:])
+    assert retry.exit_code == 0, (retry.output, retry.exception)
+    assert batches == [{"good.txt.xml"}, {"problem.pdf.xml"}]
+    assert json.loads(retry.stdout)["added"] == 1

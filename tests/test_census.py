@@ -210,3 +210,26 @@ def test_concurrent_reindex_while_model_screens_does_not_publish_stale_ledger(
     report = run(census_files, "--candidates-only")
     assert report["passages_screened"] == report["needs_decision"] == 0
     assert ledger(census_files)[0]["text"] == "Corrected slit width is 10 mm."
+
+
+def test_census_inclusion_rule_reaches_screen_and_identifies_checkpoint(
+    census_files: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rule = "Include measured slit or aperture widths. Exclude targets."
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    opts = ("--include-rule", rule)
+    assert run(census_files, "--candidates-only", *opts)["include_rule"] == rule
+    assert json.loads((census_files / "out/report.json").read_text())["include_rule"] == rule
+    reply = {"rows": [], "reason": "Reviewed."}
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": json.dumps(reply)}}]}
+        )
+        assert run(census_files, *opts)["passages_screened"] == 2
+        for call in endpoint.calls:
+            payload = json.loads(json.loads(call.request.content)["messages"][-1]["content"])
+            assert payload["include_rule"] == rule and "known" not in payload
+        assert run(census_files, *opts)["passages_pending"] == 0 and endpoint.call_count == 2
+    for changed in [(), ("--include-rule", "Include targets.")]:
+        assert run(census_files, *changed, status=2)["error"]["code"] == "invalid_argument"

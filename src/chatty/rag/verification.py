@@ -29,6 +29,19 @@ class Claim(BaseModel):
     table_column: str | None = None
     conditions: list[str] = Field(default_factory=list)
 
+    def has_text(self) -> bool:
+        return all(
+            x is None or str(x).strip()
+            for x in (
+                self.quote,
+                self.value,
+                self.unit,
+                self.table_row,
+                self.table_column,
+                *self.conditions,
+            )
+        )
+
 
 def read_claims(path: Path) -> Iterator[Claim]:
     with path.open(encoding="utf-8") as stream:
@@ -53,6 +66,8 @@ _NUMBER = re.compile(
 )
 _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
 _UNIT_OPERATORS = "/·⋅*^⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹"
+_PERCENT_UNITS = ("%", "percent", "per cent")
+_PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
 
 
 def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
@@ -102,6 +117,7 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
                 and (after.isalnum() or (suffix and suffix[0] in _UNIT_OPERATORS))
             )
             or (after and unicodedata.combining(after))
+            or (_PERCENT_AT_END.search(core) and re.match(r"(?:per\b|points?\b)", suffix, re.I))
         ):
             yield start
         start = text.find(quote, start + 1)
@@ -119,9 +135,70 @@ def _spans(source: str, quote: str, normalized_quote: str) -> Iterator[tuple[str
             yield "normalized", [start, end]
 
 
+def _unit_spellings(unit: str) -> tuple[str, ...]:
+    return _PERCENT_UNITS if unit in _PERCENT_UNITS else (unit,)
+
+
+def table_statement_measurement(claim: Claim, statement: str) -> tuple[Claim, str | None]:
+    """Check the generated statement's scalar before verifying its table citation."""
+    if not (claim.table_row and claim.table_column):
+        return claim, None
+    text = _normalize(statement)[0]
+    # A named coordinate such as "Gear 1" may itself contain a number.
+    for field in (claim.table_row, claim.table_column):
+        label = _normalize(field)[0].strip()
+        if _NUMBER.search(label) and not _NUMBER.fullmatch(label):
+            text = re.sub(rf"(?<!\w){re.escape(label)}(?!\w)", " ", text, flags=re.IGNORECASE)
+    numbers = list(_NUMBER.finditer(text))
+    if not numbers:
+        if claim.value is None and "|" in claim.quote and _NUMBER.search(claim.quote):
+            return claim, "State which value the row quotation supports."
+        return claim, None
+    value = numbers[0].group()
+    end = numbers[0].end()
+    if len(numbers) == 2 and text[end : numbers[1].start()].strip() == "±":
+        # The table matcher will locate this nominal value in the named cell.
+        # Check its uncertainty at that same, unique occurrence in the quote.
+        quote = _normalize(claim.quote)[0]
+        nominal = [m for m in _NUMBER.finditer(quote) if m.group() == value]
+        uncertainty = numbers[1].group()
+        if not nominal:
+            return claim, "Quote the cell containing the stated uncertainty."
+        error = re.match(r" *± *", quote[nominal[0].end() :])
+        deviation = _NUMBER.match(quote, nominal[0].end() + error.end()) if error else None
+        if deviation is None or deviation.group() != uncertainty:
+            return claim, "The stated uncertainty differs from the quoted measurement."
+        if any(m.start() != deviation.start() for m in nominal[1:]):
+            return claim, "Quote the cell containing the stated uncertainty."
+        end = numbers[1].end()
+    elif len(numbers) != 1:
+        return claim, "A table statement needs one unambiguous measured value."
+    if claim.value is not None and _normalize(str(claim.value))[0].strip() != value:
+        return claim, "The structured value differs from the table statement."
+    # Read an adjacent explicit unit literally, including compound units and
+    # percent spellings. A prose qualifier may require a shorter statement.
+    suffix = text[end:].lstrip()
+    token = re.match(
+        r"(?:per cent\b|percentage points?\b|[^\s.,;:!?()]+)"
+        r"(?:\s+(?:per\s+[^\s.,;:!?()]+|points?\b)|\s*[/·⋅*^]\s*[^\s.,;:!?()]+)*",
+        suffix,
+    )
+    stated_unit = token.group() if token else None
+    if (
+        claim.unit
+        and stated_unit
+        and stated_unit not in _unit_spellings(_normalize(claim.unit)[0].strip())
+    ):
+        return claim, "The structured unit differs from the table statement."
+    return claim.model_copy(update={"value": value, "unit": claim.unit or stated_unit}), None
+
+
 def _measurement(quote: str, claim: Claim) -> bool:
     unit = _normalize(claim.unit)[0].strip() if claim.unit else None
-    unit_positions = set(_positions(quote, unit, unit_only=True)) if unit else set()
+    unit_positions: set[int] = set()
+    if unit:
+        for spelling in _unit_spellings(unit):
+            unit_positions.update(_positions(quote, spelling, unit_only=True))
     if claim.value is None:
         return bool(unit_positions)
     value = _normalize(str(claim.value))[0].strip()
@@ -142,7 +219,7 @@ def _measurement(quote: str, claim: Claim) -> bool:
 PACKED_TABLE_BOUNDARY = re.compile(r"(?<= \|) (?=\| )")
 
 
-def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
+def _table_match(text: str, span: list[int], claim: Claim, visible_end: int) -> str | None:
     """Read the contiguous block of pipe rows at the quoted location."""
     # LitKit packs consecutive table paragraphs with one space between the
     # closing and opening pipes. An empty cell has two spaces between pipes.
@@ -154,7 +231,7 @@ def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
             end = join.start()
             break
         else:
-            return False
+            return None
     rows: list[list[tuple[int, int]]] = []
     offset = start
     for line in text[start:end].splitlines(keepends=True):
@@ -169,7 +246,7 @@ def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
             rows = []
         offset += len(line)
     if not rows:
-        return False
+        return None
 
     def label(cell: tuple[int, int]) -> str:
         a, b = cell
@@ -181,27 +258,70 @@ def _table_cell_matches(text: str, span: list[int], claim: Claim) -> bool:
         if all(re.fullmatch(r":?-{3,}:?", label(cell)) for cell in row)
     ]
     if len(dividers) > 1 or (not dividers and claim.table_column is not None):
-        return False
+        return None
     divider = dividers[0] if dividers else -1
     width = len(rows[divider]) if dividers else max(map(len, rows))
     row_label = _normalize(claim.table_row)[0].strip() if claim.table_row else None
     column_label = _normalize(claim.table_column)[0].strip() if claim.table_column else None
-    for row in rows[divider + 1 :]:
-        # Flattened JATS can omit the occupied positions beneath a rowspan.
-        if len(row) != width or (row_label is not None and label(row[0]) != row_label):
-            continue
-        for col, (a, b) in enumerate(row):
-            if column_label is not None and not any(
-                len(header) == width and label(header[col]) == column_label
-                for header in rows[:divider]
+    headers = [list(map(label, row)) for row in rows[: max(0, divider)] if len(row) == width]
+    columns = [
+        col
+        for col in range(width)
+        if column_label is None or any(header[col] == column_label for header in headers)
+    ]
+    # Flattened JATS can omit the occupied positions beneath a rowspan.
+    data_rows = [row for row in rows[divider + 1 :] if len(row) == width]
+    if row_label is not None:
+        row_headers = {header[0] for header in headers if header[0]}
+        data_rows = [
+            row
+            for row in data_rows
+            if row_label == label(row[0])
+            or any(row_label == f"{heading}: {label(row[0])}" for heading in row_headers)
+        ]
+    for row in data_rows:
+        for col in columns:
+            a, b = row[col]
+            if b <= span[0] or a >= span[1]:
+                continue
+            quoted_cell = _normalize(text[max(span[0], a) : min(span[1], b)])[0]
+            if claim.value is None and claim.unit is None:
+                if a <= span[0] and span[1] <= b:
+                    return "cell"
+            elif _measurement(quoted_cell, claim):
+                return "cell"
+
+            # A full-row quotation can supply a unitless scalar. Require the
+            # complete cell, its coordinates and a visible closing delimiter.
+            scalar = label((a, b))
+            if not (
+                row_label
+                and column_label
+                and len(columns) == len(data_rows) == 1
+                and b < visible_end
+                and _NUMBER.fullmatch(scalar)
+                and quoted_cell.strip() == scalar
+                and row[0][0] - 1 <= span[0]
+                and span[1] <= row[-1][1] + 1
             ):
                 continue
             if claim.value is None and claim.unit is None:
-                if a <= span[0] and span[1] <= b:
-                    return True
-            elif _measurement(_normalize(text[max(span[0], a) : min(span[1], b)])[0], claim):
-                return True
-    return False
+                if len(_NUMBER.findall(_normalize(claim.quote)[0])) == 1:
+                    return "cell"
+            elif claim.value is not None and claim.unit:
+                if _normalize(str(claim.value))[0].strip() != scalar:
+                    continue
+                # A unit may qualify the named column, e.g. "Efficiency (%)".
+                # Do not borrow a unit from a neighboring column or a cell.
+                annotation = re.search(r"(?:\(([^()]+)\)|\[([^\[\]]+)\])$", column_label)
+                header_unit = (
+                    (annotation.group(1) or annotation.group(2)).strip()
+                    if annotation
+                    else column_label
+                )
+                if header_unit in _unit_spellings(_normalize(claim.unit)[0].strip()):
+                    return "column_unit"
+    return None
 
 
 def _conditions(
@@ -232,10 +352,7 @@ def _conditions(
 
 def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> dict[str, Any]:
     quote = _normalize(claim.quote)[0]
-    if not quote.strip() or any(
-        x is not None and not str(x).strip()
-        for x in (claim.value, claim.unit, claim.table_row, claim.table_column, *claim.conditions)
-    ):
+    if not claim.has_text():
         raise StructuredCLIError(
             "invalid_argument",
             "Quote and supplied claim fields must contain text.",
@@ -272,7 +389,14 @@ def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> d
         for match, span in _spans(text, claim.quote, quote):
             if visible_end is not None and span[1] > visible_end:
                 continue
-            cell = not table or _table_cell_matches(text, span, claim)
+            table_match = (
+                _table_match(
+                    text, span, claim, visible_end if visible_end is not None else len(text)
+                )
+                if table
+                else None
+            )
+            cell = not table or table_match is not None
             if conditions is None:
                 conditions = (
                     _conditions(conn, passage, claim.conditions) if claim.conditions else []
@@ -286,6 +410,8 @@ def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> d
                 )
                 if table:
                     report["table_cell_match"] = cell
+                    if claim.unit and claim.value is not None:
+                        report["measurement_unit_in_column"] = table_match == "column_unit"
                 if claim.conditions:
                     report["conditions"] = conditions
             if rank == (True, True, True):
@@ -301,7 +427,7 @@ def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> d
     if claim.value is not None or claim.unit is not None:
         in_quote = _measurement(quote, claim)
         report["measurement_in_quote"] = in_quote
-        supported = supported and in_quote
+        supported = supported and (in_quote or report.get("measurement_unit_in_column", False))
     report["supported"] = supported
     return report
 

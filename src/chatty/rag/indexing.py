@@ -34,6 +34,16 @@ HISTORY_EXAMPLE = Path("example/los-alamos")
 EXAMPLE_SCAN = "truslow-project-y-excerpt.pdf"
 
 
+class PartialImportError(RuntimeError):
+    def __init__(self, missing: list[str], papers: int, chunks: int) -> None:
+        self.details = {"missing_sources": sorted(missing), "papers": papers, "chunks": chunks}
+        super().__init__(
+            f"Indexed {papers} document{'s' if papers != 1 else ''} and "
+            f"{chunks} passage{'s' if chunks != 1 else ''}. "
+            f"Fix and retry {len(missing)} missing source(s): {', '.join(sorted(missing))}."
+        )
+
+
 def install_example(workspace: Path) -> Path:
     examples = Path(__file__).resolve().parents[1] / "examples"
     documents = examples / HISTORY_EXAMPLE.name
@@ -120,6 +130,22 @@ def _documents(source: Path, *, jats: bool = False) -> Iterator[Path]:
                 yield path
 
 
+def validate_document_folder(source: Path, workspace: Path) -> None:
+    """Check a local folder before registering its new corpus."""
+    if not source.is_dir():
+        raise ValueError(f"Expected a document folder: {source}")
+    _check_source_location(source, workspace, model_cache(workspace))
+    if not any(path.is_file() for path in _documents(source)):
+        raise ValueError(f"No readable Markdown, TXT or PDF documents found in {source}.")
+
+
+def _check_source_location(source: Path, workspace: Path, cache: Path) -> None:
+    if workspace.is_relative_to(source) or cache.is_relative_to(source):
+        raise ValueError(
+            "Choose a document folder that does not contain the workspace or model cache."
+        )
+
+
 def _stage_documents(
     source: Path,
     staged: Path,
@@ -127,6 +153,7 @@ def _stage_documents(
     report: Callable[[str], None],
     *,
     jats: bool = False,
+    missing: list[str] | None = None,
 ) -> dict[str, tuple[str, str]]:
     """Preserve relative citations and snapshot only files that need conversion."""
     root = source if source.is_dir() else source.parent
@@ -159,6 +186,8 @@ def _stage_documents(
             scheduled.add(key)
         except OSError as exc:
             target.unlink(missing_ok=True)
+            if missing is not None:
+                missing.append(relative.as_posix())
             report(f"Skipped {relative}: {exc}")
     if not inputs and not seen:
         kind = "JATS" if jats else "Markdown, TXT or PDF"
@@ -311,10 +340,7 @@ def index_documents(
     if not source.is_file() and not source.is_dir():
         raise ValueError(f"Document source does not exist: {source}")
     cache = model_cache(workspace)
-    if workspace.is_relative_to(source) or cache.is_relative_to(source):
-        raise ValueError(
-            "Choose a document folder that does not contain the workspace or model cache."
-        )
+    _check_source_location(source, workspace, cache)
     try:
         from text_fetch.config import get_pdf_backend, load_config
     except ImportError as exc:
@@ -363,7 +389,8 @@ def index_documents(
             known.update(records)
         staging_path = Path(staging)
         staged = Path(scratch) / "documents"
-        inputs = _stage_documents(source, staged, known, report, jats=jats)
+        missing: list[str] = []
+        inputs = _stage_documents(source, staged, known, report, jats=jats, missing=missing)
         needs_pdf_model = rich and any(name.lower().endswith(".pdf.xml") for name in inputs)
         if (
             backend == "grobid"
@@ -425,6 +452,11 @@ def index_documents(
                     imported = dict(inputs[member.name] for member in archive)
                 except KeyError as exc:
                     raise ValueError(f"Unexpected source in the imported archive: {exc}") from exc
+            missing.extend(
+                name if jats else name.removesuffix(".xml")
+                for name, (key, _) in inputs.items()
+                if key not in imported
+            )
             if not imported:
                 raise RuntimeError("The importer produced no documents.")
             (pending / "sources.json").write_text(json.dumps(imported), encoding="utf-8")
@@ -502,6 +534,8 @@ def index_documents(
                 )
                 previous.pop("message", None)
                 _write_json_atomic(workspace / "job_status.json", previous)
+        if missing:
+            raise PartialImportError(missing, papers, chunks)
         report(
             f"Index in {workspace}: {papers} document{'s' if papers != 1 else ''}, "
             f"{chunks} searchable passage{'s' if chunks != 1 else ''} "

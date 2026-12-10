@@ -294,7 +294,7 @@ def test_choice_recovers_a_final_answer_after_research_timeout(
     choices = []
 
     async def respond(_provider: Provider, body: dict[str, Any], **_limits: int) -> httpx.Response:
-        choices.append(body["tool_choice"])
+        choices.append(body.get("tool_choice"))
         if len(choices) == 1:
             raise TimeoutError("research slice")
         return httpx.Response(
@@ -305,7 +305,7 @@ def test_choice_recovers_a_final_answer_after_research_timeout(
 
     monkeypatch.setattr(Provider, "post", respond)
     asyncio.run(run_job(job, "unused", tmp_path, {}))
-    assert choices == ["auto", "none"] and job["answer"] == {"claims": []}
+    assert choices == ["auto", None] and job["answer"] == {"claims": []}
     assert job["first_choice"] == "no_action"
 
 
@@ -410,7 +410,7 @@ def test_mcp_transport_failure_and_stalled_handshake(
 
     async def respond(_provider: Provider, body: dict[str, Any], **_limits: int) -> httpx.Response:
         assert body["messages"][0] == {"role": "system", "content": SYSTEM}
-        choices.append(body["tool_choice"])
+        choices.append(body.get("tool_choice"))
         message: dict[str, Any] = {"content": '{"claims":[]}'}
         if len(choices) == 1:
             message = {
@@ -437,7 +437,7 @@ def test_mcp_transport_failure_and_stalled_handshake(
         assert not choices
     else:
         asyncio.run(bounded_job(job, "unused", tmp_path, {}))
-        assert choices == ["auto", "none"] and job["answer"] == {"claims": []}
+        assert choices == ["auto", None] and job["answer"] == {"claims": []}
         assert job["actions"][0]["error"] == "ConnectionError" and not job["actions"][0]["success"]
 
 
