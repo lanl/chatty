@@ -110,11 +110,7 @@ def test_agent_guide_table_matches_the_suite_table() -> None:
     documented = {
         code: int(status) for status, codes in rows for code in re.findall(r"`([a-z_]+)`", codes)
     }
-    assert documented, "The agent guide no longer has an exit table"
-    assert {code: SUITE_EXIT_CODES.get(code) for code in documented} == documented
-    # Every status chatty itself can exit with is documented.
-    chatty_statuses = {status for _, _, status in _call_sites()} | set(DOCTOR.values())
-    assert chatty_statuses <= set(documented.values())
+    assert documented == SUITE_EXIT_CODES
 
 
 # chatty doctor writes a report instead of a structured error, but exits with
