@@ -39,7 +39,12 @@ from chatty.diagnostics import (
     format_doctor_result,
     run_doctor,
 )
-from chatty.rag.indexing import index_documents, install_example, validate_document_folder
+from chatty.rag.indexing import (
+    PartialImportError,
+    index_documents,
+    install_example,
+    validate_document_folder,
+)
 from chatty.rag.models import OfflineModeError, model_cache, prepare_models
 from chatty.rag.provider import source_location
 from chatty.rag.retrieval import (
@@ -2028,6 +2033,8 @@ def _handle_index_error(
         message += (
             f" The corpus was created. After correcting the error, resume with {shlex.join(argv)}."
         )
+    if isinstance(exc, PartialImportError):
+        emit_error("source_error", message, as_json=as_json, details=exc.details, remedies=remedies)
     if _is_offline_exc(exc):
         code, code_exit = "offline_mode", EXIT_OFFLINE
     elif isinstance(exc, ImportError) or isinstance(exc.__cause__, ImportError):

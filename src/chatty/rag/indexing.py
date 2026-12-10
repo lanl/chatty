@@ -34,6 +34,15 @@ HISTORY_EXAMPLE = Path("example/los-alamos")
 EXAMPLE_SCAN = "truslow-project-y-excerpt.pdf"
 
 
+class PartialImportError(RuntimeError):
+    def __init__(self, missing: list[str], papers: int, chunks: int) -> None:
+        self.details = {"missing_sources": sorted(missing), "papers": papers, "chunks": chunks}
+        super().__init__(
+            f"Indexed {papers} documents and {chunks} passages. "
+            f"Fix and retry {len(missing)} missing source(s): {', '.join(sorted(missing))}."
+        )
+
+
 def install_example(workspace: Path) -> Path:
     examples = Path(__file__).resolve().parents[1] / "examples"
     documents = examples / HISTORY_EXAMPLE.name
@@ -143,6 +152,7 @@ def _stage_documents(
     report: Callable[[str], None],
     *,
     jats: bool = False,
+    missing: list[str] | None = None,
 ) -> dict[str, tuple[str, str]]:
     """Preserve relative citations and snapshot only files that need conversion."""
     root = source if source.is_dir() else source.parent
@@ -175,6 +185,8 @@ def _stage_documents(
             scheduled.add(key)
         except OSError as exc:
             target.unlink(missing_ok=True)
+            if missing is not None:
+                missing.append(relative.as_posix())
             report(f"Skipped {relative}: {exc}")
     if not inputs and not seen:
         kind = "JATS" if jats else "Markdown, TXT or PDF"
@@ -376,7 +388,8 @@ def index_documents(
             known.update(records)
         staging_path = Path(staging)
         staged = Path(scratch) / "documents"
-        inputs = _stage_documents(source, staged, known, report, jats=jats)
+        missing: list[str] = []
+        inputs = _stage_documents(source, staged, known, report, jats=jats, missing=missing)
         needs_pdf_model = rich and any(name.lower().endswith(".pdf.xml") for name in inputs)
         if (
             backend == "grobid"
@@ -438,6 +451,11 @@ def index_documents(
                     imported = dict(inputs[member.name] for member in archive)
                 except KeyError as exc:
                     raise ValueError(f"Unexpected source in the imported archive: {exc}") from exc
+            missing.extend(
+                name if jats else name.removesuffix(".xml")
+                for name, (key, _) in inputs.items()
+                if key not in imported
+            )
             if not imported:
                 raise RuntimeError("The importer produced no documents.")
             (pending / "sources.json").write_text(json.dumps(imported), encoding="utf-8")
@@ -515,6 +533,8 @@ def index_documents(
                 )
                 previous.pop("message", None)
                 _write_json_atomic(workspace / "job_status.json", previous)
+        if missing:
+            raise PartialImportError(missing, papers, chunks)
         report(
             f"Index in {workspace}: {papers} document{'s' if papers != 1 else ''}, "
             f"{chunks} searchable passage{'s' if chunks != 1 else ''} "
