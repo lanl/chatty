@@ -15,7 +15,7 @@ from laptop_grading import (
     ledger,
     unfence,
 )
-from laptop_study import SPEC, Record, digest, write_private_text
+from laptop_study import QUESTIONS, SPEC, Record, digest, write_private_text
 from pydantic import ValidationError
 from released_installer_ask import ask_plan
 
@@ -117,6 +117,24 @@ def main() -> None:
             )
         rows = [r for r in ask if r["job"]["model"] == model]
         arms["installed_ask"], _ = summarize_arm("ask", rows, cases, grades)
+        for arm in ("shell", "mcp", "installed_ask"):
+            panel = "ask" if arm == "installed_ask" else "choice"
+            assigned = (
+                rows
+                if panel == "ask"
+                else [r for r in choice if r["job"]["model"] == model and r["job"]["arm"] == arm]
+            )
+            by_task = {}
+            for question in QUESTIONS:
+                task = question["id"]
+                trials = [r for r in assigned if r["job"]["task"] == task]
+                result, _ = summarize_arm(panel, trials, cases, grades)
+                by_task[task] = {
+                    "planned": len(trials),
+                    "verified": result["counts"]["verified_finals"],
+                    "wrong_citation_jobs": result["counts"]["wrong_citation_jobs"],
+                }
+            arms[arm]["by_task"] = by_task
     summary["study"] = "laptop-2026.12.5 released-installer"
     print(json.dumps(summary, indent=2))
 
