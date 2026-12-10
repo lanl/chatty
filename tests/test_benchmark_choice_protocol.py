@@ -226,7 +226,7 @@ def test_rejects_mixed_batch_and_skips_ambiguous_ids(
     monkeypatch.setattr(worker, "mcp_search", search)
 
     def unexpected(*_args: Any, **_kwargs: Any) -> str:
-        pytest.fail("An action in a rejected batch was executed")
+        raise AssertionError("An action in a rejected batch was executed")
 
     monkeypatch.setattr(worker, "shell", unexpected)
     mixed = [

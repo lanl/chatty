@@ -648,15 +648,15 @@ def test_partial_folder_build_identifies_missing_source_and_resumes(
     bad.write_bytes(b"broken")
     monkeypatch.setenv("CHATTY_CORPORA_DIR", str(tmp_path / "corpora"))
     monkeypatch.setattr(indexing, "_command", lambda name: name)
-    monkeypatch.setattr(indexing, "prepare_models", lambda *a, **kw: [])
+    monkeypatch.setattr(indexing, "prepare_models", lambda *_args, **_kwargs: [])
     monkeypatch.setitem(
         sys.modules,
         "text_fetch.config",
-        SimpleNamespace(get_pdf_backend=lambda **kw: "fast", load_config=lambda: {}),
+        SimpleNamespace(get_pdf_backend=lambda **_kwargs: "fast", load_config=lambda: {}),
     )
     batches = []
 
-    def convert(command: list[str], **kwargs: object) -> SimpleNamespace:
+    def convert(command: list[str], **_kwargs: object) -> SimpleNamespace:
         staged = Path(command[3])
         files = {
             p.name + ".xml": p.read_bytes() for p in staged.iterdir() if p.read_bytes() != b"broken"
@@ -665,10 +665,10 @@ def test_partial_folder_build_identifies_missing_source_and_resumes(
         write_archive(Path(command[command.index("--out") + 1]), files)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(indexing.subprocess, "run", convert)
-    monkeypatch.setattr(indexing, "_build", lambda *a: None)
-    monkeypatch.setattr(indexing, "missing_indices", lambda *a: [])
-    monkeypatch.setattr(indexing, "_index_counts", lambda *a: (len(batches), len(batches)))
+    monkeypatch.setattr("chatty.rag.indexing.subprocess.run", convert)
+    monkeypatch.setattr(indexing, "_build", lambda *_args: None)
+    monkeypatch.setattr(indexing, "missing_indices", lambda *_args: [])
+    monkeypatch.setattr(indexing, "_index_counts", lambda *_args: (len(batches), len(batches)))
     first = runner.invoke(app, ["corpus", "create", "pilot", "--from-folder", str(docs), "--json"])
     assert first.exit_code == 1, (first.output, first.exception)
     err = json.loads(first.stderr)["error"]

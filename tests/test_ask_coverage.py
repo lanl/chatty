@@ -35,7 +35,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.parametrize("expect_answer", [True, False])
-def test_named_manual_reaches_last_page(workspace: Path, expect_answer: bool) -> None:
+@pytest.mark.usefixtures("workspace")
+def test_named_manual_reaches_last_page(expect_answer: bool) -> None:
     question = (
         "Which setting does the valley compass manual specify?"
         if expect_answer
@@ -165,7 +166,8 @@ def test_file_names_with_shared_suffixes(
     assert (coverage.document if coverage else None) == document
 
 
-def test_only_named_file_cannot_cite_a_competing_document(workspace: Path) -> None:
+@pytest.mark.usefixtures("workspace")
+def test_only_named_file_cannot_cite_a_competing_document() -> None:
     question = "Using only valley-compass.pdf, what does it say about the hatch?"
     with respx.mock() as router:
         endpoint = router.post("https://model.test/v1/chat/completions").respond(
