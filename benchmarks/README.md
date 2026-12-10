@@ -2,7 +2,7 @@
 
 ## Results by workflow
 
-The latest release benchmark ran **72 trials on laptop suite 2026.12.5** (Chatty 0.7.0, Linux ARM64). The installed tools rebuilt the index from the seven original documents. Gemma 4 and GPT-OSS 20B each received six familiar questions twice per condition. Each verified final required a complete answer with supporting citations or a justified abstention. [Release study, methods and per-task scores](series/2026-12-10-released-installer/)
+The latest release benchmark ran **72 trials on laptop suite 2026.12.5** (Chatty 0.7.0, Linux ARM64). The installed tools rebuilt the index from the seven original documents. Gemma 4 and GPT-OSS 20B each received six familiar questions twice per condition. Each verified final required a complete answer with supporting citations or a justified abstention. [Release study, methods and per-task scores](series/2026-12-10-released-installer/) · [Preregistration](https://github.com/lanl/chatty/blob/60c723b746badd630d6eb1afc22dab298fad7eac/benchmarks/series/2026-12-10-released-installer/registration.json)
 
 | On the released suite | Gemma 4 | GPT-OSS 20B |
 | --- | ---: | ---: |
