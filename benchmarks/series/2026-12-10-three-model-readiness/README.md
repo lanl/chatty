@@ -4,7 +4,25 @@
 
 The released-installer comparison assigns each model six familiar questions twice with each of three tool configurations. The build comparison gives each model two attempts to turn four local documents into a searchable corpus. A separate development-build comparison measures citation accuracy and recall on the four-measurement census fixture. [Study plan](plan.json) · [Installer registration](retrieval-registration.json) · [Build registration](build-registration.json)
 
-The trials use the adapter committed with the [installer registration](https://github.com/lanl/chatty/tree/6937ab9/benchmarks). The registration records its SHA-256.
+## Reproduce the released-installer trials
+
+Use a Python 3.12 development environment with the MCP extra and Linux ARM64 Docker. Follow the earlier release study to prepare the two installer images, offline embedding models and seven-document index. Verify their registered digests and the evidence-handle map. Set `INDEX`, `EMBEDDINGS` and a new private receipt directory `RUN`. The original study registration identifies each GGUF by variant and SHA-256. [Image and index recipe](../2026-12-10-released-installer/#reproduction) · [Three-model registration and sampled adapter](https://github.com/lanl/chatty/tree/6937ab9/benchmarks/series/2026-12-10-three-model-readiness) · [Glimmer amendment and sampled adapter](https://github.com/lanl/chatty/tree/5bb0785/benchmarks)
+
+For each model in the registered block order (`MODEL=gemma`, then `gpt`, then `muse`), load the matching `GGUF` into LM Studio at 8,192 tokens. Use parallelism 4 for Gemma and 1 for the other two. Run both panels for the current model before loading the next one.
+
+```sh
+python benchmarks/released_installer_matrix.py choice --model "$MODEL" --weights "$GGUF" --models "$EMBEDDINGS" --index "$INDEX" --out "$RUN/choice"
+python benchmarks/released_installer_matrix.py ask --model "$MODEL" --weights "$GGUF" --models "$EMBEDDINGS" --index "$INDEX" --out "$RUN/ask"
+```
+
+The original LM Studio 0.4.12+1 / Metal 2.13.0 deployment ran Gemma and GPT-OSS. It rejected the Glimmer GGUF before inference. Glimmer ran on official LM Studio 0.4.31+1 / Metal 2.86.1 (b12973, `59b716523`) with default high reasoning. The same sampling budgets applied. For this run the operator checked the app version, model-load log and engine artifact. The replay driver checks the live model ID, variant, context, parallelism and GGUF, plus Glimmer’s engine family, capabilities and complete exposed load configuration. Receipts label the registered binary revision separately because the model catalog does not report it. [Glimmer deployment settings](muse-provider-amendment.json)
+
+After all three models finish, the custodian generates a blinded packet, adjudicates each distinct case against the originals and reduces those decisions. The references, raw receipts, packet and adjudications are private. Regrading this run requires custodian access to those files. [Grader](../../released_installer_report.py)
+
+```sh
+python benchmarks/released_installer_matrix.py report --receipts "$RUN" --references "$REFERENCES" --packet "$PACKET"
+python benchmarks/released_installer_matrix.py report --receipts "$RUN" --references "$REFERENCES" --decisions "$DECISIONS" > aggregates.json
+```
 
 ## Development census fixture
 
@@ -27,3 +45,7 @@ From this directory, run the converter. It checks each document's SHA-256 agains
 ```sh
 python build_inputs.py --pubmed walking-pubmed.xml --pmc-dir originals --registration build-registration.json --out inputs
 ```
+
+The worker received an empty writable directory and the four read-only inputs in a fresh offline Linux container with two CPUs and 5 GiB RAM. The registered shell-only controller gave each attempt ten actions, at most 2,400 bytes of output per action, and 480 seconds. The public controller implements the timed tool loop. The custodian retained the host-specific scheduling and audit wrappers; their hashes are registered. [Controller revision](https://github.com/lanl/chatty/tree/14cf8276e2009507d03dc16719e9ca5c673e538d/benchmarks) · [Registered worker request, hashes and budgets](build-registration.json)
+
+The operator control used `chatty corpus create pilot --json` and `chatty index /inputs --corpus pilot --json`. After every attempt, the audit checked nonempty indexed SQLite passages from all four filenames, paper and chunk IDs in both FAISS indexes, and a hit from `chatty retrieve walking --corpus pilot --mode hybrid --limit 1 --json` whose handle resolved to an indexed passage.

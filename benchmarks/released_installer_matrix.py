@@ -28,17 +28,40 @@ def configure() -> Record:
         ("weights_sha256", "weights_sha256"),
     ):
         SPEC[key] = {worker: values[field] for worker, values in registration["workers"].items()}
+    amendment = json.loads(REGISTRATION.with_name("muse-provider-amendment.json").read_bytes())
+    if (
+        hashlib.sha256(REGISTRATION.read_bytes()).hexdigest()
+        != amendment["retrieval_registration_sha256"]
+    ):
+        raise ValueError("The original retrieval registration changed")
+    SPEC["registered_deployments"] = {
+        worker: {
+            "registered_provider_revision": registration["provider"],
+            "parallel": values["parallel"],
+        }
+        for worker, values in registration["workers"].items()
+    }
+    SPEC["registered_deployments"]["muse"].update(
+        registered_provider_revision=amendment["provider_revision"],
+        engine="llama.cpp",
+        capabilities=amendment["catalog_capabilities"],
+        config=amendment["deployment_config"],
+    )
     return registration
 
 
-def main() -> None:
+def main(*, muse_only: bool = False) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, usage="%(prog)s {choice,ask,report} [driver options]"
     )
-    parser.add_argument("panel", choices=("choice", "ask", "report"))
+    parser.add_argument(
+        "panel", choices=("choice", "ask") if muse_only else ("choice", "ask", "report")
+    )
     args = parser.parse_args(sys.argv[1:2])
     del sys.argv[1]
     configure()
+    if muse_only:
+        SPEC["models"] = {"muse": SPEC["models"]["muse"]}
     if args.panel == "choice":
         from released_installer_choice import main as run
     elif args.panel == "ask":
