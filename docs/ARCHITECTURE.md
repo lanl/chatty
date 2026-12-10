@@ -635,7 +635,7 @@ def doctor(verbose: bool = False):
 4. Authenticate with API key
 5. **Verify endpoint supports `/chat/completions`** (single-turn test request)
 
-If step 5 returns 404 or unexpected schema, doctor fails with exit code 12.
+If step 5 returns 404 or another HTTP error, doctor fails with exit code 12.
 
 **`doctor` Output (source attribution):**
 
@@ -669,8 +669,8 @@ Doctor exits with the suite-wide status of the error code that matches its failu
 | 0 | | OK |
 | 1 | `invalid_config` | Missing required config (base_url, api_key) or local retrieval setup |
 | 10 | `auth_required` | Authentication failure |
-| 11 | `network_error` | Network/TLS failure |
-| 12 | `endpoint_incompatible` | API incompatibility (endpoint does not support `/chat/completions`) |
+| 11 | `network_error` | Network/TLS failure, or an unexpected error during the checks |
+| 12 | `endpoint_incompatible` | API incompatibility: the test request to `/chat/completions` returns 404 or another HTTP error |
 
 ## Data Flow
 

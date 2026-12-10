@@ -90,13 +90,13 @@ Searches with zero matches succeed and report `total_returned: 0`. For a failed 
 | 6 | `offline_mode` | Use cached models and local indices. |
 | 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. When an `ask` report's `verification.code` is `insufficient_evidence`, search further or report the gap. |
 | 8 | `confirmation_required` | Confirm the intended operation with the user, then rerun with `--yes`. |
-| 10 | `auth_required` | Check the API key or credentials. |
-| 11 | `network_error` | Check the endpoint URL, network and TLS settings, then retry. |
-| 12 | `endpoint_incompatible` | Point Chatty at an OpenAI-compatible endpoint that serves `/chat/completions`. |
+| 10 | `auth_required` | Check the API key or credentials. From doctor, read its report. |
+| 11 | `network_error` | Check the endpoint URL, network and TLS settings, then retry. From doctor, read its report. |
+| 12 | `endpoint_incompatible` | Doctor only. Read the failed check in its report: a 404 means the endpoint is not OpenAI-compatible, while another HTTP error may be temporary. |
 
 text-fetch and LitKit exit with the same status for the same code. text-fetch also exits 9 for `rate_limited` and 130 when interrupted.
 
-The doctor command writes its report to stdout even when `ok` is false, and exits with the status of the code its failure matches: 0 when the checks pass, 1 for missing configuration or retrieval setup, 10 for an authentication failure, 11 for a connection or TLS failure and 12 when the endpoint does not serve `/chat/completions`. An unknown corpus produces a `not_found` error on stderr.
+The doctor command writes its report to stdout even when `ok` is false, and exits with the status of the code its failure matches: 0 when the checks pass, 1 for missing configuration or retrieval setup, 10 for an authentication failure, 11 for a connection, TLS or other unexpected failure and 12 when the endpoint rejects the test chat request (404 or another HTTP error). The failed check in the report says which. An unknown corpus produces a `not_found` error on stderr.
 
 ## Local document examples
 

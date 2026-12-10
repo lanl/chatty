@@ -75,12 +75,12 @@ SUITE_EXIT_CODES: dict[str, int] = {
     "offline_mode": EXIT_OFFLINE,
     "claim_not_supported": EXIT_CLAIM_NOT_SUPPORTED,
     "confirmation_required": EXIT_CONFIRMATION_REQUIRED,
-    # text-fetch network failures
+    # Network failures (text-fetch, and chatty doctor's 10 and 11)
     "rate_limited": 9,
     "auth_required": 10,
     "network_error": 11,
     "interrupted": 130,  # text-fetch, Ctrl-C
-    # chatty doctor: the endpoint does not serve /chat/completions.
+    # chatty doctor: the test /chat/completions request returned an HTTP error.
     "endpoint_incompatible": 12,
 }
 
