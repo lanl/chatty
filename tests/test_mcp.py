@@ -129,7 +129,7 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
         info = await client.initialize()
         assert info.instructions and "chatty retrieve" in info.instructions
         tools = await client.list_tools()
-        assert {t.name for t in tools.tools} == {c[0] for c in cases} | {"ask"}
+        assert {t.name for t in tools.tools} == {c[0] for c in cases}
         for tool, args, argv in cases:
             result = await client.call_tool(str(tool), args)
             assert not result.isError, result.content
@@ -191,7 +191,7 @@ async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
         cli("corpus", "create", "demo", "--example", "--json")
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "chatty.cli", "mcp", "--corpus", "demo"],
+            args=["-m", "chatty.cli", "mcp", "--allow-ask", "--corpus", "demo"],
             env=dict(os.environ),
         )
         async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
@@ -283,4 +283,4 @@ async def test_desktop_extension_starts_the_read_only_server(tmp_path: Path) -> 
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         await client.initialize()
         names = {tool.name for tool in (await client.list_tools()).tools}
-        assert "retrieve" in names and "delete_corpus" not in names
+        assert "retrieve" in names and not names & {"delete_corpus", "ask"}

@@ -201,6 +201,15 @@ def mcp(
             )
         ),
     ] = False,
+    allow_ask: Annotated[
+        bool,
+        typer.Option(
+            help=(
+                "Expose the ask tool, which sends retrieved passages to Chatty's configured "
+                "chat endpoint."
+            )
+        ),
+    ] = False,
 ) -> None:
     """Serve Chatty tools to a desktop MCP client over stdio."""
     try:
@@ -211,7 +220,7 @@ def mcp(
         typer.echo("Install the optional SDK with pip install 'chatty[mcp]'.", err=True)
         raise typer.Exit(1) from exc
     try:
-        serve(corpus or [], timeout, allow_writes)
+        serve(corpus or [], timeout, allow_writes, allow_ask)
     except (StructuredCLIError, OSError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc

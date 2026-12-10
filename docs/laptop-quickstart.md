@@ -81,7 +81,7 @@ Chatty stores SPECTER2 and all-MPNet-base-v2 in a shared Hugging Face cache unde
 
 Install the desktop integration from a checkout with `uv sync --locked --python 3.12 --extra mcp --extra index`. Create and index a named corpus with the same Chatty installation. The laptop suite doesn't include the `mcp` extra, so the integration needs a checkout.
 
-Download and open the [Chatty desktop extension](../integrations/chatty.mcpb?raw=1) in Claude Desktop. Select the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage. Its `ask` tool also answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint. Clients may run read-only tools without asking. For a slow model, raise `timeout_s` in `config.toml` (60 seconds by default). A client that accepts an MCP configuration file can also pass `--timeout` to `chatty mcp`. Each tool call stops after that limit (120 seconds by default), so keep it above `timeout_s` plus the retrieval time.
+Download and open the [Chatty desktop extension](../integrations/chatty.mcpb?raw=1) in Claude Desktop. Select the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage.
 
 For a client that accepts an MCP configuration file, use an absolute command path. This example limits the server to the corpus named `manuals`.
 
@@ -90,6 +90,8 @@ For a client that accepts an MCP configuration file, use an absolute command pat
 ```
 
 Repeat `--corpus` to allow more names. Each call has a 120-second time limit, adjustable with `--timeout`. An administrator can add `--allow-writes` to expose creation, collection, missing-reference acquisition, indexing of documents under the corpus’s own sources directory, and deletion. The write tools preview by default and take a boolean confirmation to apply.
+
+Add `--allow-ask` to expose an `ask` tool that answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint. Clients may run it without asking, because it changes no files, so enable it only for corpora whose text may go to that endpoint. For a slow model, raise `timeout_s` in `config.toml` (60 seconds by default) and keep `--timeout` above `timeout_s` plus the retrieval time.
 
 ## Advanced / Custom Pipelines
 

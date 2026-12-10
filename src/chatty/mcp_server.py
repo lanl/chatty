@@ -124,7 +124,7 @@ async def _cli(args: list[str], timeout: int) -> CallToolResult:
     )
 
 
-def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
+def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool = False) -> None:
     names = {validate_corpus_name(name) for name in allowed}
     resource = distribution("chatty").locate_file("chatty/agent_skill/SKILL.md")
     guide = cast(Traversable, resource).read_text(encoding="utf-8")
@@ -334,8 +334,9 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool) -> None:
         citation_graph,
     ):
         server.add_tool(tool, annotations=readonly)
-    # Asking reads the corpus but sends passages to the configured model endpoint.
-    server.add_tool(ask, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+    if allow_ask:
+        # Asking reads the corpus but sends passages to the configured model endpoint.
+        server.add_tool(ask, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 
     if allow_writes:
 
