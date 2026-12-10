@@ -35,7 +35,7 @@ Look for **“antiquated stoves, nicknamed Black Beauties”**, a numbered citat
 
 ## Index your own folder
 
-From the directory containing a folder named `papers`, run the command below. Put a searchable PDF, Markdown or text file in that folder first, or copy the Gosling PDF from the demo to reproduce the counts below. Use your actual folder path if it has another name. The first build downloads two embedding models (about 880 MB total). It works independently of the chat endpoint.
+With laptop suite 2026.12.5, run `chatty corpus create my-papers` followed by `chatty index ./papers --corpus my-papers`. With a build that lists `--from-folder` in `chatty corpus create --help`, run the single command below from the directory containing a folder named `papers`. Put a searchable PDF, Markdown or text file in that folder first, or copy the Gosling PDF from the demo to reproduce the counts below. Use your actual folder path if it has another name. The first build downloads two embedding models (about 880 MB total). It works independently of the chat endpoint.
 
 ```sh
 chatty corpus create my-papers --from-folder ./papers
