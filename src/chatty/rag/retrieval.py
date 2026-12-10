@@ -1613,16 +1613,165 @@ def cited_passages(conn: sqlite3.Connection, handle: str) -> list[sqlite3.Row]:
     return rows
 
 
+def _context_rows(
+    conn: sqlite3.Connection,
+    paper: dict[str, Any],
+    identifier: str,
+    chunk_ord: int | None,
+    window: int,
+) -> tuple[list[sqlite3.Row], int | None]:
+    """Select the physical page or ordinal window named by a context request."""
+    paper_id = paper["paper_id"]
+    columns = _table_columns(conn, "chunks")
+    select_chunk = _chunk_select_sql(columns, "c")
+    page = None
+    # _checked_paper_row already verified an evidence handle in this snapshot.
+    evidence = parse_evidence_handle(identifier)
+    fragment = _HANDLE_FRAGMENT_RE.search(identifier.strip())
+    if evidence:
+        chunk_ord = evidence[1]
+    elif fragment:
+        kind, digits = fragment[0][1:].split(":")
+        if len(digits.lstrip("-")) > 19 or not -(2**63) <= int(digits) < 2**63:
+            raise ResourceNotFoundError("The passage identifier is out of range.")
+        number = int(digits)
+        if kind == "p":
+            page = number
+            if "page" not in columns:
+                raise ResourceNotFoundError("This index has no physical page locations.")
+            if chunk_ord is None:
+                rows = conn.execute(
+                    f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id=? AND c.page=? "
+                    "ORDER BY c.ord, c.id",
+                    (paper_id, page),
+                ).fetchall()
+                if not rows:
+                    raise ResourceNotFoundError(f"No passages on page {page} of {paper['handle']}.")
+                return rows, None
+        else:
+            if kind == "chunk_id":
+                row = conn.execute(
+                    f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id=? AND c.id=?",
+                    (paper_id, number),
+                ).fetchone()
+                if row is None:
+                    raise ResourceNotFoundError(f"No passage at {identifier!r}.")
+                number = row["ord"]
+                if number is None and chunk_ord is None:
+                    return [row], None
+            if chunk_ord is not None and chunk_ord != number:
+                raise RetrievalError(
+                    "invalid_argument",
+                    f"The passage handle names ordinal {number}, but {chunk_ord} was requested.",
+                    exit_code=EXIT_USAGE,
+                )
+            chunk_ord = number
+    if chunk_ord is None:
+        raise RetrievalError(
+            "invalid_argument",
+            "Supply a chunk ordinal for a paper handle, or use a passage or page handle.",
+            exit_code=EXIT_USAGE,
+        )
+    return _ordinal_window(
+        conn, paper, identifier, select_chunk, chunk_ord, window, page
+    ), chunk_ord
+
+
+def _ordinal_window(
+    conn: sqlite3.Connection,
+    paper: dict[str, Any],
+    identifier: str,
+    select_chunk: str,
+    chunk_ord: int,
+    window: int,
+    page: int | None,
+) -> list[sqlite3.Row]:
+    paper_id = paper["paper_id"]
+    if not -(2**63) <= chunk_ord < 2**63:
+        raise RetrievalError(
+            "invalid_argument",
+            "Chunk ordinal exceeds the SQLite integer range.",
+            exit_code=EXIT_USAGE,
+            details={
+                "option": "chunk_ord",
+                "value": chunk_ord,
+                "minimum": -(2**63),
+                "maximum": 2**63 - 1,
+            },
+        )
+    centers = conn.execute(
+        f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? AND c.ord = ? LIMIT 2",
+        (paper_id, chunk_ord),
+    ).fetchall()
+    if len(centers) > 1:
+        raise RetrievalError(
+            "ambiguous_identifier", "Several passages share this ordinal.", exit_code=EXIT_CONFLICT
+        )
+    if not centers:
+        nearby: list[sqlite3.Row] = []
+        for comparison, order in (("<", "DESC"), (">", "ASC")):
+            nearby.extend(
+                conn.execute(
+                    f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? "
+                    f"AND c.ord >= 0 AND c.ord {comparison} ? ORDER BY c.ord {order} LIMIT 3",
+                    (paper_id, chunk_ord),
+                )
+            )
+        nearest = sorted(nearby, key=lambda r: (abs(int(r["ord"]) - chunk_ord), r["ord"]))[:3]
+        matches = [
+            chunk_handle(
+                paper_id,
+                row["ord"],
+                chunk_id=row["chunk_id"],
+                pmcid=paper["pmcid"],
+                pmid=paper["pmid"],
+                doi=paper["doi"],
+                source_path=paper["source_path"],
+                doc_id=paper["doc_id"],
+                page=row["page"],
+            )
+            for row in nearest
+        ]
+        raise ResourceNotFoundError(
+            f"Chunk ord {chunk_ord} not found for paper {identifier!r} (paper_id={paper_id}).",
+            details={"paper_id": paper_id, "chunk_ord": chunk_ord},
+            matches=list(dict.fromkeys(matches)),
+            remedies=[
+                {"kind": "use_chunk", "paper": handle, "chunk_ord": row["ord"]}
+                for handle, row in zip(matches, nearest, strict=True)
+            ],
+        )
+
+    if page is not None and centers[0]["page"] != page:
+        actual = centers[0]["page"]
+        location = f"on page {actual}" if actual is not None else "without a recorded page"
+        raise RetrievalError(
+            "invalid_argument",
+            f"Ordinal {chunk_ord} is {location}. The handle names page {page}.",
+            exit_code=EXIT_USAGE,
+            details={"chunk_ord": chunk_ord, "actual_page": actual, "requested_page": page},
+        )
+    lo = max(-(2**63), chunk_ord - window)
+    hi = min(2**63 - 1, chunk_ord + window)
+    rows = conn.execute(
+        f"SELECT {select_chunk} FROM chunks c "
+        "WHERE c.paper_id = ? AND c.ord BETWEEN ? AND ? ORDER BY c.ord ASC",
+        (paper_id, lo, hi),
+    ).fetchall()
+
+    return rows
+
+
 def get_chunk_context(
     workspace: Path,
     paper_identifier: str,
-    chunk_ord: int,
+    chunk_ord: int | None = None,
     *,
     window: int = 2,
     corpus: str | None = None,
     max_chars: int | None = None,
 ) -> dict[str, Any]:
-    """Expand neighboring chunks [ord - window .. ord + window] for a paper."""
+    """Read a page or the ordinal window around a single cited passage."""
     if window < 0:
         raise _minimum_error("--window", window, 0, "non-negative")
     if max_chars is not None and max_chars <= 0:
@@ -1630,78 +1779,18 @@ def get_chunk_context(
 
     db_path = _require_db(workspace)
     with closing(open_readonly_db(db_path)) as conn:
+        conn.execute("BEGIN")
         paper_row = _checked_paper_row(conn, paper_identifier, chunk_ord)
         paper_id = int(paper_row["paper_id"])
-        chunk_cols = _table_columns(conn, "chunks")
-        select_chunk = _chunk_select_sql(chunk_cols, "c")
-
-        if not -(2**63) <= chunk_ord < 2**63:
-            raise RetrievalError(
-                "invalid_argument",
-                "Chunk ordinal exceeds the SQLite integer range.",
-                exit_code=EXIT_USAGE,
-                details={
-                    "option": "chunk_ord",
-                    "value": chunk_ord,
-                    "minimum": -(2**63),
-                    "maximum": 2**63 - 1,
-                },
-            )
-        paper_dict = _row_to_paper_dict(paper_row)
-        center = conn.execute(
-            f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? AND c.ord = ? LIMIT 1",
-            (paper_id, chunk_ord),
-        ).fetchone()
-        if center is None:
-            nearby: list[sqlite3.Row] = []
-            for comparison, order in (("<", "DESC"), (">", "ASC")):
-                nearby.extend(
-                    conn.execute(
-                        f"SELECT {select_chunk} FROM chunks c WHERE c.paper_id = ? "
-                        f"AND c.ord >= 0 AND c.ord {comparison} ? ORDER BY c.ord {order} LIMIT 3",
-                        (paper_id, chunk_ord),
-                    )
-                )
-            nearest = sorted(nearby, key=lambda r: (abs(int(r["ord"]) - chunk_ord), r["ord"]))[:3]
-            matches = [
-                chunk_handle(
-                    paper_id,
-                    row["ord"],
-                    chunk_id=row["chunk_id"],
-                    pmcid=paper_dict["pmcid"],
-                    pmid=paper_dict["pmid"],
-                    doi=paper_dict["doi"],
-                    source_path=paper_dict["source_path"],
-                    doc_id=paper_dict["doc_id"],
-                    page=row["page"],
-                )
-                for row in nearest
-            ]
-            raise ResourceNotFoundError(
-                f"Chunk ord {chunk_ord} not found for paper {paper_identifier!r} (paper_id={paper_id}).",
-                details={"paper_id": paper_id, "chunk_ord": chunk_ord},
-                matches=list(dict.fromkeys(matches)),
-                remedies=[
-                    {"kind": "use_chunk", "paper": handle, "chunk_ord": row["ord"]}
-                    for handle, row in zip(matches, nearest, strict=True)
-                ],
-            )
 
         total_chunks = int(
             conn.execute("SELECT count(*) FROM chunks WHERE paper_id = ?", (paper_id,)).fetchone()[
                 0
             ]
         )
-        lo = max(-(2**63), chunk_ord - window)
-        hi = min(2**63 - 1, chunk_ord + window)
-        rows = conn.execute(
-            f"SELECT {select_chunk} FROM chunks c "
-            "WHERE c.paper_id = ? AND c.ord BETWEEN ? AND ? ORDER BY c.ord ASC",
-            (paper_id, lo, hi),
-        ).fetchall()
-
         paper_dict = _row_to_paper_dict(paper_row, chunk_count=total_chunks)
         _disambiguate_file_handles(conn, [paper_dict])
+        rows, chunk_ord = _context_rows(conn, paper_dict, paper_identifier, chunk_ord, window)
         file_handle_path = (
             paper_dict["source_path"] if paper_dict["handle"].startswith("file:") else None
         )
@@ -1713,7 +1802,7 @@ def get_chunk_context(
                 {
                     "chunk_id": int(row["chunk_id"]),
                     "chunk_ord": ord_val,
-                    "is_center": ord_val == chunk_ord,
+                    "is_center": chunk_ord is not None and ord_val == chunk_ord,
                     "handle": chunk_handle(
                         paper_id,
                         ord_val,
@@ -1736,12 +1825,15 @@ def get_chunk_context(
         paper_dict["doc_id"], paper_dict["doi"], paper_dict["source_path"], paper_dict["title"]
     )
     for item in chunk_items:
-        item["evidence_handle"] = evidence_handle(
-            item["handle"], item["chunk_ord"], item["text"], source
-        )
+        if item["chunk_ord"] is not None:
+            item["evidence_handle"] = evidence_handle(
+                item["handle"], item["chunk_ord"], item["text"], source
+            )
 
     truncated = False
-    if max_chars is not None and chunk_items:
+    if chunk_ord is None:
+        chunk_items, truncated, _ = _bound_chunk_dicts(chunk_items, max_chars)
+    elif max_chars is not None and chunk_items:
         # Keep the center chunk and expand contiguously outward so ord_range has no gaps.
         center_idx = next(i for i, item in enumerate(chunk_items) if item["is_center"])
         center_item = chunk_items[center_idx]
@@ -1797,7 +1889,7 @@ def get_chunk_context(
         "workspace": str(workspace),
         "paper": paper_dict,
         "center_ord": chunk_ord,
-        "window": window,
+        "window": window if chunk_ord is not None else None,
         "ord_range": ord_range,
         "truncated": truncated,
         "chunks": chunk_items,
