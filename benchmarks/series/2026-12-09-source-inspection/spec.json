@@ -1,0 +1,26 @@
+{
+  "versions": {
+    "annotation": "Post-hoc annotation for publication of the archived December 9 study.",
+    "released": false,
+    "suite": null,
+    "chatty": "0.6.0+14cf827",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "shipped_in": {
+      "chatty": "0.7.0",
+      "suite": "laptop-2026.12.5"
+    },
+    "interface": "Shell and optional native MCP search and source inspection"
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation for publication of the archived December 9 study.",
+    "model": "GPT-OSS 20B (MXFP4)",
+    "status": "current",
+    "headline": "12/12 verified on six familiar questions answered twice, including both abstentions. Zero jobs had a wrong citation. The separate positive control passed 1/1."
+  },
+  "chatty_revision": "14cf8276e2009507d03dc16719e9ca5c673e538d",
+  "suite_image": "sha256:2c48946d2dbafe483136800b4944f695f98fbe3cbb15febeaafca20a52f6b043",
+  "chatty_wheel_sha256": "ccb85b2584235a48bf93a68bf0f829b08d6fc3f82e37e5dc5a67ade9b77d09a1",
+  "archived_protocol_sha256": "d721eb699ba38eadce3512eebb1d55255aa83add05fd51c6aacc678c59e650fd",
+  "source_inspection_harness": "4d6d8b4"
+}

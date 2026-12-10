@@ -2,11 +2,13 @@
 
 ## Results by workflow
 
-The December 8 studies used development builds whose code first shipped in Chatty 0.7.0. An end-to-end agent benchmark of the published laptop suite 2026.12.5 installer is still pending. [Release coverage](series/release-features.json) · [Tracking issue](https://github.com/lanl/chatty/issues/85)
+The December 8–9 studies used development builds whose code first shipped in Chatty 0.7.0. An end-to-end agent benchmark of the published laptop suite 2026.12.5 installer is still pending. [Release coverage](series/release-features.json) · [Tracking issue](https://github.com/lanl/chatty/issues/85)
 
 | Question | Observed result |
 | --- | --- |
-| Will a worker choose Chatty search when MCP is available? | Gemma 4 and GPT-OSS 20B each used MCP search in **12/12** trials. GPT-OSS verified **7/12** finals with MCP and **2/12** with shell alone. Gemma verified **0/12** with MCP and **2/12** with shell alone. [Voluntary tool choice](series/2026-12-08-laptop-followups/#voluntary-tool-choice) |
+| Will a worker choose Chatty search when MCP is available? | On six familiar questions answered twice, both models chose MCP search first in **12/12** trials. Gemma verified **9/12** finals with MCP and **7/12** with shell alone. GPT-OSS verified **10/12** with MCP and **2/12** with shell alone. [December 9 tool-choice repeat](series/2026-12-09-agent-readiness/) |
+| Does opening the source help when search excerpts are insufficient? | With optional source inspection, GPT-OSS verified **12/12** on those assignments, including **2/2** justified abstentions and **0/12** jobs with a wrong citation. Search and shell alone had yielded **10/12**. [Source-inspection study](series/2026-12-09-source-inspection/) |
+| Can an agent build a searchable corpus from a folder? | With revised CLI help, GPT-OSS passed the four-document build audit in **2/2** fresh attempts and Gemma in **1/2**, up from **0/2** each. The retest measured construction. In a separate diagnostic each model verified **1/4** answers on an operator-prepared PubMed index. [Build retest](series/2026-12-09-local-folder-build/) · [PubMed diagnostic](series/2026-12-09-agent-readiness/) |
 | Can Chatty answer when given the evidence? | With the same three passages per question, revising the `chatty ask` answer path moved Gemma from **0/12 to 10/12** verified finals and GPT-OSS from **12/12 to 11/12**. Each model answered six questions twice per condition. [Fixed-evidence results](series/2026-12-08-laptop-followups/#fixed-evidence-results) |
 | Will a worker discover the suite from the shell? | GPT-OSS invoked **zero suite commands in 27 unprompted trials** and **zero in 27 trials after a worked example**. Both groups could read the originals directly. [CLI discovery study](series/2026-12-08-worked-retrieval/) |
 
@@ -19,6 +21,9 @@ The latest release is laptop suite 2026.12.5 with Chatty 0.7.0. The newest serie
 
 | Series | Date | Suite versions | Model | Interface measured | Headline outcome | Status |
 | --- | --- | --- | --- | --- | --- | --- |
+| [2026-12-09-source-inspection](series/2026-12-09-source-inspection/) | 2026-12-09 | Chatty 0.6.0+14cf827 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | GPT-OSS 20B (MXFP4) | Shell and optional native MCP search and source inspection | 12/12 verified on six familiar questions answered twice, including both abstentions. Zero jobs had a wrong citation. The separate positive control passed 1/1. | current |
+| [2026-12-09-local-folder-build](series/2026-12-09-local-folder-build/) | 2026-12-09 | Chatty 0.6.0+35124c5 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | Gemma 4 26B-A4B (Q4_K_M) and GPT-OSS 20B (MXFP4) | Unassisted CLI corpus construction from four local PubMed documents | After revised CLI help, GPT-OSS passed the build audit in 2/2 attempts and Gemma in 1/2. Both had passed 0/2 in the prior study. | current |
+| [2026-12-09-agent-readiness](series/2026-12-09-agent-readiness/) | 2026-12-09 | Chatty 0.6.0+14cf827 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | Gemma 4 26B-A4B (Q4_K_M) and GPT-OSS 20B (MXFP4) | Voluntary shell and MCP search on a prepared index, unaided PubMed corpus builds and an operator-index diagnostic | Gemma verified 9/12 with MCP and 7/12 with shell alone. GPT-OSS verified 10/12 and 2/12. Each verified 1/4 in the separate operator-index PubMed diagnostic. | current |
 | [2026-12-08-laptop-followups](series/2026-12-08-laptop-followups/) | 2026-12-08 | Chatty 0.6.0+055b7dc (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | Gemma 4 26B A4B (Q4_K_M); GPT-OSS 20B (MXFP4) | ask_corpus (the chatty ask path) on fixed evidence; chatty retrieve policies; optional MCP retrieve vs shell | Fixed evidence: revised ask_corpus verified Gemma 10/12 (stock 0/12) and GPT-OSS 11/12 (stock 12/12). Tool choice: both models used MCP search when offered; GPT-OSS verified 7/12 with MCP vs 2/12 shell only | current |
 | [2026-12-08-gemma-direct-search](series/2026-12-08-gemma-direct-search/) | 2026-12-08 | Chatty 0.6.0+03bf683 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | Gemma 4 26B A4B (Q4_K_M) | assigned native retrieve() calling chatty retrieve --mode hybrid vs shell | Registered: 0/54 verified (every answer was Markdown-fenced). Exploratory fence audit: search 5/27 vs shell 2/27 verified | current |
 | [2026-12-08-worked-retrieval](series/2026-12-08-worked-retrieval/) | 2026-12-08 | Chatty 0.6.0+03bf683 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 | GPT-OSS 20B (MXFP4) | shell with native function calls, named corpus AGENTS.md and installed skill; unprompted vs worked example | 0/54 verified; zero suite commands in either arm; the worked-example arm had a wrong citation in 6/27 jobs | current |
@@ -29,7 +34,6 @@ No series has measured these features of the latest release. [Feature list](seri
 
 - `chatty ask` end to end, retrieving its own evidence
 - `chatty ask --extractive` source-sentence and table-cell answers
-- Retrieval budget that reserves room for complete lower-ranked passages (#153)
 - `chatty verify` quotation, value, table-label and measurement-condition checks, including `--claims`
 - Corpus building from a topic or seed papers (`chatty corpus create --topic/--seed`, `chatty corpus add`)
 - Citation graph: `chatty refs`, `chatty cited-by`, `chatty corpus graph`

@@ -1,0 +1,69 @@
+{
+  "primary": {
+    "counts": {
+      "abstentions": 2,
+      "audited_claims_with_alternate_quote_field": 0,
+      "claims": 12,
+      "claims_audited_from_invalid_answers": 0,
+      "factual_finals": 10,
+      "http_or_transport_errors": 0,
+      "input_tokens": 20205,
+      "jobs_with_alternate_quote_field": 0,
+      "jobs_with_audited_invalid_answer": 0,
+      "jobs_with_claims": 10,
+      "jobs_with_timeout": 0,
+      "output_tokens": 1805,
+      "provider_requests": 31,
+      "quote_in_source": 12,
+      "requests_with_reported_usage": 31,
+      "resolvable": 12,
+      "supported": 12,
+      "valid": 12,
+      "verified_abstentions": 2,
+      "verified_finals": 12,
+      "wrong_citation_claims": 0,
+      "wrong_citation_jobs": 0
+    },
+    "elapsed_jobs": 12,
+    "first_choice": {
+      "retrieve": 12
+    },
+    "median_seconds_to_verified_final": 7.777303125127219,
+    "median_total_seconds": 8.160232187481597,
+    "planned": 12,
+    "retrieval": {
+      "any_retrieve_attempt_jobs": 12,
+      "any_retrieve_success_jobs": 12,
+      "jobs_with_failed_action": 0,
+      "jobs_without_recorded_action_attempts": 0,
+      "native_attempt_jobs": 12,
+      "native_attempts": 17,
+      "native_success_jobs": 12,
+      "native_successes": 17,
+      "read_source_identifiable_passage_displays": 8,
+      "read_source_jobs_with_displayed_passages": 2,
+      "retrieve_identifiable_passage_displays": 51,
+      "retrieve_jobs_with_displayed_passages": 12,
+      "shell_identifiable_passage_displays": 0,
+      "shell_jobs_with_displayed_passages": 0,
+      "shell_jobs_with_output_without_identifiable_passages": 0,
+      "shell_retrieve_attempt_jobs": 0,
+      "shell_retrieve_attempts": 0,
+      "shell_retrieve_success_jobs": 0,
+      "shell_retrieve_successes": 0,
+      "shell_telemetry_missing_jobs": 0,
+      "source_inspection_attempt_jobs": 2,
+      "source_inspection_success_jobs": 2,
+      "verified_among_successful_retrieval_jobs": 12
+    },
+    "terminal_status": {
+      "completed": 12
+    },
+    "wrong_citation_claim_rate": 0.0,
+    "wrong_citation_job_rate": 0.0
+  },
+  "separate_positive_control": {
+    "assigned": 1,
+    "passed": 1
+  }
+}

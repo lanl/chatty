@@ -4,7 +4,7 @@ Build a searchable corpus from papers, PDFs, Markdown or plain text. Retrieve pa
 
 Desktop chat clients can search a named corpus and reopen its cited passages through the optional `chatty mcp` stdio server. [Claude Desktop setup](docs/laptop-quickstart.md#use-a-named-corpus-in-claude-desktop)
 
-For measured agent performance, see the results for CLI discovery, MCP search and answers with verified citations. Each study identifies the models and Chatty build it tested. [Agent benchmark results by workflow](benchmarks/README.md#results-by-workflow)
+For measured agent performance, see the results for corpus building, CLI discovery, MCP search, source inspection and verified answers. Each study identifies the models and Chatty build it tested. [Agent benchmark results by workflow](benchmarks/README.md#results-by-workflow)
 
 ## Installation
 

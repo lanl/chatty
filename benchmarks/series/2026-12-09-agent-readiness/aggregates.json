@@ -1,0 +1,72 @@
+{
+  "prepared_index": {
+    "gemma": {
+      "mcp": {
+        "assigned": 12,
+        "verified": 9,
+        "factual_verified": 9,
+        "verified_abstentions": 0,
+        "wrong_citation_jobs": 0,
+        "native_search_first": 12,
+        "native_search_success_jobs": 12,
+        "shell_search_success_jobs": 0
+      },
+      "shell": {
+        "assigned": 12,
+        "verified": 7,
+        "factual_verified": 7,
+        "verified_abstentions": 0,
+        "wrong_citation_jobs": 0,
+        "native_search_first": 0,
+        "native_search_success_jobs": 0,
+        "shell_search_success_jobs": 0
+      }
+    },
+    "gpt": {
+      "mcp": {
+        "assigned": 12,
+        "verified": 10,
+        "factual_verified": 10,
+        "verified_abstentions": 0,
+        "wrong_citation_jobs": 0,
+        "native_search_first": 12,
+        "native_search_success_jobs": 12,
+        "shell_search_success_jobs": 0
+      },
+      "shell": {
+        "assigned": 12,
+        "verified": 2,
+        "factual_verified": 1,
+        "verified_abstentions": 1,
+        "wrong_citation_jobs": 0,
+        "native_search_first": 0,
+        "native_search_success_jobs": 0,
+        "shell_search_success_jobs": 0
+      }
+    }
+  },
+  "pubmed": {
+    "gemma-diagnostic": {
+      "assigned": 4,
+      "verified": 1,
+      "wrong_citation_jobs": 1
+    },
+    "gemma-primary": {
+      "assigned": 8,
+      "verified": 0,
+      "wrong_citation_jobs": 0,
+      "builds": 0
+    },
+    "gpt-diagnostic": {
+      "assigned": 4,
+      "verified": 1,
+      "wrong_citation_jobs": 1
+    },
+    "gpt-primary": {
+      "assigned": 8,
+      "verified": 0,
+      "wrong_citation_jobs": 0,
+      "builds": 0
+    }
+  }
+}
