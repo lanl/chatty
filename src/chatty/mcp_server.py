@@ -13,6 +13,7 @@ from importlib.metadata import distribution
 from importlib.resources.abc import Traversable
 from typing import Annotated, Any, Literal, cast
 
+from anyio import CancelScope
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, StrictBool
@@ -58,7 +59,7 @@ async def _read_output(stream: asyncio.StreamReader, *, tail: bool) -> bytes:
     return bytes(buffer)
 
 
-async def _cli(args: list[str], timeout: int) -> CallToolResult:
+async def _cli(args: list[str], timeout: int | None) -> CallToolResult:
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -80,11 +81,18 @@ async def _cli(args: list[str], timeout: int) -> CallToolResult:
             stdout, stderr = await asyncio.gather(*readers)
             await process.wait()
     except (TimeoutError, asyncio.CancelledError, _OutputTooLarge) as exc:
-        for reader in readers:
-            reader.cancel()
-        await asyncio.gather(*readers, return_exceptions=True)
-        if process.returncode is None:
-            if os.name == "nt":
+        # MCP cancels calls through AnyIO, which keeps cancelling at each await.
+        with CancelScope(shield=True):
+            for reader in readers:
+                reader.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            running = process.returncode is None
+            if os.name != "nt":
+                # A child may keep the group's output pipe open after its leader exits.
+                if running or not (process.stdout.at_eof() and process.stderr.at_eof()):
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+            elif running:
                 killer = await asyncio.create_subprocess_exec(
                     "taskkill",
                     "/T",
@@ -95,11 +103,11 @@ async def _cli(args: list[str], timeout: int) -> CallToolResult:
                     stderr=subprocess.DEVNULL,
                 )
                 await killer.wait()
-            else:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-            # Drain pipes after termination so asyncio can complete the transport.
-            await process.communicate()
+                running = killer.returncode == 0 or process.returncode is None
+            # Reap a running leader. An already-exited leader needs no drain and
+            # an inherited pipe can stay open outside its surviving process tree.
+            if running:
+                await process.communicate()
         if isinstance(exc, _OutputTooLarge):
             return _error(
                 "output_too_large",
@@ -124,12 +132,16 @@ async def _cli(args: list[str], timeout: int) -> CallToolResult:
     )
 
 
-def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool = False) -> None:
+def serve(
+    allowed: list[str], timeout: int | None, allow_writes: bool, allow_ask: bool = False
+) -> None:
     names = {validate_corpus_name(name) for name in allowed}
     resource = distribution("chatty").locate_file("chatty/agent_skill/SKILL.md")
     guide = cast(Traversable, resource).read_text(encoding="utf-8")
     server = FastMCP("Chatty", instructions=guide)
     readonly = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+    operation_timeout = timeout or 120
 
     def permitted(corpus: str) -> bool:
         return not names or corpus in names
@@ -139,12 +151,13 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
     ) -> CallToolResult:
         if not permitted(corpus):
             return _error("corpus_not_allowed", "This corpus is outside the server's allow-list.")
-        return await _cli([*cmd, "--json", *options, "--", *positional], timeout)
+        deadline = timeout if cmd == ["ask"] else operation_timeout
+        return await _cli([*cmd, "--json", *options, "--", *positional], deadline)
 
     async def list_corpora() -> CallToolResult:
         """List named corpora available to this client."""
         options = [arg for name in sorted(names) for arg in ("--only", name)]
-        return await _cli(["corpus", "list", "--json", *options], timeout)
+        return await _cli(["corpus", "list", "--json", *options], operation_timeout)
 
     async def corpus_status(corpus: str, provenance: StrictBool = False) -> CallToolResult:
         """Read the corpus paths, search readiness and index counts."""

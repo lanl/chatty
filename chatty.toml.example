@@ -31,8 +31,11 @@ context_window = "auto"
 
 # Temperature (0.0 = deterministic, 1.0+ = creative)
 # temperature = 0.2
-# Optional OpenAI-compatible endpoint setting. Supported values depend on the model.
+# The endpoint selects reasoning effort by default. Supported overrides depend on the model.
 # reasoning_effort = "none"
+
+# Optional positive inference timeout in seconds. Omit to wait for generation.
+# timeout_s = 300
 
 # =============================================================================
 # BEHAVIOR

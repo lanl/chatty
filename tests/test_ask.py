@@ -250,7 +250,7 @@ def test_ask_binds_stated_uncertainty_to_the_same_table_cell(
 @pytest.mark.parametrize(
     ("model", "configured", "sent"),
     [
-        ("meta/muse-glimmer", None, "low"),
+        ("meta/muse-glimmer", None, None),
         ("meta/muse-glimmer", "high", "high"),
         ("test-model", None, None),
     ],
@@ -274,6 +274,40 @@ def test_ask_reasoning_effort_payload(
     payload = json.loads(endpoint.calls.last.request.content)
     assert payload.get("reasoning_effort") == sent
     assert ("reasoning_effort" in payload) == (sent is not None)
+
+
+@pytest.mark.parametrize("limit", [None, 1])
+def test_ask_waits_for_delayed_model_unless_a_deadline_is_configured(
+    ask_demo: list[str], monkeypatch: pytest.MonkeyPatch, limit: int | None
+) -> None:
+    if limit is not None:
+        monkeypatch.setenv("CHATTY_TIMEOUT_S", str(limit))
+    deadlines = []
+    timeout = asyncio.timeout
+
+    def observed(seconds: float | None) -> asyncio.Timeout:
+        deadlines.append(seconds)
+        return timeout(seconds)
+
+    monkeypatch.setattr(asyncio, "timeout", observed)
+
+    async def delayed(request: httpx.Request) -> httpx.Response:
+        assert request.extensions["timeout"]["read"] == limit
+        await asyncio.sleep(2 if limit else 0.05)
+        content = '{"claims":[{"handle":"S1","quote":"Black Beauties","statement":"The nickname was Black Beauties."}]}'
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    with respx.mock(assert_all_called=False) as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=delayed)
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    if limit is None:
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)["verification"]["ok"]
+        assert not any(d is not None for d in deadlines)
+    else:
+        assert result.exit_code == 1
+        error = json.loads(result.stderr)["error"]
+        assert error["code"] == "endpoint_error" and "timeout" in error["message"]
 
 
 @pytest.mark.parametrize(

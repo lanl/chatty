@@ -197,7 +197,13 @@ def mcp(
     corpus: Annotated[
         list[str] | None, typer.Option("--corpus", help="Allow this named corpus. Repeat for more.")
     ] = None,
-    timeout: Annotated[int, typer.Option(min=1, help="Maximum seconds per CLI operation.")] = 120,
+    timeout: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help="Maximum seconds per tool call. By default ask waits for the model and other tools have 120 seconds.",
+        ),
+    ] = None,
     allow_writes: Annotated[
         bool,
         typer.Option(

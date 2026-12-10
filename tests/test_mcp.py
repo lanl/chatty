@@ -1,8 +1,10 @@
 """Drive the public stdio server and compare its results with the JSON CLI."""
 
+import asyncio
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -248,6 +250,134 @@ async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
     finally:
         model.shutdown()
         model.server_close()
+
+
+@pytest.mark.parametrize("timeout", [None, 37, 120])
+async def test_mcp_timeout_option_applies_to_ask_only_when_explicit(
+    monkeypatch: pytest.MonkeyPatch, timeout: int | None
+) -> None:
+    from mcp.server.fastmcp import FastMCP
+    from mcp.types import CallToolResult
+    from typer.testing import CliRunner
+
+    from chatty import mcp_server
+    from chatty.cli import app
+
+    servers = []
+    calls = []
+
+    def capture(server: FastMCP, *, transport: str) -> None:
+        assert transport == "stdio"
+        servers.append(server)
+
+    async def record(args: list[str], seconds: int | None) -> CallToolResult:
+        calls.append((args[0], seconds))
+        return mcp_server._result({})
+
+    monkeypatch.setattr(FastMCP, "run", capture)
+    monkeypatch.setattr(mcp_server, "_cli", record)
+    flags = ["--timeout", str(timeout)] if timeout else []
+    result = CliRunner().invoke(app, ["mcp", "--allow-ask", *flags])
+    assert result.exit_code == 0, result.output
+    await servers[0].call_tool("ask", {"corpus": "test", "question": "Which model?"})
+    await servers[0].call_tool("retrieve", {"corpus": "test", "query": "model"})
+    await servers[0].call_tool("list_corpora", {})
+    assert calls == [("ask", timeout), ("retrieve", timeout or 120), ("corpus", timeout or 120)]
+
+
+@pytest.mark.parametrize("stop", ["asyncio", "anyio", "timeout"])
+async def test_mcp_reaps_running_model_process_on_cancellation_or_timeout(
+    monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    import anyio
+
+    from chatty import mcp_server
+
+    launch = asyncio.create_subprocess_exec
+    started = asyncio.Event()
+    drained = asyncio.Event()
+    children = []
+
+    async def launch_child(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        if args[0] == "taskkill":
+            return await launch(*args, **kwargs)
+        child = await launch(sys.executable, "-c", "import time; time.sleep(60)", **kwargs)
+        children.append(child)
+        communicate = child.communicate
+
+        async def observe_drain() -> tuple[bytes, bytes]:
+            streams = await communicate()
+            drained.set()
+            return streams
+
+        monkeypatch.setattr(child, "communicate", observe_drain)
+        started.set()
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch_child)
+    try:
+        if stop == "anyio":
+            async with anyio.create_task_group() as group:
+                group.start_soon(mcp_server._cli, ["ask"], None)
+                await asyncio.wait_for(started.wait(), 5)
+                group.cancel_scope.cancel()
+        else:
+            task = asyncio.create_task(mcp_server._cli(["ask"], 1 if stop == "timeout" else None))
+            await asyncio.wait_for(started.wait(), 5)
+            if stop == "asyncio":
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 5)
+            else:
+                result = await asyncio.wait_for(task, 5)
+                assert result.isError and result.structuredContent
+                assert result.structuredContent["error"]["code"] == "timeout"
+        assert drained.is_set()
+        assert len(children) == 1 and children[0].returncode is not None
+    finally:
+        for child in children:
+            if child.returncode is None:
+                child.kill()
+                await child.communicate()
+
+
+async def test_mcp_cancel_returns_when_a_descendant_holds_an_exited_leaders_pipes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from chatty import mcp_server
+
+    child_pid = tmp_path / "descendant.pid"
+    script = (
+        "import pathlib, subprocess, sys; "
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        "pathlib.Path(sys.argv[1]).write_text(str(child.pid))"
+    )
+    launch = asyncio.create_subprocess_exec
+    leaders = []
+
+    async def launch_tree(*_args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        leader = await launch(sys.executable, "-c", script, str(child_pid), **kwargs)
+        leaders.append(leader)
+        return leader
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch_tree)
+    task = asyncio.create_task(mcp_server._cli(["ask"], None))
+    try:
+        async with asyncio.timeout(5):
+            while not leaders or leaders[0].returncode is None:
+                await asyncio.sleep(0.01)
+        leader = leaders[0]
+        assert leader.stdout is not None and not leader.stdout.at_eof()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 3)
+        if os.name != "nt":
+            # The descendant in the original process group closed both pipes.
+            await asyncio.wait_for(leader.communicate(), 3)
+    finally:
+        if child_pid.exists() and leaders and leaders[0].stdout and not leaders[0].stdout.at_eof():
+            os.kill(int(child_pid.read_text()), signal.SIGTERM)
+            await asyncio.wait_for(leaders[0].communicate(), 3)
 
 
 async def test_write_tools_preview_then_apply() -> None:

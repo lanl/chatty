@@ -26,7 +26,7 @@ def test_default_config() -> None:
     assert config.temperature == 0.2
     assert config.stream is True
     assert config.verify_tls is True
-    assert config.timeout_s == 60
+    assert config.timeout_s is None
 
 
 def test_config_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
