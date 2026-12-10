@@ -2,7 +2,7 @@
 
 ## Results by workflow
 
-The December 8–9 studies used development builds whose code first shipped in Chatty 0.7.0. An end-to-end agent benchmark of the published laptop suite 2026.12.5 installer is still pending. [Release coverage](series/release-features.json) · [Tracking issue](https://github.com/lanl/chatty/issues/85)
+The December 8–9 studies used development builds whose code first shipped in Chatty 0.7.0. A separate 72-trial study of the published laptop suite 2026.12.5 installer registered its questions, models and scoring rules before sampling. [Release-study registration](https://github.com/lanl/chatty/blob/60c723b746badd630d6eb1afc22dab298fad7eac/benchmarks/series/2026-12-10-released-installer/registration.json) · [Release coverage](series/release-features.json) · [Tracking issue](https://github.com/lanl/chatty/issues/85)
 
 | Question | Observed result |
 | --- | --- |
