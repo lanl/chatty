@@ -346,7 +346,7 @@ class TestCitationHandles:
         [row] = json.loads(hit.stdout)["results"]
         saved = row["evidence_handle"]
         assert saved.startswith("evidence:v1:" + row["handle"] + "~") and row["text_truncated"]
-        result = runner.invoke(app, ["context", saved, "0", "--window", "0", *flags])
+        result = runner.invoke(app, ["context", saved, "--window", "0", *flags])
         [center] = json.loads(result.stdout)["chunks"]
         assert center["evidence_handle"] == saved and "45 nM" in center["text"]
         mismatch = runner.invoke(app, ["context", saved, "1", *flags])
@@ -365,12 +365,12 @@ class TestCitationHandles:
         assert stale.exit_code == 5 and error["code"] == "stale_handle"
         [remedy] = error["remedies"]
         assert remedy == {"kind": "use_handle", "handle": saved.replace("#chunk:0~", "#chunk:8~")}
-        result = runner.invoke(app, ["context", remedy["handle"], "8", "--window", "0", *flags])
+        result = runner.invoke(app, ["context", remedy["handle"], "--window", "0", *flags])
         assert json.loads(result.stdout)["chunks"][0]["text"] == center["text"]
         with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
             db.execute("DELETE FROM chunks WHERE id=200")
             db.commit()
-        missing = runner.invoke(app, ["context", saved, "0", *flags])
+        missing = runner.invoke(app, ["context", saved, *flags])
         error = json.loads(missing.stderr)["error"]
         assert (
             missing.exit_code == 5 and error["code"] == "stale_handle" and "remedies" not in error
@@ -885,6 +885,15 @@ class TestRetrieveCLI:
 class TestContextAndPaperCLI:
     """Test `chatty context` and `chatty paper` progressive drill-down commands."""
 
+    def test_context_metadata_abstract_is_opt_in(self) -> None:
+        _seed_corpus("context-abstract", with_faiss=False)
+        args = ["context", "paper:1", "0", "--corpus", "context-abstract", "--json"]
+        brief = json.loads(runner.invoke(app, args).stdout)
+        full = json.loads(runner.invoke(app, [*args, "--abstract"]).stdout)
+        assert "abstract" not in brief["paper"]
+        assert "nucleotide exchange" in full["paper"]["abstract"]
+        assert brief["chunks"] == full["chunks"]
+
     def test_abstract_ordinal_round_trips_through_context(self) -> None:
         workspace = _seed_corpus("abstract")
         with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
@@ -901,14 +910,66 @@ class TestContextAndPaperCLI:
                 "--max-chars",
                 "500",
                 "--json",
-                "--",
                 "pmcid:PMC1234567#chunk:-1",
-                "-1",
             ],
         )
         assert result.exit_code == 0, result.output
         [chunk] = json.loads(result.stdout)["chunks"]
         assert chunk["is_center"] and chunk["handle"] == "pmcid:PMC1234567#chunk:-1"
+
+    def test_context_reads_a_page_and_checks_an_explicit_ordinal(self) -> None:
+        workspace = _seed_corpus("pages", extended_schema=False)
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+            conn.execute("INSERT INTO chunks VALUES (12,1,2,'Another paragraph.',2,1)")
+            conn.commit()
+        flags = ["--corpus", "pages", "--json"]
+        page = "file:manuals/gauge.pdf#p:2"
+        result = runner.invoke(app, ["context", page, *flags])
+        assert result.exit_code == 0, result.output
+        data = json.loads(result.stdout)
+        assert data["center_ord"] is None and data["window"] is None
+        assert [c["chunk_ord"] for c in data["chunks"]] == [0, 2]
+        assert all(c["page"] == 2 and not c["is_center"] for c in data["chunks"])
+        clipped = runner.invoke(app, ["context", page, "--max-chars", "5", *flags])
+        short = json.loads(clipped.stdout)
+        assert short["truncated"] and len(short["chunks"][0]["text"]) <= 5
+        assert short["chunks"][0]["evidence_handle"] == data["chunks"][0]["evidence_handle"]
+        good = runner.invoke(app, ["context", page, "2", "--window", "0", *flags])
+        assert json.loads(good.stdout)["center_ord"] == 2
+        wrong = runner.invoke(app, ["context", page, "1", *flags])
+        assert wrong.exit_code == EXIT_USAGE
+        error = json.loads(wrong.stderr)["error"]
+        assert error["code"] == "invalid_argument" and "on page 3" in error["message"]
+        absent = runner.invoke(app, ["context", "file:manuals/gauge.pdf#p:20", *flags])
+        assert absent.exit_code == EXIT_NOT_FOUND
+        for args in (["paper:1#chunk:0", "1"], ["paper:1"]):
+            invalid = runner.invoke(app, ["context", *args, *flags])
+            assert invalid.exit_code == EXIT_USAGE
+            assert json.loads(invalid.stderr)["error"]["code"] == "invalid_argument"
+
+    def test_context_accepts_chunk_id_and_reports_ambiguous_ordinals(self) -> None:
+        workspace = _seed_corpus("ambiguous", extended_schema=False)
+        flags = ["--corpus", "ambiguous", "--window", "0", "--json"]
+        result = runner.invoke(app, ["context", "paper:1#chunk_id:11", *flags])
+        assert json.loads(result.stdout)["center_ord"] == 1
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+            conn.execute("INSERT INTO chunks VALUES (12,1,1,'Alternative text.',2,1)")
+            conn.commit()
+        result = runner.invoke(app, ["context", "paper:1#chunk:1", *flags])
+        assert (
+            result.exit_code == 5
+            and json.loads(result.stderr)["error"]["code"] == "ambiguous_identifier"
+        )
+        for args in (["paper:1#chunk_id:11"], ["paper:1#p:3"], ["paper:1#p:3", "1"]):
+            result = runner.invoke(app, ["context", *args, *flags])
+            assert result.exit_code == 0, result.output
+            [row] = json.loads(result.stdout)["chunks"]
+            assert row["chunk_id"] == 11 and "evidence_handle" not in row
+            assert row["handle"] == "file:manuals/gauge.pdf#chunk_id:11"
+            verify = runner.invoke(
+                app, ["verify", row["handle"], "--quote", "Mon", "--corpus", "ambiguous", "--json"]
+            )
+            assert json.loads(verify.stdout)["ok"]
 
     def test_context_expands_neighbor_window_and_respects_budget(self) -> None:
         _seed_corpus("kras-ctx", extended_schema=True, with_faiss=False)
@@ -1099,8 +1160,12 @@ def test_agent_skill_example(args: list[str]) -> None:
             claim = data["claims"][0]
             assert data["ok"] and claim["handle"] == page and claim["quote_match"] == "exact"
         case ["context", *_]:
-            expected = page if data["corpus"] == "demo" else f"{paper}#chunk:2"
-            assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [expected]
+            if data["corpus"] == "demo":
+                assert data["chunks"] and all(c["handle"] == page for c in data["chunks"])
+            else:
+                assert [c["handle"] for c in data["chunks"] if c["is_center"]] == [
+                    f"{paper}#chunk:2"
+                ]
         case ["paper", *_] if data["corpus"] == "field-manuals":
             assert data["section"] == "Installation"
             assert data["chunks"][0]["text"] == "Inspect the mounting bracket."
