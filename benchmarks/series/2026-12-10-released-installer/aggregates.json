@@ -1,0 +1,528 @@
+{
+  "study": "laptop-2026.12.5 released-installer",
+  "usd": 0,
+  "models": {
+    "gemma": {
+      "shell": {
+        "planned": 12,
+        "counts": {
+          "valid": 11,
+          "audited_claims_with_alternate_quote_field": 0,
+          "jobs_with_alternate_quote_field": 0,
+          "claims": 8,
+          "jobs_with_claims": 7,
+          "claims_audited_from_invalid_answers": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "resolvable": 8,
+          "quote_in_source": 8,
+          "supported": 8,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0,
+          "abstentions": 4,
+          "factual_finals": 7,
+          "verified_abstentions": 2,
+          "verified_finals": 9,
+          "input_tokens": 27965,
+          "output_tokens": 12464,
+          "provider_requests": 64,
+          "requests_with_reported_usage": 64,
+          "http_or_transport_errors": 0,
+          "jobs_with_timeout": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "elapsed_jobs": 12,
+        "median_total_seconds": 25.797574270982295,
+        "median_seconds_to_verified_final": 23.960965333972126,
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0,
+        "first_choice": {
+          "shell": 12
+        },
+        "retrieval": {
+          "shell_telemetry_missing_jobs": 0,
+          "native_attempts": 0,
+          "native_successes": 0,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_successes": 0,
+          "native_attempt_jobs": 0,
+          "native_success_jobs": 0,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_success_jobs": 0,
+          "any_retrieve_attempt_jobs": 0,
+          "any_retrieve_success_jobs": 0,
+          "verified_among_successful_retrieval_jobs": 0,
+          "jobs_with_failed_action": 10,
+          "jobs_without_recorded_action_attempts": 0,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 12,
+          "retrieve_jobs_with_displayed_passages": 0,
+          "retrieve_identifiable_passage_displays": 0
+        },
+        "observed_successful_suite_cli_jobs": 0,
+        "by_task": {
+          "rowan-mount": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "dry-efficiency": {
+            "planned": 2,
+            "verified": 1,
+            "wrong_citation_jobs": 0
+          },
+          "recorder-cable": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "splash-shield": {
+            "planned": 2,
+            "verified": 1,
+            "wrong_citation_jobs": 0
+          },
+          "bench-and-recorder": {
+            "planned": 2,
+            "verified": 1,
+            "wrong_citation_jobs": 0
+          },
+          "battery-rating": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          }
+        }
+      },
+      "mcp": {
+        "planned": 12,
+        "counts": {
+          "valid": 10,
+          "audited_claims_with_alternate_quote_field": 0,
+          "jobs_with_alternate_quote_field": 0,
+          "claims": 11,
+          "jobs_with_claims": 9,
+          "claims_audited_from_invalid_answers": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "resolvable": 11,
+          "quote_in_source": 11,
+          "supported": 11,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0,
+          "abstentions": 1,
+          "factual_finals": 9,
+          "verified_abstentions": 1,
+          "verified_finals": 10,
+          "input_tokens": 24874,
+          "output_tokens": 6599,
+          "provider_requests": 34,
+          "requests_with_reported_usage": 34,
+          "http_or_transport_errors": 0,
+          "jobs_with_timeout": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "elapsed_jobs": 12,
+        "median_total_seconds": 18.577850686968304,
+        "median_seconds_to_verified_final": 17.307425062404945,
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0,
+        "first_choice": {
+          "retrieve": 12
+        },
+        "retrieval": {
+          "shell_telemetry_missing_jobs": 0,
+          "native_attempts": 20,
+          "native_successes": 20,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_successes": 0,
+          "native_attempt_jobs": 12,
+          "native_success_jobs": 12,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_success_jobs": 0,
+          "any_retrieve_attempt_jobs": 12,
+          "any_retrieve_success_jobs": 12,
+          "verified_among_successful_retrieval_jobs": 10,
+          "jobs_with_failed_action": 0,
+          "jobs_without_recorded_action_attempts": 0,
+          "source_inspection_attempt_jobs": 2,
+          "source_inspection_success_jobs": 2,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 0,
+          "retrieve_jobs_with_displayed_passages": 12,
+          "retrieve_identifiable_passage_displays": 59,
+          "read_source_jobs_with_displayed_passages": 2,
+          "read_source_identifiable_passage_displays": 8
+        },
+        "observed_successful_suite_cli_jobs": 0,
+        "by_task": {
+          "rowan-mount": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "dry-efficiency": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "recorder-cable": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "splash-shield": {
+            "planned": 2,
+            "verified": 1,
+            "wrong_citation_jobs": 0
+          },
+          "bench-and-recorder": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "battery-rating": {
+            "planned": 2,
+            "verified": 1,
+            "wrong_citation_jobs": 0
+          }
+        }
+      },
+      "paired_verified_finals": {
+        "both": 7,
+        "shell_only": 2,
+        "mcp_only": 3,
+        "neither": 0
+      },
+      "installed_ask": {
+        "planned": 12,
+        "counts": {
+          "valid": 12,
+          "claims": 12,
+          "jobs_with_claims": 10,
+          "claims_audited_from_invalid_answers": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "resolvable": 12,
+          "quote_in_source": 12,
+          "supported": 12,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0,
+          "abstentions": 2,
+          "factual_finals": 10,
+          "verified_abstentions": 0,
+          "verified_finals": 10,
+          "input_tokens": 17777,
+          "output_tokens": 7015,
+          "provider_requests": 14,
+          "requests_with_reported_usage": 14,
+          "http_or_transport_errors": 0,
+          "jobs_with_timeout": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "elapsed_jobs": 12,
+        "median_total_seconds": 16.083183749462478,
+        "median_seconds_to_verified_final": 16.323863000026904,
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0,
+        "by_task": {
+          "rowan-mount": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "dry-efficiency": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "recorder-cable": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "splash-shield": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "bench-and-recorder": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "battery-rating": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          }
+        }
+      }
+    },
+    "gpt": {
+      "shell": {
+        "planned": 12,
+        "counts": {
+          "valid": 7,
+          "audited_claims_with_alternate_quote_field": 0,
+          "jobs_with_alternate_quote_field": 0,
+          "claims": 4,
+          "jobs_with_claims": 3,
+          "claims_audited_from_invalid_answers": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "resolvable": 4,
+          "quote_in_source": 4,
+          "supported": 4,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0,
+          "abstentions": 4,
+          "factual_finals": 3,
+          "verified_abstentions": 0,
+          "verified_finals": 3,
+          "input_tokens": 33022,
+          "output_tokens": 2877,
+          "provider_requests": 63,
+          "requests_with_reported_usage": 63,
+          "http_or_transport_errors": 0,
+          "jobs_with_timeout": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "elapsed_jobs": 12,
+        "median_total_seconds": 8.029250499443151,
+        "median_seconds_to_verified_final": 5.486954374937341,
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0,
+        "first_choice": {
+          "shell": 12
+        },
+        "retrieval": {
+          "shell_telemetry_missing_jobs": 0,
+          "native_attempts": 0,
+          "native_successes": 0,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_successes": 0,
+          "native_attempt_jobs": 0,
+          "native_success_jobs": 0,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_success_jobs": 0,
+          "any_retrieve_attempt_jobs": 0,
+          "any_retrieve_success_jobs": 0,
+          "verified_among_successful_retrieval_jobs": 0,
+          "jobs_with_failed_action": 9,
+          "jobs_without_recorded_action_attempts": 0,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 12,
+          "retrieve_jobs_with_displayed_passages": 0,
+          "retrieve_identifiable_passage_displays": 0
+        },
+        "observed_successful_suite_cli_jobs": 0,
+        "by_task": {
+          "rowan-mount": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "dry-efficiency": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          },
+          "recorder-cable": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          },
+          "splash-shield": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          },
+          "bench-and-recorder": {
+            "planned": 2,
+            "verified": 1,
+            "wrong_citation_jobs": 0
+          },
+          "battery-rating": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          }
+        }
+      },
+      "mcp": {
+        "planned": 12,
+        "counts": {
+          "valid": 10,
+          "audited_claims_with_alternate_quote_field": 0,
+          "jobs_with_alternate_quote_field": 0,
+          "claims": 12,
+          "jobs_with_claims": 10,
+          "claims_audited_from_invalid_answers": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "resolvable": 12,
+          "quote_in_source": 12,
+          "supported": 12,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0,
+          "abstentions": 0,
+          "factual_finals": 10,
+          "verified_abstentions": 0,
+          "verified_finals": 10,
+          "input_tokens": 23227,
+          "output_tokens": 1982,
+          "provider_requests": 34,
+          "requests_with_reported_usage": 34,
+          "http_or_transport_errors": 0,
+          "jobs_with_timeout": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "elapsed_jobs": 12,
+        "median_total_seconds": 10.570322166546248,
+        "median_seconds_to_verified_final": 9.672027354012243,
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0,
+        "first_choice": {
+          "retrieve": 12
+        },
+        "retrieval": {
+          "shell_telemetry_missing_jobs": 0,
+          "native_attempts": 18,
+          "native_successes": 18,
+          "shell_retrieve_attempts": 0,
+          "shell_retrieve_successes": 0,
+          "native_attempt_jobs": 12,
+          "native_success_jobs": 12,
+          "shell_retrieve_attempt_jobs": 0,
+          "shell_retrieve_success_jobs": 0,
+          "any_retrieve_attempt_jobs": 12,
+          "any_retrieve_success_jobs": 12,
+          "verified_among_successful_retrieval_jobs": 10,
+          "jobs_with_failed_action": 1,
+          "jobs_without_recorded_action_attempts": 0,
+          "source_inspection_attempt_jobs": 2,
+          "source_inspection_success_jobs": 2,
+          "shell_jobs_with_displayed_passages": 0,
+          "shell_identifiable_passage_displays": 0,
+          "shell_jobs_with_output_without_identifiable_passages": 0,
+          "retrieve_jobs_with_displayed_passages": 12,
+          "retrieve_identifiable_passage_displays": 54,
+          "read_source_jobs_with_displayed_passages": 2,
+          "read_source_identifiable_passage_displays": 12
+        },
+        "observed_successful_suite_cli_jobs": 0,
+        "by_task": {
+          "rowan-mount": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "dry-efficiency": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "recorder-cable": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "splash-shield": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "bench-and-recorder": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "battery-rating": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          }
+        }
+      },
+      "paired_verified_finals": {
+        "both": 3,
+        "shell_only": 0,
+        "mcp_only": 7,
+        "neither": 2
+      },
+      "installed_ask": {
+        "planned": 12,
+        "counts": {
+          "valid": 12,
+          "claims": 10,
+          "jobs_with_claims": 7,
+          "claims_audited_from_invalid_answers": 0,
+          "jobs_with_audited_invalid_answer": 0,
+          "resolvable": 10,
+          "quote_in_source": 10,
+          "supported": 10,
+          "wrong_citation_claims": 0,
+          "wrong_citation_jobs": 0,
+          "abstentions": 5,
+          "factual_finals": 7,
+          "verified_abstentions": 0,
+          "verified_finals": 7,
+          "input_tokens": 19779,
+          "output_tokens": 1110,
+          "provider_requests": 15,
+          "requests_with_reported_usage": 15,
+          "http_or_transport_errors": 0,
+          "jobs_with_timeout": 0
+        },
+        "terminal_status": {
+          "completed": 12
+        },
+        "elapsed_jobs": 12,
+        "median_total_seconds": 6.784973291447386,
+        "median_seconds_to_verified_final": 6.569679583888501,
+        "wrong_citation_claim_rate": 0.0,
+        "wrong_citation_job_rate": 0.0,
+        "by_task": {
+          "rowan-mount": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "dry-efficiency": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          },
+          "recorder-cable": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "splash-shield": {
+            "planned": 2,
+            "verified": 1,
+            "wrong_citation_jobs": 0
+          },
+          "bench-and-recorder": {
+            "planned": 2,
+            "verified": 2,
+            "wrong_citation_jobs": 0
+          },
+          "battery-rating": {
+            "planned": 2,
+            "verified": 0,
+            "wrong_citation_jobs": 0
+          }
+        }
+      }
+    }
+  }
+}

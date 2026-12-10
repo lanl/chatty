@@ -1,0 +1,25 @@
+{
+  "registered_utc": "2026-12-10T16:52:42Z",
+  "registration_sha256": "5b92aca555f8e9c844a28d7c8580ec48d651f4a582629662c044741b28edc45a",
+  "projects": {
+    "chatty": {
+      "version": "0.7.0",
+      "revision": "64c9a2fc1274b1907cdcec63b659a15c424c8c2e"
+    }
+  },
+  "versions": {
+    "annotation": "Post-hoc annotation of the installed artifacts and evaluation interfaces.",
+    "chatty": "0.7.0",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "released": true,
+    "suite": "laptop-2026.12.5",
+    "interface": "Stock installed chatty ask with live hybrid retrieval. Shell and installed CLI with or without native MCP search and source inspection on an image augmented with the MCP extra."
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation of all planned trials.",
+    "model": "Gemma 4 26B-A4B (Q4_K_M) and GPT-OSS 20B (MXFP4)",
+    "headline": "Verified finals out of 12 per condition: Gemma 9/12 with shell, 10/12 with optional MCP, 10/12 with assigned chatty ask. GPT-OSS 3/12, 10/12 and 7/12, respectively.",
+    "status": "current"
+  }
+}
