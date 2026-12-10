@@ -59,12 +59,12 @@ def test_three_model_matrix_keeps_every_model_arm_task_and_repeat(
 ) -> None:
     monkeypatch.syspath_prepend(str(BENCH))
     import released_installer_matrix as matrix
-    from laptop_study import plan
+    from laptop_study import SPEC, plan
     from released_installer_ask import ask_plan
 
     # The real driver runs once per interpreter. Restore the shared dictionaries
     # after exercising the adapter so historical studies can run in this process.
-    with patch.dict(matrix.SPEC):
+    with patch.dict(SPEC):
         registration = matrix.configure()
         assert set(registration["workers"]) == {"gemma", "gpt", "muse"}
         jobs = [

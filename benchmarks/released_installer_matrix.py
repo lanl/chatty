@@ -14,7 +14,7 @@ REGISTRATION = BENCH / "series/2026-12-10-three-model-readiness/retrieval-regist
 
 def configure() -> Record:
     """Bind model selection to the registration without changing the original studies."""
-    registration = json.loads(REGISTRATION.read_bytes())
+    registration: Record = json.loads(REGISTRATION.read_bytes())
     base = BENCH / "series/2026-12-10-released-installer/registration.json"
     for path, key in (
         (base, "release_registration_sha256"),
