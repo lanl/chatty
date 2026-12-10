@@ -427,6 +427,8 @@ chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
+When a command returns a JSON error, branch on `error.code`. See the [suite exit statuses](docs/agent-skill/SKILL.md#suite-exit-statuses) for Chatty, text-fetch and LitKit.
+
 Pass a chunk or evidence handle directly to `context` to read its neighbors. A physical page handle such as `file:report.pdf#p:6` returns the indexed passages on that page. Include an ordinal to read a window centered on a passage from the page.
 
 Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
@@ -440,6 +442,8 @@ In extractive mode, exit 0 means every identified part passed both checks. Exit 
 The model calls share `CHATTY_TIMEOUT_S`. If a local reasoning model exhausts its output budget before selecting IDs, set the endpoint’s supported reasoning level through `CHATTY_REASONING_EFFORT`. For Gemma 4 served by LM Studio, the laptop checks used `CHATTY_REASONING_EFFORT=none`. Leaving this setting unset uses the endpoint default.
 
 When the ranked passages exceed `retrieve --max-chars`, Chatty reserves up to half the text budget for complete passages below the first hit. It considers them in rank order, skipping those too long for the reserve. It spends the rest from the top of the ranking and can include a prefix of one passage. Results retain their original ranks and citation handles. `chatty ask` also applies this policy when fitting the evidence to the model context, after accounting for instructions and space for the reply.
+
+Run `chatty census "Which widths were measured?" --corpus manuals --terms terms.txt --schema fields.json --out census --json` to screen every exact match. The command records verified extractions and exclusions in `census/ledger.jsonl` and coverage in `census/report.json`. Repeat it to resume or include newly indexed documents. Use `--dry-run` for candidate counts, `--max-passages N` to cap new decisions, or `--candidates-only` to export the passages for a calling agent. [Census recipe and input formats](docs/recipes/census.md)
 
 Check a quotation with `chatty verify HANDLE --quote 'Level the base.' --corpus manuals --json`. For many quotations, use `--claims claims.jsonl` and supply one object per line, for example `{"handle":"file:manuals/gauge.pdf#p:2","quote":"Level the base."}`. Optional `value` and `unit` fields check the stated measurement within the quote. The report identifies exact and normalized matches with half-open character offsets into the original chunk. Verification runs offline on SQLite and exits 7 if any claim lacks support.
 
@@ -457,6 +461,8 @@ New named corpora default to `research`. Set it explicitly with `chatty corpus c
 Starting with Chatty 0.7.0, `chatty corpus create` places an `AGENTS.md` in the new workspace with a search command for that corpus, including corpora created with `--example`.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
+
+With `chatty retrieve --mode exact --json`, `total_matches` counts every matching passage. Pass `next_offset` as `--offset` until it is null. Semantic and hybrid searches return ranked shortlists.
 
 ### Warm retrieval across commands
 

@@ -78,23 +78,27 @@ Exit 7 means a claim failed verification or the passages could not answer. The c
 
 ## Handle JSON results and errors
 
-Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
+Searches with zero matches succeed and report `total_returned: 0`. When a command returns a JSON error, branch on `error.code` and read `error.message` on stderr. Several codes share an exit status.
 
-| Chatty exit | Code | Action |
+### Suite exit statuses
+
+Chatty, text-fetch and LitKit use these statuses for their structured CLI errors. Each tool emits the codes relevant to its commands.
+
+| Exit | Error codes | Action |
 |---|---|---|
-| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus`, `invalid_config`, `endpoint_error`, `invalid_model_response` | Inspect the message. Exact mode can query a valid database without LitKit. For an `ask` endpoint or model error, run `chatty doctor` or answer from retrieved passages yourself. |
-| 2 | `invalid_argument`, `context_too_small` | Correct the arguments. For `context_too_small`, shorten the `ask` question or use a model with a larger `context_window`. |
-| 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
-| 4 | `index_not_built` | Index the source documents in the named corpus. |
-| 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
-| 6 | `offline_mode` | Use cached models and local indices. |
-| 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. When an `ask` report's `verification.code` is `insufficient_evidence`, search further or report the gap. |
+| 1 | `error`, `internal_error`, `checkpoint_unreadable`, `collection_failed`, `corrupt_corpus`, `corrupt_job_record`, `dependency_missing`, `endpoint_error`, `invalid_config`, `invalid_model_response`, `job_record_failed`, `scheduler_error`, `scheduler_unavailable`, `source_error` | Read the message and remedies. For an endpoint or model error, run `chatty doctor`. |
+| 2 | `invalid_argument`, `usage_error`, `cap_required`, `context_too_small` | Correct the arguments. Supply a fetch cap when required. For a short model context, shorten the question or use a model with a larger context window. |
+| 3 | `not_found` | Check the corpus, path, paper handle or chunk ordinal. |
+| 4 | `index_not_built` | Build the missing index. |
+| 5 | `already_exists`, `ambiguous_identifier`, `collection_in_progress`, `index_in_progress`, `read_only`, `stale_handle`, `stale_job` | Check the target's state. For a stale citation, follow a supplied replacement handle or retrieve and verify the passage again. |
+| 6 | `offline_mode` | Use cached models, passages and indices. |
+| 7 | `claim_not_supported` | Read the per-claim verdict on stdout. For insufficient evidence, search further or report the gap. |
 | 8 | `confirmation_required` | Confirm the intended operation with the user, then rerun with `--yes`. |
-| 10 | `auth_required` | Check the API key or credentials. From doctor, read its report. |
-| 11 | `network_error` | Check the endpoint URL, network and TLS settings, then retry. From doctor, read its report. |
-| 12 | `endpoint_incompatible` | Doctor only. Read the failed check in its report: a 404 means the endpoint is not OpenAI-compatible, while another HTTP error may be temporary. |
-
-text-fetch and LitKit exit with the same status for the same code. text-fetch also exits 9 for `rate_limited` and 130 when interrupted.
+| 9 | `rate_limited` | Wait before retrying the service. |
+| 10 | `auth_required` | Check the API key and credentials. |
+| 11 | `network_error` | Check connectivity, the endpoint URL and TLS settings before retrying. |
+| 12 | `endpoint_incompatible` | Read the failed check in the doctor report. |
+| 130 | `interrupted` | The operation was interrupted. Check saved progress before resuming. |
 
 The doctor command writes its report to stdout even when `ok` is false, and exits with the status of the code its failure matches: 0 when the checks pass, 1 for missing configuration or retrieval setup, 10 for an authentication failure, 11 for a connection, TLS or other unexpected failure and 12 when the endpoint rejects the test chat request (404 or another HTTP error). The failed check in the report says which. An unknown corpus produces a `not_found` error on stderr.
 

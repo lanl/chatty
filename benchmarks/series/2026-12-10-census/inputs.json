@@ -1,0 +1,17 @@
+{
+  "question": "Find the measured slit width of every instrument. Extract only widths measured by the authors of each report. Exclude target specifications and values quoted from other reports.",
+  "terms": ["slit", "aperture"],
+  "schema": {"instrument": "Instrument name, exactly as printed", "value": "Numeric width, exactly as printed", "unit": "Width unit, exactly as printed"},
+  "papers": {
+    "north.txt": ["We measured the slit width of North-1 as 12.4 mm.", "The aperture target for North-2 was 14 mm. No measurement was made.", "The specimen holder is made of brass."],
+    "south.txt": ["At the end of the run we measured the aperture width of South-A as 0.85 mm. We also measured the slit width of South-B as 2.1 mm.", "Our introduction quotes the North report. It measured the slit width of North-1 as 12.4 mm. We did not repeat that measurement."],
+    "east.txt": ["The operator measured the slit width of East-3 as 10.0 mm.", "We recorded the slit width setting but lost the corresponding observation."],
+    "west.txt": ["The battery was replaced at the beginning of the second shift."]
+  },
+  "key": [
+    ["north.txt", 0, "North-1", "12.4", "mm"],
+    ["south.txt", 0, "South-A", "0.85", "mm"],
+    ["south.txt", 0, "South-B", "2.1", "mm"],
+    ["east.txt", 0, "East-3", "10.0", "mm"]
+  ]
+}

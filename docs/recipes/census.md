@@ -14,10 +14,16 @@
 
 ## Route
 
-1. **Gather candidates.** For a new corpus, follow [build-corpus](build-corpus.md), expanding along references. Then search with `--mode exact` and several phrasings, including notation and synonyms. Do not rely on the default hybrid mode: it searches only a shortlist of papers.
-2. **Screen.** Sort candidates into real instances and papers that only mention one, first by title and abstract, then by full text for the survivors.
-3. **Tabulate.** Fill each row from the paper's Methods, Results or tables. Give each cell a handle. Record whether a value was measured or estimated in the paper, or taken from another paper.
-4. **Check recall** against the known list, if there is one.
+1. For a new corpus, follow [build-corpus](build-corpus.md). Write one exact search per line in `terms.txt`, including synonyms and notation. Write `fields.json` as an object mapping each field name to a description. Each extracted field must occur in its supporting quote. Use the names `value` and `unit` for measurement checks.
+2. Count unique candidate passages and papers before screening.
+
+   ```sh
+   chatty census "QUESTION" --corpus NAME --terms terms.txt --schema fields.json --out census --dry-run --json
+   ```
+
+3. Repeat without `--dry-run` to send each matching passage to the configured model. Add `--max-passages N` to cap new screening decisions per invocation. The command pages each exact search to completion, merges overlapping hits, verifies quotations, values and units, and keeps exclusions and failed extractions with reasons. Rerunning with the same question, terms, fields and directory resumes the sweep. After indexing new documents, rerun to include new or changed evidence.
+4. Without an endpoint, or with `--candidates-only`, read pending passages from `census/ledger.jsonl`. For each passage, write one line to a separate decisions JSONL with its `evidence_handle`, a `reason`, and a `rows` list. Each extracted row has a `quote` and a `fields` object. An empty list records an exclusion. Repeat the command with `--decisions decisions.jsonl --candidates-only` to verify and record the decisions. A `needs_decision` passage had an interrupted model request and needs the same manual resolution.
+5. Supply `--known known.txt` with one distinct paper handle or expected `value` per line. The report credits exact matches in accepted rows. Use `chatty refs` and `chatty cited-by` to check whether a reported value originated in another paper.
 
 ## Deliverable
 
@@ -34,9 +40,3 @@ A table with a handle in every cell, sorted into the user's categories, and a sh
 - Duplicates: one model or value reported under different names, or repeated by later papers.
 - Values copied from another paper counted as new ones.
 - What the corpus cannot see: papers outside it, supplements, figures.
-
-## Needs
-
-- Batch screening with a model from an OpenAI-compatible endpoint (a future ADR).
-- Export of every match from exact search, not only the top `--limit`.
-- A "papers that cite X" query, and a LitKit release with the bibliography index.

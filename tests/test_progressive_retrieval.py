@@ -671,6 +671,40 @@ class TestRetrieveCLI:
         handles = {r["chunk_id"]: r["handle"] for r in data["results"]}
         assert handles[102] == "pmcid:PMC1234567#chunk:2"
 
+    def test_exact_offset_counts_and_returns_each_match_once(self) -> None:
+        workspace = _seed_corpus("pages", with_faiss=False)
+        with closing(sqlite3.connect(workspace / "sqlite" / "litkit.sqlite3")) as conn:
+            conn.executemany(
+                "INSERT INTO chunks (id, paper_id, ord, text) VALUES (?, 1, ?, ?)",
+                [
+                    (1000 + i, 100 + i, "Needle " + ("x" * (100 if i % 2 else 1)))
+                    for i in range(505)
+                ],
+            )
+            conn.commit()
+        args = ["retrieve", "Needle", "--corpus", "pages", "--mode", "exact", "--json"]
+
+        def page(offset: int, *options: str) -> dict[str, Any]:
+            res = runner.invoke(app, [*args, "--offset", str(offset), *options])
+            assert res.exit_code == 0, res.stderr
+            payload: dict[str, Any] = json.loads(res.stdout)
+            return payload
+
+        first = page(0, "--limit", "10", "--max-chars", "32")
+        assert first["total_matches"] == 505
+        assert first["next_offset"] == first["total_returned"] == 2
+        last = page(first["next_offset"], "--limit", "510")
+        assert last["next_offset"] is None
+        assert [item["chunk_id"] for item in first["results"] + last["results"]] == list(
+            range(1000, 1505)
+        )
+        beyond = page(900)
+        assert (
+            beyond["total_matches"] == 505
+            and beyond["results"] == []
+            and beyond["next_offset"] is None
+        )
+
     def test_retrieve_section_filter_and_file_page_handle(self) -> None:
         _seed_corpus("kras-sec", extended_schema=True, with_faiss=False)
         res = runner.invoke(
@@ -778,6 +812,7 @@ class TestRetrieveCLI:
         )
         assert hyb.exit_code == 0, (hyb.stdout, hyb.stderr)
         data = json.loads(hyb.stdout)
+        assert data["result_scope"] == "ranked_shortlist" and "next_offset" not in data
         assert data["results"][0]["chunk_id"] == 102
         assert data["results"][0]["match_type"] == "hybrid"
         assert data["results"][0]["handle"] == "pmcid:PMC1234567#chunk:2"

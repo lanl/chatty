@@ -852,6 +852,91 @@ def ask(
 
 
 @app.command()
+def census(
+    question: Annotated[str, typer.Argument(help="Which instances should be extracted?")],
+    out: Annotated[Path, typer.Option(help="Directory for the checkpoint, ledger and report.")],
+    corpus: Annotated[str | None, typer.Option(envvar="CHATTY_CORPUS")] = None,
+    terms: Annotated[
+        Path | None, typer.Option(exists=True, dir_okay=False, help="One exact search per line.")
+    ] = None,
+    schema: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True,
+            dir_okay=False,
+            help="JSON object mapping extraction field names to descriptions.",
+        ),
+    ] = None,
+    known: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True,
+            dir_okay=False,
+            help="Known paper handles or values, one per line, for recall.",
+        ),
+    ] = None,
+    decisions: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True, dir_okay=False, help="Import agent screening decisions from JSONL."
+        ),
+    ] = None,
+    candidates_only: Annotated[
+        bool,
+        typer.Option(
+            "--candidates-only",
+            help="Export passages for agent screening without contacting a model.",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="Count matching passages and papers before writing or screening."
+        ),
+    ] = False,
+    max_passages: Annotated[
+        int | None, typer.Option(min=0, help="Maximum new screening decisions in this invocation.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Sweep exact matches and record each screening decision and verified extraction."""
+    import asyncio
+
+    from chatty.rag.census import census as run_census
+
+    config = _load_config_safe(as_json=as_json).config
+    try:
+        workspace, _ = resolve_workspace(config, corpus)
+        result = asyncio.run(
+            run_census(
+                config,
+                workspace,
+                question,
+                terms=terms,
+                schema=schema,
+                out=out,
+                known=known,
+                decisions=decisions,
+                candidates_only=candidates_only,
+                dry_run=dry_run,
+                max_passages=max_passages,
+            )
+        )
+    except (StructuredCLIError, sqlite3.Error, OSError, UnicodeError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+    if as_json:
+        emit_json(result)
+    else:
+        typer.echo(
+            f"{result['passages_matched']} matching passages in {result['papers_covered']} papers."
+        )
+        if not dry_run:
+            typer.echo(
+                f"{result['passages_screened']} screened, {result['passages_pending']} pending. Ledger: {result['ledger']}"
+            )
+
+
+@app.command()
 def retrieve(
     query: Annotated[
         str | None, typer.Argument(help="Question or exact tokens to look up in the local index.")
@@ -885,6 +970,7 @@ def retrieve(
         int | None,
         typer.Option("--limit", "-n", help="Maximum number of passages to return."),
     ] = None,
+    offset: Annotated[int, typer.Option(help="Skip this many matches in exact mode.")] = 0,
     max_chars: Annotated[
         int | None,
         typer.Option("--max-chars", help="Maximum character budget across returned passage text."),
@@ -933,6 +1019,7 @@ def retrieve(
             mode=mode.value,
             section=section,
             limit=effective_limit,
+            offset=offset,
             top_papers=config.rag_top_papers,
             max_chars=max_chars,
         )
