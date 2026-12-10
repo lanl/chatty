@@ -1,5 +1,7 @@
 # Direct Chatty search and ordinary shell research with Gemma 4
 
+> **Post-hoc version note:** Measured Chatty 0.6.0+03bf683 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 with Gemma 4 26B A4B (Q4_K_M). Status: current. The latest release is laptop suite 2026.12.5 (Chatty 0.7.0). [Series index](../../README.md#series-index)
+
 ## Results
 
 Gemma obtained Chatty passages in all 27 search jobs and successfully ran shell commands in all 27 shell jobs. The registered scorer verified zero answers in either condition. Every final response failed the first check, which requires a bare JSON object. In a separate exploratory audit, accepting a single Markdown fence around otherwise parseable JSON yielded five verified search answers and two verified shell answers. Most cited claims in both conditions still failed source verification. [Registration published before sampling](https://github.com/lanl/chatty/commit/7095d2ee33a1391003d00bbfefc78bad4defe61f) · [Aggregate scores](aggregates.json)

@@ -1,5 +1,7 @@
 # JSON-text pilot on the December 2026 laptop release
 
+> **Post-hoc version note:** Measured Chatty 0.5.0, LitKit 0.4.0 and text-fetch 0.4.0 (laptop suite 2026.12.3) with GPT-OSS 20B (MXFP4). Status: superseded by [2026-12-04-native-tools](../2026-12-04-native-tools/). The latest release is laptop suite 2026.12.5 (Chatty 0.7.0). [Series index](../../README.md#series-index)
+
 Ten public tasks ran three times in each arm on the same local GPT-OSS 20B MXFP4 instance. Each of the 60 planned jobs has an archived result and transcript. The suite arm used Chatty 0.5.0, LitKit 0.4.0 and text-fetch 0.4.0 from the published laptop installer. The control used the same shell, source documents and frozen collection service. The order was randomized within task–repetition pairs. The provider charged $0. Host electricity and operator time were outside the price model.
 
 | Measure | Raw files and shell | Released suite and shell |
