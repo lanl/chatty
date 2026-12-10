@@ -1,17 +1,22 @@
 """Tests for diagnostics/doctor command."""
 
+import json
 import os
 from pathlib import Path
 
+import httpx
 import pytest
 import respx
 from pydantic import SecretStr
+from typer.testing import CliRunner
 
+from chatty.cli import app
 from chatty.config import Config, ConfigWithSources
 from chatty.diagnostics import (
     EXIT_API_INCOMPATIBLE,
     EXIT_AUTH_FAILURE,
     EXIT_MISSING_CONFIG,
+    EXIT_NETWORK_FAILURE,
     EXIT_OK,
     DiagnosticResult,
     check_config,
@@ -307,6 +312,55 @@ def test_run_doctor_api_incompatible(valid_config: ConfigWithSources) -> None:
         result = run_doctor(valid_config)
 
     assert result.exit_code == EXIT_API_INCOMPATIBLE
+
+
+def test_run_doctor_network_failure(valid_config: ConfigWithSources) -> None:
+    """A refused connection exits with the suite's network_error status."""
+    with respx.mock:
+        respx.get("https://api.test.com/v1/models").mock(
+            side_effect=httpx.ConnectError("connection refused")
+        )
+
+        result = run_doctor(valid_config)
+
+    assert result.exit_code == EXIT_NETWORK_FAILURE
+
+
+@pytest.mark.parametrize(
+    ("models", "completions", "status"),
+    [
+        (httpx.Response(200), httpx.Response(401), 10),
+        (httpx.ConnectError("connection refused"), None, 11),
+        (httpx.Response(200), httpx.Response(404), 12),
+    ],
+    ids=["auth_required", "network_error", "endpoint_incompatible"],
+)
+def test_doctor_command_exits_with_the_suite_status(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    models: httpx.Response | Exception,
+    completions: httpx.Response | None,
+    status: int,
+) -> None:
+    """The process exit status and the JSON report agree on the suite status."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.test.com/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("CHATTY_RAG_WORKSPACE", str(tmp_path / "workspace"))
+    with respx.mock(assert_all_called=False) as mock:
+        if isinstance(models, Exception):
+            mock.get("https://api.test.com/v1/models").mock(side_effect=models)
+        else:
+            mock.get("https://api.test.com/v1/models").mock(return_value=models)
+        if completions is not None:
+            mock.post("https://api.test.com/v1/chat/completions").mock(return_value=completions)
+
+        result = CliRunner().invoke(app, ["doctor", "--json"])
+
+    assert result.exit_code == status, (result.stdout, result.stderr)
+    report = json.loads(result.stdout)
+    assert report["exit_code"] == status
+    assert report["ok"] is False
 
 
 def test_run_doctor_skip_connectivity(valid_config: ConfigWithSources) -> None:
