@@ -1,0 +1,46 @@
+{
+  "registered_utc": "2026-12-10T18:38:27Z",
+  "retrieval_registration_sha256": "7291f3f1291601e70ea264758939775641247a681f510b5c4e4edbc65dd52306",
+  "extension_driver_sha256": "99196b1375d7657ecd5cc7042c7bc70101f94a3be34a01045e230268fb60db2c",
+  "condition": "Native LM Studio runtime change for Muse only, recorded after successful model loading and before the first Muse installer or autonomous build assignment. Gemma and GPT-OSS completed under the original registration.",
+  "initial_setup": "LM Studio 0.4.12+1 with its selected llama.cpp Metal 2.13.0 rejected the registered GGUF before inference at 8192 context and parallel 1 with “unknown model architecture: muse-glimmer”. No installer or build inference trial started on this deployment.",
+  "provider_revision": "LM Studio 0.4.31+1 (isolated official desktop), llama.cpp Apple Metal 2.86.1 (b12973, 59b716523), local chat-completions endpoint",
+  "protocol": "Use the original native LM Studio OpenAI-compatible endpoint, prompts, requested model, context, temperature, time and tool/token budgets, original Docker images, task order, grader and no-reroll policy. Retain the model’s native reasoning default and the original JSON broker. The runtime differs between Muse and the two comparison models. No direct standalone llama-server is used.",
+  "model": "meta/muse-glimmer",
+  "variant": "meta/muse-glimmer@q4_k_m",
+  "gguf_sha256": "4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e",
+  "projector_sha256": "f48b452316f9b213758e8659444029b961a24a07f99a1abb2a9f88b06f7c00c6",
+  "gguf_embedded_chat_template_sha256": "cfc67e5f349f37690dfd31ed1f18bc4442a9dd32fe39a648f993cb4eb3cae678",
+  "template_description": "9,992-byte embedded ATEM Jinja template. No template override requested.",
+  "catalog_capabilities": {
+    "vision": true,
+    "trained_for_tool_use": true,
+    "reasoning": {
+      "allowed_options": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default": "high"
+    }
+  },
+  "deployment_config": {
+    "context_length": 8192,
+    "eval_batch_size": 2048,
+    "physical_batch_size": 512,
+    "parallel": 1,
+    "flash_attention": true,
+    "lazy_mode": "auto",
+    "context_checkpoints": 32,
+    "reasoning_budget_message": "",
+    "speculative_draft_mtp": false,
+    "speculative_draft_simple": false,
+    "speculative_draft_model": "",
+    "speculative_draft_max_tokens": 3,
+    "speculative_draft_min_tokens": 0,
+    "speculative_draft_min_continue_probability": 0,
+    "offload_kv_cache_to_gpu": true
+  },
+  "catalog_note": "The initial desktop catalog listed trained_for_tool_use false and reasoning on; the newer official runtime lists tool use and four reasoning levels. Score observed behavior."
+}
