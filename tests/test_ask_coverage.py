@@ -122,3 +122,44 @@ def test_coverage_keeps_scope_and_prompt_limits(
         assert coverage["passages_shown"] == len(
             [s for s in observed if s["title"] == "Valley compass"]
         )
+
+
+def test_compact_manual_keeps_its_last_page_in_a_full_retrieval_budget(workspace: Path) -> None:
+    from chatty.rag.coverage import expand_named_file
+    from chatty.rag.retrieval import retrieve_passages
+
+    with sqlite3.connect(workspace) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=5", ("valley compass hatch " * 80,))
+    question = "Which hatch is in the valley compass manual?"
+    root = workspace.parents[1]
+    hits = retrieve_passages(root, question, mode="exact", max_chars=320, for_prompt=True)[
+        "results"
+    ]
+    assert sum(len(h["text"]) for h in hits) == 320
+    expanded, coverage = expand_named_file(root, question, hits, 320)
+    assert coverage is not None and len(coverage.lengths) == 4
+    assert any(h["source_path"] == "hillside.txt" and "hatch" in h["text"] for h in expanded)
+    assert sum(len(h["text"]) for h in expanded) <= 320
+
+
+@pytest.mark.parametrize(
+    "question,document",
+    [
+        ('What does "site guide.pdf" specify?', "site guide.pdf"),
+        ("What does site guide.pdf specify?", "site guide.pdf"),
+        ("What does guide.pdf.docx specify?", None),
+    ],
+)
+def test_file_names_with_shared_suffixes(
+    workspace: Path, question: str, document: str | None
+) -> None:
+    from chatty.rag.coverage import expand_named_file
+    from chatty.rag.retrieval import retrieve_passages
+
+    with sqlite3.connect(workspace) as db:
+        db.execute("UPDATE papers SET source_path='site guide.pdf' WHERE id=1")
+        db.execute("UPDATE papers SET source_path='guide.pdf' WHERE id=2")
+    root = workspace.parents[1]
+    hits = retrieve_passages(root, "valley hatch", mode="exact")["results"]
+    _, coverage = expand_named_file(root, question, hits, 1024)
+    assert (coverage.document if coverage else None) == document

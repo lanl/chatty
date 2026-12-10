@@ -11,6 +11,7 @@ from typing import Any
 from chatty.corpora import open_readonly_db
 from chatty.rag.retrieval import (
     RetrievalError,
+    _bound_chunk_dicts,
     _budgeted_passages,
     _chunk_select_sql,
     _exact_hit,
@@ -21,7 +22,11 @@ from chatty.rag.retrieval import (
     _table_columns,
 )
 
-_FILE = re.compile(r"(?<![\w./-])(?:file:)?([\w./-]+\.(?:pdf|txt|md|xml|html?))(?![\w/-])", re.I)
+_EXT = r"\.(?:pdf|txt|md|xml|html?)"
+_QUOTED_FILE = re.compile(
+    r"""(?P<q>["'`])(?:file:)?(?P<path>[^"'\n`]+?""" + _EXT + r")(?P=q)", re.I
+)
+_FILE = re.compile(r"(?<![\w./-])(?:file:)?([\w./-]+" + _EXT + r")(?![\w/-]|\.\w)", re.I)
 
 
 def passage_id(hit: dict[str, Any]) -> str:
@@ -57,7 +62,21 @@ class DocumentCoverage:
 
 
 def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
-    names = {match[1] for match in _FILE.finditer(question)}
+    spans = [(m.start(), m.end(), m["path"]) for m in _QUOTED_FILE.finditer(question)]
+    for hit in hits:
+        if not (path := hit.get("source_path")):
+            continue
+        for identifier in {path, Path(path).name}:
+            pattern = r"(?<![\w./-])" + re.escape(identifier) + r"(?![\w/-]|\.\w)"
+            spans.extend(
+                (m.start(), m.end(), identifier) for m in re.finditer(pattern, question, re.I)
+            )
+    spans.extend((m.start(), m.end(), m[1]) for m in _FILE.finditer(question))
+    names = {
+        name
+        for a, b, name in spans
+        if not any(c <= a and b <= d and d - c > b - a for c, d, _ in spans)
+    }
     # A multiword filename stem can be used in prose, as in "the field recorder manual".
     # Require a source noun so a question about the device alone keeps ordinary retrieval.
     for hit in hits:
@@ -102,7 +121,12 @@ def expand_named_file(
         others = [h for h in hits if h.get("paper_id") != pid]
         named = [h for h in hits if h.get("paper_id") == pid]
         available = max_chars - sum(len(h["text"]) for h in others)
-        complete = count <= available and chars <= available
+        # A compact named file gets space even when discovery filled the character
+        # limit. Keep at least half of the budget for other ranked evidence.
+        complete = count <= max_chars and chars <= max(available, max_chars // 2)
+        if complete and chars > available:
+            others, _, _ = _bound_chunk_dicts(others, max_chars - chars)
+            available = max_chars - sum(len(h["text"]) for h in others)
         if count and available > 0 and (complete or not named):
             ranked = []
             if not complete:
