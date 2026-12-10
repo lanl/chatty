@@ -878,6 +878,9 @@ def census(
             help="JSON object mapping extraction field names to descriptions.",
         ),
     ] = None,
+    include_rule: Annotated[
+        str | None, typer.Option(help="Inclusion criteria or equivalent terminology for screening.")
+    ] = None,
     known: Annotated[
         Path | None,
         typer.Option(
@@ -924,6 +927,7 @@ def census(
                 workspace,
                 question,
                 terms=terms,
+                include_rule=include_rule,
                 schema=schema,
                 out=out,
                 known=known,
