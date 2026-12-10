@@ -1,0 +1,121 @@
+"""Check named-document coverage through the default cited-answer command."""
+
+import json
+import sqlite3
+from pathlib import Path
+
+import httpx
+import pytest
+import respx
+from typer.testing import CliRunner
+
+from chatty.cli import app
+
+
+@pytest.fixture
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    (tmp_path / "sqlite").mkdir()
+    db_path = tmp_path / "sqlite/litkit.sqlite3"
+    with sqlite3.connect(db_path) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, source_path TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, paper_id INTEGER, ord INTEGER, text TEXT);
+            INSERT INTO papers VALUES(1, 'Valley compass', 'valley-compass.pdf'),
+                (2, 'Hillside notes', 'hillside.txt');
+            INSERT INTO chunks VALUES(1,1,-1,'Overview of the valley compass.'),
+                (2,1,0,'Valley compass: unpack the latch.'),(3,1,1,'Rotate both stops.'),
+                (4,1,2,'The final setting is cobalt.'),(5,2,0,'The hillside has a hatch.');
+        """)
+    monkeypatch.setenv("CHATTY_RAG_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "4096")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    return db_path
+
+
+@pytest.mark.parametrize("expect_answer", [True, False])
+def test_named_manual_reaches_last_page(workspace: Path, expect_answer: bool) -> None:
+    question = (
+        "Which setting does the valley compass manual specify?"
+        if expect_answer
+        else "Which voltage does the valley compass manual specify?"
+    )
+
+    def complete(request: httpx.Request) -> httpx.Response:
+        sources = json.loads(json.loads(request.content)["messages"][-1]["content"])["sources"]
+        end = next(s for s in sources if "cobalt" in s["text"])
+        assert len(sources) == 4
+        claims = (
+            [{"statement": "Cobalt.", "quote": end["text"], "handle": end["handle"]}]
+            if expect_answer
+            else []
+        )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps({"claims": claims})}}]}
+        )
+
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=complete)
+        res = CliRunner().invoke(app, ["ask", question, "--mode", "exact", "--json"])
+    assert res.exit_code == (0 if expect_answer else 7), (res.output, res.exception)
+    result = json.loads(res.stdout)
+    assert result["coverage"] == {
+        "document": "valley-compass.pdf",
+        "all_indexed_text_shown": True,
+        "abstract_only": False,
+        "indexed_passages": 4,
+        "passages_shown": 4,
+        "passages_shown_in_full": 4,
+    }
+    if not expect_answer:
+        assert "4 of 4 indexed passages" in result["answer"]
+
+
+@pytest.mark.parametrize(
+    "bound", ["context", "characters", "abstract", "empty", "other", "ambiguous"]
+)
+def test_coverage_keeps_scope_and_prompt_limits(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, bound: str
+) -> None:
+    args = ["ask", "Which voltage does valley-compass.pdf specify?", "--mode", "exact", "--json"]
+    with sqlite3.connect(workspace) as db:
+        if bound == "context":
+            db.execute("UPDATE chunks SET text = text || ? WHERE id=2", ("long " * 1000,))
+            monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "1700")
+        elif bound == "characters":
+            args.extend(["--max-chars", "14"])
+        elif bound == "abstract":
+            db.execute("DELETE FROM chunks WHERE paper_id=1 AND ord>=0")
+        elif bound == "empty":
+            db.execute("DELETE FROM chunks WHERE paper_id=1")
+        elif bound == "ambiguous":
+            db.execute("UPDATE papers SET source_path='west/valley-compass.pdf' WHERE id=1")
+            db.execute("UPDATE papers SET source_path='east/valley-compass.pdf' WHERE id=2")
+        else:
+            args[1] = "Compare valley-compass.pdf and hillside.txt on the hatch."
+    observed = []
+
+    def complete(request: httpx.Request) -> httpx.Response:
+        observed.extend(
+            json.loads(json.loads(request.content)["messages"][-1]["content"])["sources"]
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]})
+
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=complete)
+        res = CliRunner().invoke(app, args)
+    assert res.exit_code == 7, (res.output, res.exception)
+    result = json.loads(res.stdout)
+    if bound in {"other", "ambiguous"}:
+        assert "coverage" not in result
+        if bound == "other":
+            assert any("hatch" in s["text"] for s in observed)
+    elif bound == "abstract":
+        assert result["coverage"]["all_indexed_text_shown"] and result["coverage"]["abstract_only"]
+    else:
+        coverage = result["coverage"]
+        assert not coverage["all_indexed_text_shown"]
+        assert coverage["passages_shown"] == len(
+            [s for s in observed if s["title"] == "Valley compass"]
+        )

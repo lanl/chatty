@@ -1,0 +1,106 @@
+"""Add indexed passages from a named local document to a cited-answer prompt."""
+
+from __future__ import annotations
+
+import re
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from chatty.corpora import open_readonly_db
+from chatty.rag.retrieval import (
+    RetrievalError,
+    _require_db,
+    _resolve_paper_row,
+    _table_columns,
+    get_paper,
+)
+
+_FILE = re.compile(r"(?<![\w./-])(?:file:)?([\w./-]+\.(?:pdf|txt|md|xml|html?))(?![\w/-])", re.I)
+
+
+def passage_id(hit: dict[str, Any]) -> str:
+    return str(
+        hit.get("evidence_handle")
+        or hit["handle"].rsplit("#", 1)[0] + f"#chunk_id:{hit['chunk_id']}"
+    )
+
+
+@dataclass
+class DocumentCoverage:
+    document: str
+    indexed: int
+    abstract_only: bool
+    lengths: dict[str, int]
+
+    def report(self, visible: dict[str, int]) -> dict[str, Any]:
+        shown = sum(handle in visible for handle in self.lengths)
+        whole = sum(visible.get(handle) == length for handle, length in self.lengths.items())
+        return {
+            "document": self.document,
+            "indexed_passages": self.indexed,
+            "passages_shown": shown,
+            "passages_shown_in_full": whole,
+            "all_indexed_text_shown": self.indexed > 0 and whole == self.indexed,
+            "abstract_only": self.abstract_only,
+        }
+
+
+def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
+    names = {match[1] for match in _FILE.finditer(question)}
+    # A multiword filename stem can be used in prose, as in "the field recorder manual".
+    # Require a source noun so a question about the device alone keeps ordinary retrieval.
+    for hit in hits:
+        if not (path := hit.get("source_path")):
+            continue
+        words = re.findall(r"[^\W_]+", Path(path).stem)
+        if len(words) < 2:
+            continue
+        stem = r"[\s_-]+".join(map(re.escape, words))
+        if re.search(rf"(?<!\w){stem}\s+(?:manual|report|paper|document|file)\b", question, re.I):
+            names.add(Path(path).name)
+    return next(iter(names)) if len(names) == 1 else None
+
+
+def expand_named_file(
+    workspace: Path, question: str, hits: list[dict[str, Any]], max_chars: int
+) -> tuple[list[dict[str, Any]], DocumentCoverage | None]:
+    name = _named_file(question, hits)
+    if name is None:
+        return hits, None
+    with closing(open_readonly_db(_require_db(workspace))) as db:
+        try:
+            row = _resolve_paper_row(db, name)
+        except RetrievalError as exc:
+            if exc.code in {"not_found", "ambiguous_identifier"}:
+                return hits, None
+            raise
+        pid = row["paper_id"]
+        cols = _table_columns(db, "chunks")
+        abstract = []
+        if "ord" in cols:
+            abstract.append("ord < 0")
+        if "section" in cols:
+            abstract.append("lower(section) = 'abstract'")
+        is_abstract = " OR ".join(abstract) or "0"
+        count, chars, abstracts = db.execute(
+            f"SELECT count(*), coalesce(sum(length(text)), 0), "
+            f"sum(CASE WHEN {is_abstract} THEN 1 ELSE 0 END) FROM chunks WHERE paper_id = ?",
+            (pid,),
+        ).fetchone()
+    others = [h for h in hits if h.get("paper_id") != pid]
+    named = [h for h in hits if h.get("paper_id") == pid]
+    coverage = DocumentCoverage(
+        row["source_path"] or name, count, bool(count and abstracts == count), {}
+    )
+    # Keep evidence from competing sources. Read the entire document only when it fits.
+    if count and count <= max_chars and chars + sum(len(h["text"]) for h in others) <= max_chars:
+        paper = get_paper(workspace, f"paper:{pid}", max_chars=max_chars)
+        named = [dict(c, paper_title=paper["paper"]["title"]) for c in paper["chunks"]]
+        coverage.indexed = paper["paper"]["chunk_count"]
+        hits = named + others
+    for hit in named:
+        # -1 records a passage clipped by retrieval even if the entire prefix fits the model.
+        coverage.lengths[passage_id(hit)] = -1 if hit["text_truncated"] else len(hit["text"])
+    return hits, coverage

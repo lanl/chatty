@@ -21,6 +21,7 @@ from chatty.client.openai_client import (
 from chatty.config import Config
 from chatty.core.compression import estimate_messages_tokens
 from chatty.core.conversation import FALLBACK_CONTEXT_WINDOW
+from chatty.rag.coverage import expand_named_file, passage_id
 from chatty.rag.models import is_offline_mode
 from chatty.rag.retrieval import retrieve_passages
 from chatty.rag.verification import Claim, verify_claims
@@ -334,22 +335,32 @@ async def ask_corpus(
     )
     handles: dict[str, str] = {}
     sources = []
-    for i, hit in enumerate(retrieved["results"], 1):
+    hits, coverage = expand_named_file(workspace, question, retrieved["results"], max_chars)
+    for i, hit in enumerate(hits, 1):
         key = f"S{i}"
-        handles[key] = (
-            hit.get("evidence_handle")
-            or hit["handle"].rsplit("#", 1)[0] + f"#chunk_id:{hit['chunk_id']}"
-        )
+        handles[key] = passage_id(hit)
         text = hit["text"]
         if hit["text_truncated"] and len(text) >= 4:
             text = text.removesuffix("...")
         sources.append({"handle": key, "title": hit["paper_title"] or "", "text": text})
-    if not sources:
-        return _checked_answer(config, workspace, corpus, handles, [], Reply(claims=[]))
-    async with answer_client(config) as client:
-        return await _answer_from_sources(
-            client, config, workspace, corpus, question, sources, handles
-        )
+    visible: dict[str, int] = {}
+    if sources:
+        async with answer_client(config) as client:
+            result = await _answer_from_sources(
+                client, config, workspace, corpus, question, sources, handles, visible_text=visible
+            )
+    else:
+        result = _checked_answer(config, workspace, corpus, handles, [], Reply(claims=[]))
+    if coverage:
+        report = coverage.report(visible)
+        result["coverage"] = report
+        if result["verification"].get("code") == "insufficient_evidence":
+            scope = " (abstract only)" if coverage.abstract_only else ""
+            result["answer"] += (
+                f" The model saw {report['passages_shown_in_full']} of {coverage.indexed} indexed "
+                f"passages in full for {coverage.document}{scope}."
+            )
+    return result
 
 
 @asynccontextmanager
