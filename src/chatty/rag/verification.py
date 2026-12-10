@@ -154,14 +154,30 @@ def table_statement_measurement(claim: Claim, statement: str) -> tuple[Claim, st
         if claim.value is None and "|" in claim.quote and _NUMBER.search(claim.quote):
             return claim, "State which value the row quotation supports."
         return claim, None
-    if len(numbers) != 1:
-        return claim, "A table statement needs one unambiguous measured value."
     value = numbers[0].group()
+    end = numbers[0].end()
+    if len(numbers) == 2 and text[end : numbers[1].start()].strip() == "±":
+        # The table matcher will locate this nominal value in the named cell.
+        # Check its uncertainty at that same, unique occurrence in the quote.
+        quote = _normalize(claim.quote)[0]
+        nominal = [m for m in _NUMBER.finditer(quote) if m.group() == value]
+        uncertainty = numbers[1].group()
+        if not nominal:
+            return claim, "Quote the cell containing the stated uncertainty."
+        error = re.match(r" *± *", quote[nominal[0].end() :])
+        deviation = _NUMBER.match(quote, nominal[0].end() + error.end()) if error else None
+        if deviation is None or deviation.group() != uncertainty:
+            return claim, "The stated uncertainty differs from the quoted measurement."
+        if any(m.start() != deviation.start() for m in nominal[1:]):
+            return claim, "Quote the cell containing the stated uncertainty."
+        end = numbers[1].end()
+    elif len(numbers) != 1:
+        return claim, "A table statement needs one unambiguous measured value."
     if claim.value is not None and _normalize(str(claim.value))[0].strip() != value:
         return claim, "The structured value differs from the table statement."
     # Read an adjacent explicit unit literally, including compound units and
     # percent spellings. A prose qualifier may require a shorter statement.
-    suffix = text[numbers[0].end() :].lstrip()
+    suffix = text[end:].lstrip()
     token = re.match(
         r"(?:per cent\b|percentage points?\b|[^\s.,;:!?()]+)"
         r"(?:\s+(?:per\s+[^\s.,;:!?()]+|points?\b)|\s*[/·⋅*^]\s*[^\s.,;:!?()]+)*",

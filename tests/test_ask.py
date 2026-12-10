@@ -198,6 +198,56 @@ def test_ask_checks_the_claimed_table_measurement_after_repair(
 
 
 @pytest.mark.parametrize(
+    ("statement", "quote", "supported"),
+    [
+        ("Depth at North was 15 ± 2 mm.", "15 ± 2 mm", True),
+        ("Depth at North was 15 ± 4 mm.", "15 ± 2 mm", False),
+        ("Depth at North was 15 ± 4 mm.", "| North | 15 ± 2 mm | 15 ± 4 mm |", False),
+    ],
+)
+def test_ask_binds_stated_uncertainty_to_the_same_table_cell(
+    statement: str, quote: str, supported: bool
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from chatty.config import Config
+    from chatty.rag.answer import CitedStatement, Reply, _checked_answer
+    from chatty.rag.litkit_provider import database_path
+
+    created = CliRunner().invoke(app, ["corpus", "create", "depth", "--json"])
+    workspace = Path(json.loads(created.stdout)["path"])
+    source = "| Site | Depth | Width |\n| --- | --- | --- |\n| North | 15 ± 2 mm | 15 ± 4 mm |"
+    with closing(sqlite3.connect(database_path(workspace))) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, ord INTEGER, text TEXT, paper_id INTEGER);
+            INSERT INTO papers VALUES(1, 'Sites', 'depth');
+        """)
+        db.execute("INSERT INTO chunks VALUES (1, 0, ?, 1)", (source,))
+        db.commit()
+    claim = CitedStatement(
+        handle="S1",
+        statement=statement,
+        quote=quote,
+        value=15,
+        unit="mm",
+        table_row="North",
+        table_column="Depth",
+    )
+    result = _checked_answer(
+        Config(),
+        workspace,
+        "depth",
+        {"S1": "paper:1#chunk:0"},
+        [{"handle": "S1", "text": source}],
+        Reply(claims=[claim]),
+    )
+    assert result["ok"] is supported
+    assert result["verification"]["claims"][0]["supported"] is supported
+
+
+@pytest.mark.parametrize(
     ("model", "configured", "sent"),
     [
         ("meta/muse-glimmer", None, "low"),
