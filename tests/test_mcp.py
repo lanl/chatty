@@ -6,7 +6,9 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from typing import Any
 from zipfile import ZipFile
 
@@ -153,6 +155,71 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
         assert not probe.isError and probe.structuredContent["query"] == "--help"
 
 
+class _ModelStub(BaseHTTPRequestHandler):
+    """Answer every chat completion with one claim citing the first source."""
+
+    quote = "Black Beauties"
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        claim = {"statement": "Residents called them Black Beauties.", "handle": "S1"}
+        content = json.dumps({"claims": [{**claim, "quote": self.quote}]})
+        body = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = ThreadingHTTPServer(("127.0.0.1", 0), _ModelStub)
+    Thread(target=model.serve_forever, daemon=True).start()
+    for key, value in {
+        "OPENAI_BASE_URL": f"http://127.0.0.1:{model.server_address[1]}/v1",
+        "OPENAI_API_KEY": "unused-test-key",
+        "CHATTY_MODEL": "test-model",
+        "CHATTY_CONTEXT_WINDOW": "4096",
+    }.items():
+        monkeypatch.setenv(key, value)
+    try:
+        cli("corpus", "create", "demo", "--example", "--json")
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "chatty.cli", "mcp", "--allow-ask", "--corpus", "demo"],
+            env=dict(os.environ),
+        )
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+            await client.initialize()
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            hints = tools["ask"].annotations
+            assert hints and hints.readOnlyHint and hints.openWorldHint
+            assert "extractive" in tools["ask"].inputSchema["properties"]
+            question = '"Black Beauties"'
+            args = {"corpus": "demo", "question": question, "mode": "exact"}
+            result = await client.call_tool("ask", args)
+            assert not result.isError, result.content
+            expected = cli(
+                "ask", "--corpus", "demo", "--mode", "exact", "--max-chars", "16000",
+                "--json", "--", question,
+            )  # fmt: skip
+            assert result.structuredContent == expected
+            assert expected["ok"] and expected["citations"][0]["handle"].startswith("evidence:")
+            monkeypatch.setattr(_ModelStub, "quote", "invented quotation")
+            wrong = await client.call_tool("ask", args)
+            assert wrong.isError and wrong.structuredContent is not None
+            assert not wrong.structuredContent["verification"]["ok"]
+            assert wrong.structuredContent["citations"][0]["quote"] == "invented quotation"
+    finally:
+        model.shutdown()
+        model.server_close()
+
+
 async def test_write_tools_preview_then_apply() -> None:
     params = StdioServerParameters(
         command=sys.executable,
@@ -216,4 +283,4 @@ async def test_desktop_extension_starts_the_read_only_server(tmp_path: Path) -> 
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         await client.initialize()
         names = {tool.name for tool in (await client.list_tools()).tools}
-        assert "retrieve" in names and "delete_corpus" not in names
+        assert "retrieve" in names and not names & {"delete_corpus", "ask"}

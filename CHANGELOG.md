@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `chatty mcp --allow-ask` serves an `ask` tool that runs `chatty ask`, with `extractive` for verified source excerpts. It sends retrieved passages to Chatty's configured chat endpoint, so it is off by default and the desktop extension doesn't include it. The agent guide describes `chatty ask` and its report.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

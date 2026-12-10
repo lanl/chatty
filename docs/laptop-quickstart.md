@@ -91,6 +91,8 @@ For a client that accepts an MCP configuration file, use an absolute command pat
 
 Repeat `--corpus` to allow more names. Each call has a 120-second time limit, adjustable with `--timeout`. An administrator can add `--allow-writes` to expose creation, collection, missing-reference acquisition, indexing of documents under the corpus’s own sources directory, and deletion. The write tools preview by default and take a boolean confirmation to apply.
 
+Add `--allow-ask` to expose an `ask` tool that answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint. Clients may run it without asking, because it changes no files, so enable it only for corpora whose text may go to that endpoint. For a slow model, raise `timeout_s` in `config.toml` (60 seconds by default) and keep `--timeout` above `timeout_s` plus the retrieval time.
+
 ## Advanced / Custom Pipelines
 
 The standalone commands below build the history example in a fresh workspace. They embed both papers and passages on the CPU, eight passages at a time to limit memory use. Use them to customize the importer, archive layout or LitKit indexing parameters.

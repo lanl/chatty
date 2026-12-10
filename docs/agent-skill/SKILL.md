@@ -5,7 +5,7 @@ description: Use this guide when a question depends on documents in a Chatty cor
 
 # Search and cite a corpus with Chatty
 
-For the installed suite, use the Chatty commands below with `--json`. They resolve the named corpus and return passages in the format used by this guide. LitKit also provides lower-level commands for direct workspace access. They work without a chat endpoint or API key. The corpus names, paper ID and chunk ordinal in the examples are illustrative. Substitute names from your registry and identifiers from your own search results.
+For the installed suite, use the Chatty commands below with `--json`. They resolve the named corpus and return passages in the format used by this guide. LitKit also provides lower-level commands for direct workspace access. Except for `chatty ask`, they work without a chat endpoint or API key. The corpus names, paper ID and chunk ordinal in the examples are illustrative. Substitute names from your registry and identifiers from your own search results.
 
 ## Choose a corpus
 
@@ -70,19 +70,25 @@ Hybrid and semantic commands reuse the corpus’s model worker across calls. It 
 
 Check a quoted claim with `chatty verify HANDLE --quote TEXT --corpus NAME --json`. For several claims, pass `--claims FILE` with one JSON object per line containing `handle`, `quote`, and optionally `value` and `unit`. Inspect the complete report on stdout even on exit 7. Confirm interpretation and attribution against the source.
 
+### Ask for a verified answer
+
+`chatty ask QUESTION --corpus NAME --json` retrieves passages, has Chatty's configured chat model answer from them, and checks every quotation locally. It needs the endpoint that `chatty doctor` checks, and it sends the retrieved passage text to that endpoint. Each entry in `citations` gives the `quote` and the `handle` it rests on, normally an `evidence:v1:` handle, and `verification.claims` gives its verdict in the same order. Add `--extractive` to answer with source sentences or labeled table cells instead of model prose. A multipart question then reports the parts without evidence in `missing_parts`. `--mode` and `--max-chars` (default 16000) bound the passages sent to the model.
+
+Exit 7 means a claim failed verification or the passages could not answer. The complete report is still on stdout. Treat the answer as a draft. Before citing it, open each handle with `context` or `paper` and confirm the conditions, units and attribution yourself.
+
 ## Handle JSON results and errors
 
 Searches with zero matches succeed and report `total_returned: 0`. For a failed corpus or retrieval command, read `error.code` and `error.message` from JSON on stderr.
 
 | Chatty exit | Code | Action |
 |---|---|---|
-| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus` | Inspect the message. Exact mode can query a valid database without LitKit. |
-| 2 | `invalid_argument`, `confirmation_required` | Correct the arguments or confirm the intended operation. |
+| 1 | `internal_error`, `dependency_missing`, `corrupt_corpus`, `invalid_config`, `endpoint_error`, `invalid_model_response` | Inspect the message. Exact mode can query a valid database without LitKit. For an `ask` endpoint or model error, run `chatty doctor` or answer from retrieved passages yourself. |
+| 2 | `invalid_argument`, `confirmation_required`, `context_too_small` | Correct the arguments or confirm the intended operation. For `context_too_small`, shorten the `ask` question or use a model with a larger `context_window`. |
 | 3 | `not_found` | Check the corpus, paper handle or chunk ordinal. |
 | 4 | `index_not_built` | Index the source documents in the named corpus. |
 | 5 | `already_exists`, `read_only`, `ambiguous_identifier` | Use an existing or writable corpus as appropriate. Resolve an ambiguous identifier before citing. |
 | 6 | `offline_mode` | Use cached models and local indices. |
-| 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. |
+| 7 | `claim_not_supported` | Read the per-claim verdict and correct the citation before reporting. When an `ask` report's `verification.code` is `insufficient_evidence`, search further or report the gap. |
 
 The doctor command writes its report to stdout even when `ok` is false. Its diagnostic exit codes are 0 for success, 1 for missing configuration or retrieval setup, 2 for authentication, 3 for connectivity and 4 for API incompatibility. An unknown corpus produces a `not_found` error on stderr.
 
