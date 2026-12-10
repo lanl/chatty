@@ -261,6 +261,13 @@ def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> Non
         ("Display: 1.2.3 V.", "1.2.3 V", "1.2.3", "V", False),
         ("Speed was 15 m / s.", "15 m ", "15", "m", False),
         ("Rate was 15 %/min.", "Rate was 15 %/min.", "15", "%", False),
+        ("Change was −4.8 % at 6 m/s.", "−4.8 % at 6 m/s", "-4.8", "percent", True),
+        ("Change was −4.8 % at 6 m/s.", "−4.8 % at 6 m/s", "4.8", "percent", False),
+        ("Change was −4.8 % at 6 m/s.", "−4.8 % at 6 m/s", "6", "percent", False),
+        ("Change was 15 per cent.", "15 per cent", "15", "%", True),
+        ("Change was 15 percent per day.", "15 percent", "15", "%", False),
+        ("Change was 15 %/min.", "15 %/min", "15", "percent", False),
+        ("Change was 15 percentage points.", "15 percentage points", "15", "%", False),
         ("Depth was 15 ± 2 µm.", "15 ± 2 µm", "15", "µm", True),
     ],
 )
@@ -1481,6 +1488,42 @@ def test_verify_table_coordinates_select_the_quoted_cell(tmp_path: Path) -> None
     rows = json.loads(result.stdout)["claims"]
     assert [r["supported"] for r in rows] == [True, False, True, False]
     assert rows[0]["span"][0] == source.rindex("7 mm")
+
+
+def test_verify_binds_a_quoted_scalar_to_its_coordinates_and_column_unit() -> None:
+    from chatty.rag.verification import Claim, verify_claims
+
+    workspace = _seed_corpus("output", with_faiss=False)
+    source = (
+        "| Gear | Output [%] | Delay (ms) |\n| --- | --- | --- |\n"
+        "| High | 74.1 | 8 |\n| Low | 62.5 | 14 |\n| Fault | 3 ms | 8 |"
+    )
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=104", (source,))
+        db.commit()
+    handle = "paper:1#chunk:4"
+    row = Claim(
+        handle=handle, quote="High | 74.1", table_row="Gear: High", table_column="Output [%]"
+    )
+    cell = row.model_copy(update={"quote": "74.1", "value": 74.1, "unit": "percent"})
+    controls = [
+        row.model_copy(update={"table_row": "Setting: High"}),
+        row.model_copy(update={"quote": "| High | 74.1 | 8 |"}),
+        row.model_copy(update={"quote": "| High | 74.1 | 8 |\n| Low | 62.5 | 14 |"}),
+        cell.model_copy(update={"table_column": "Delay (ms)"}),
+        cell.model_copy(update={"table_row": "Low"}),
+        cell.model_copy(update={"value": 74}),
+        cell.model_copy(update={"unit": "ms"}),
+        cell.model_copy(update={"quote": "3 ms", "value": 3, "table_row": "Fault"}),
+    ]
+    accepted, header, *rejected = verify_claims(workspace, [row, cell, *controls])["claims"]
+    assert accepted["supported"] and header["supported"]
+    assert header["measurement_unit_in_column"] and not header["measurement_in_quote"]
+    a, b = header["span"]
+    assert source[a:b] == "74.1"
+    assert not any(r["supported"] for r in rejected)
+    clipped = verify_claims(workspace, [cell], visible_ends={handle: b})
+    assert not clipped["ok"]
 
 
 def test_verify_locates_conditions_only_in_this_passage_or_its_neighbors() -> None:
