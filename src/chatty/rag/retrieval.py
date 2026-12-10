@@ -960,14 +960,9 @@ def _exact_search_chunks(
     limit: int,
     paper_ids: list[int] | None = None,
     indexed_only: bool = True,
-) -> tuple[list[PassageHit], list[str]]:
-    """Run exact lexical token/phrase search directly against LitKit SQLite chunks.
-
-    Orders candidates in SQL by matched term count before applying LIMIT so
-    multi-term exact matches are never crowded out on large corpora. With
-    paper_ids, only chunks of those papers are scanned (the hybrid Stage-1
-    shortlist), so the scan stays bounded on very large corpora.
-    """
+    offset: int = 0,
+) -> tuple[list[PassageHit], list[str], int]:
+    """Rank every lexical match, materializing only IDs and scores before paging."""
     warnings: list[str] = []
     paper_cols = _table_columns(conn, "papers")
     chunk_cols = _table_columns(conn, "chunks")
@@ -978,35 +973,27 @@ def _exact_search_chunks(
         )
 
     phrases, tokens = _parse_query(query)
-    search_terms = [*phrases, *tokens][:12]
-    if not search_terms:
-        return [], warnings
+    if not phrases and not tokens:
+        return [], warnings, 0
 
-    filter_parts: list[str] = []
-    filter_params: list[Any] = []
+    def score(text: str | None) -> float:
+        return _score_text_match(text or "", phrases, tokens)
+
+    conn.create_function("exact_score", 1, score, deterministic=True)
+    filter_parts = ["exact_score(c.text) > 0"]
     if paper_ids is not None and indexed_only and "in_index" in chunk_cols:
         filter_parts.append("COALESCE(c.in_index, 1) = 1")
-    if section and has_section_col:
-        filter_parts.append("py_lower(COALESCE(c.section, '')) LIKE ? ESCAPE '\\'")
-        filter_params.append(f"%{_escape_like(section.strip().lower())}%")
+    if section:
 
-    or_clauses: list[str] = []
-    or_params: list[Any] = []
-    score_exprs: list[str] = []
-    score_params: list[Any] = []
-    for term in search_terms:
-        like_pat = f"%{_escape_like(term.lower())}%"
-        cond = "py_lower(c.text) LIKE ? ESCAPE '\\'"
-        or_clauses.append(cond)
-        or_params.append(like_pat)
-        score_exprs.append(f"(CASE WHEN {cond} THEN 1 ELSE 0 END)")
-        score_params.append(like_pat)
-    match_clause = "(" + " OR ".join(or_clauses) + ")"
+        def matches_section(value: str | None, text: str | None) -> bool:
+            return _section_matches(
+                section or "", value, text or "", has_section_col=has_section_col
+            )
 
-    # Use a wider pool when filtering legacy DB sections in Python.
-    candidate_limit = (
-        max(limit * 40, 2000) if (section and not has_section_col) else max(limit * 30, 500)
-    )
+        conn.create_function("matches_section", 2, matches_section, deterministic=True)
+        column = "c.section" if has_section_col else "NULL"
+        filter_parts.append(f"matches_section({column}, c.text)")
+
     paper_batches: list[list[int] | None] = (
         [None]
         if paper_ids is None
@@ -1016,34 +1003,42 @@ def _exact_search_chunks(
         ]
     )
     rows: list[sqlite3.Row] = []
+    total = 0
     for batch in paper_batches:
         where_parts = list(filter_parts)
-        where_params = list(filter_params)
+        where_params = []
         if batch is not None:
             where_parts.append(f"c.paper_id IN ({','.join('?' for _ in batch)})")
             where_params.extend(batch)
-        where_parts.append(match_clause)
-        sql = (
-            f"SELECT {_chunk_select_sql(chunk_cols, 'c')}, {_paper_select_sql(paper_cols, 'p')}, "
-            f"({' + '.join(score_exprs)}) AS _match_terms "
-            f"FROM chunks c JOIN papers p ON p.id = c.paper_id "
-            f"WHERE {' AND '.join(where_parts)} "
-            "ORDER BY _match_terms DESC, c.id ASC LIMIT ?"
+        where = " AND ".join(where_parts)
+        # Count and page from one snapshot, even when the offset is past the end.
+        # Joining full text only after LIMIT avoids spooling every matching passage.
+        sql = f"""
+            WITH matches AS MATERIALIZED (
+                SELECT c.id, exact_score(c.text) AS score FROM chunks c
+                JOIN papers p ON p.id = c.paper_id WHERE {where}
+            ), page AS (
+                SELECT id, score FROM matches ORDER BY score DESC, id LIMIT ? OFFSET ?
+            )
+            SELECT totals.n, page.score, {_chunk_select_sql(chunk_cols)},
+                   {_paper_select_sql(paper_cols)}
+            FROM (SELECT count(*) AS n FROM matches) totals
+            LEFT JOIN page ON 1 = 1
+            LEFT JOIN chunks c ON c.id = page.id LEFT JOIN papers p ON p.id = c.paper_id
+        """
+        batch_rows = conn.execute(
+            sql, [*where_params, min(limit, 2**63 - 1), min(offset, 2**63 - 1)]
         )
-        params = [*score_params, *where_params, *or_params, candidate_limit]
-        rows.extend(conn.execute(sql, params).fetchall())
+        for i, row in enumerate(batch_rows):
+            if i == 0:
+                total += int(row["n"])
+            if row["chunk_id"] is not None:
+                rows.append(row)
 
     scored: list[PassageHit] = []
     for row in rows:
         sec_val = _clean_str(row["section"])
         text = str(row["text"] or "")
-        if section and not _section_matches(
-            section, sec_val, text, has_section_col=has_section_col
-        ):
-            continue
-        score = _score_text_match(text, phrases, tokens)
-        if score <= 0:
-            continue
         scored.append(
             PassageHit(
                 chunk_id=int(row["chunk_id"]),
@@ -1059,24 +1054,28 @@ def _exact_search_chunks(
                 page=_clean_int(row["page"]),
                 section=sec_val,
                 doc_id=_clean_str(row["doc_id"]),
-                score=score,
+                score=row["score"],
                 match_type="exact",
             )
         )
 
     scored.sort(key=lambda h: (-h.score, h.chunk_id))
-    return scored[:limit], warnings
+    return scored[:limit], warnings, total
 
 
 def _budgeted_passages(
-    conn: sqlite3.Connection, hits: list[PassageHit], max_chars: int | None
+    conn: sqlite3.Connection,
+    hits: list[PassageHit],
+    max_chars: int | None,
+    *,
+    contiguous: bool = False,
 ) -> tuple[list[dict[str, Any]], bool]:
     lengths = [len(hit.text) for hit in hits]
     truncated = max_chars is not None and sum(lengths) > max_chars
     if max_chars is not None and truncated:
         # Reserve up to half for whole complementary passages, in rank order.
         # Spend everything left on the highest ranks, including one prefix.
-        reserved = max_chars // 2
+        reserved = 0 if contiguous else max_chars // 2
         limits = [0] * len(hits)
         for i in range(1, len(hits)):
             if lengths[i] <= reserved:
@@ -1127,7 +1126,7 @@ def search_within_paper(
     """Rank full SQLite passages within one resolved report, including exact-only indexes."""
     with closing(open_readonly_db(_require_db(workspace))) as conn:
         row = _checked_paper_row(conn, paper)
-        hits, _ = _exact_search_chunks(
+        hits, _, _ = _exact_search_chunks(
             conn,
             query,
             section=None,
@@ -1170,6 +1169,8 @@ def retrieve_passages(
     mode: str = "hybrid",
     section: str | None = None,
     limit: int = 30,
+    offset: int = 0,
+    for_prompt: bool = False,
     top_papers: int = 500,
     max_chars: int | None = None,
 ) -> dict[str, Any]:
@@ -1182,6 +1183,8 @@ def retrieve_passages(
         section=section,
         limit=limit,
         top_papers=top_papers,
+        offset=offset,
+        for_prompt=for_prompt,
         max_chars=max_chars,
     )[0]
 
@@ -1194,12 +1197,22 @@ def retrieve_passage_batch(
     mode: str = "hybrid",
     section: str | None = None,
     limit: int = 30,
+    offset: int = 0,
+    for_prompt: bool = False,
     top_papers: int = 500,
     max_chars: int | None = None,
 ) -> list[dict[str, Any]]:
     """Retrieve ordered, independent query results using one model load per stage."""
     if limit <= 0:
         raise _minimum_error("--limit", limit, 1, "a positive integer")
+    if offset < 0:
+        raise _minimum_error("--offset", offset, 0, "non-negative")
+    if offset and mode != "exact":
+        raise RetrievalError(
+            "invalid_argument",
+            "Use --mode exact to page through all matches.",
+            exit_code=EXIT_USAGE,
+        )
     if max_chars is not None and max_chars <= 0:
         raise _minimum_error("--max-chars", max_chars, 1, "a positive integer")
     if mode not in {"hybrid", "semantic", "exact"}:
@@ -1226,13 +1239,26 @@ def retrieve_passage_batch(
         with closing(open_readonly_db(db_path)) as conn:
             payloads = []
             for query in queries:
-                hits, warnings = _exact_search_chunks(conn, query, section=section, limit=limit)
+                hits, warnings, total = _exact_search_chunks(
+                    conn, query, section=section, limit=limit, offset=offset
+                )
                 if vectors_pending:
                     warnings.append(
-                        "Vector indexing has not finished; returning exact passage matches."
+                        "Vector indexing has not finished; returning exact passage matches. Use --mode exact to continue paging."
                     )
                 payload = _passage_payload(
-                    conn, workspace, corpus, query, mode, section, limit, max_chars, hits, warnings
+                    conn,
+                    workspace,
+                    corpus,
+                    query,
+                    mode,
+                    section,
+                    limit,
+                    max_chars,
+                    hits,
+                    warnings,
+                    total=None if for_prompt else total,
+                    offset=offset,
                 )
                 if vectors_pending:
                     payload["effective_mode"] = "exact"
@@ -1311,7 +1337,7 @@ def _rank_passages(
     else:
         # Rank exact matches within the Stage-1 paper shortlist, as the semantic
         # stage does, so hybrid never scans every chunk of a very large corpus.
-        exact_hits, exact_warnings = _exact_search_chunks(
+        exact_hits, exact_warnings, _ = _exact_search_chunks(
             conn,
             query,
             section=section,
@@ -1394,8 +1420,13 @@ def _passage_payload(
     max_chars: int | None,
     final_hits: list[PassageHit],
     warnings: list[str],
+    *,
+    total: int | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
-    results, truncated = _budgeted_passages(conn, final_hits, max_chars)
+    results, truncated = _budgeted_passages(
+        conn, final_hits, max_chars, contiguous=total is not None
+    )
     payload: dict[str, Any] = {
         "corpus": corpus,
         "workspace": str(workspace),
@@ -1408,6 +1439,15 @@ def _passage_payload(
         "truncated": truncated,
         "results": results,
     }
+    if total is None:
+        if mode != "exact":
+            payload["result_scope"] = "ranked_shortlist"
+    else:
+        following = offset + len(results)
+        payload.update(
+            total_matches=total, offset=offset, next_offset=following if following < total else None
+        )
+        payload["truncated"] = truncated or following < total
     if warnings:
         payload["warnings"] = warnings
     return payload

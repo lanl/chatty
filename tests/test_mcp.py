@@ -67,7 +67,7 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
         ),
         (
             "retrieve",
-            {"corpus": name, "query": "base", "mode": "exact"},
+            {"corpus": name, "query": "base", "mode": "exact", "offset": 1},
             [
                 "retrieve",
                 "--corpus",
@@ -76,6 +76,8 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
                 "exact",
                 "--limit",
                 "10",
+                "--offset",
+                "1",
                 "--max-chars",
                 "8000",
                 "base",

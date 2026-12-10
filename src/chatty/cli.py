@@ -885,6 +885,7 @@ def retrieve(
         int | None,
         typer.Option("--limit", "-n", help="Maximum number of passages to return."),
     ] = None,
+    offset: Annotated[int, typer.Option(help="Skip this many matches in exact mode.")] = 0,
     max_chars: Annotated[
         int | None,
         typer.Option("--max-chars", help="Maximum character budget across returned passage text."),
@@ -933,6 +934,7 @@ def retrieve(
             mode=mode.value,
             section=section,
             limit=effective_limit,
+            offset=offset,
             top_papers=config.rag_top_papers,
             max_chars=max_chars,
         )
