@@ -1,0 +1,18 @@
+{
+  "registered_utc": "2026-12-10T17:49:29Z",
+  "versions": {
+    "annotation": "Post-hoc annotation of the release artifacts verified during preflight. The separate census comparison uses the development command.",
+    "released": true,
+    "suite": "laptop-2026.12.5",
+    "chatty": "0.7.0",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "interface": "Released CLI, optional MCP search and source inspection, assigned chatty ask, and unaided local-folder builds."
+  },
+  "post_hoc_summary": {
+    "annotation": "Status at protocol registration, before graded results.",
+    "model": "Gemma 4 26B-A4B, GPT-OSS 20B and Muse-Glimmer",
+    "headline": "Registered 108 question-answer trials and six independent corpus-build attempts.",
+    "status": "exploratory"
+  }
+}
