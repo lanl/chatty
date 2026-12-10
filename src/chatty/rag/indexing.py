@@ -120,6 +120,22 @@ def _documents(source: Path, *, jats: bool = False) -> Iterator[Path]:
                 yield path
 
 
+def validate_document_folder(source: Path, workspace: Path) -> None:
+    """Check a local folder before registering its new corpus."""
+    if not source.is_dir():
+        raise ValueError(f"Expected a document folder: {source}")
+    _check_source_location(source, workspace, model_cache(workspace))
+    if not any(path.is_file() for path in _documents(source)):
+        raise ValueError(f"No readable Markdown, TXT or PDF documents found in {source}.")
+
+
+def _check_source_location(source: Path, workspace: Path, cache: Path) -> None:
+    if workspace.is_relative_to(source) or cache.is_relative_to(source):
+        raise ValueError(
+            "Choose a document folder that does not contain the workspace or model cache."
+        )
+
+
 def _stage_documents(
     source: Path,
     staged: Path,
@@ -311,10 +327,7 @@ def index_documents(
     if not source.is_file() and not source.is_dir():
         raise ValueError(f"Document source does not exist: {source}")
     cache = model_cache(workspace)
-    if workspace.is_relative_to(source) or cache.is_relative_to(source):
-        raise ValueError(
-            "Choose a document folder that does not contain the workspace or model cache."
-        )
+    _check_source_location(source, workspace, cache)
     try:
         from text_fetch.config import get_pdf_backend, load_config
     except ImportError as exc:

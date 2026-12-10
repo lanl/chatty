@@ -1115,7 +1115,7 @@ def _guide_commands() -> list[list[str]]:
 @pytest.mark.parametrize("args", _guide_commands(), ids=shlex.join)
 def test_agent_skill_example(args: list[str]) -> None:
     assert "--json" in args
-    if args[0] == "index":
+    if args[0] == "index" or "--from-folder" in args:
         pytest.skip("Indexing needs embedding models and runs in the installed quickstart job")
 
     workspace = _seed_corpus("kras-signaling", with_faiss=False)

@@ -25,8 +25,14 @@ from chatty.cli_json import (
     EXIT_USAGE,
 )
 from chatty.config import DEFAULT_CORPORA_DIR, Config
-from chatty.corpora import CORPUS_MANIFEST_FILE, CORPUS_SUBDIRS, CorpusRegistry
-from chatty.rag.models import EmbeddingModel, HubModel, default_hf_cache, model_cache
+from chatty.corpora import CORPUS_MANIFEST_FILE, CORPUS_SUBDIRS, CorpusError, CorpusRegistry
+from chatty.rag.models import (
+    EmbeddingModel,
+    HubModel,
+    OfflineModeError,
+    default_hf_cache,
+    model_cache,
+)
 
 runner = CliRunner()
 
@@ -272,6 +278,114 @@ def _create_populated_workspace(workspace: Path, *, extended_schema: bool = True
                 """
             )
         conn.commit()
+
+
+def test_create_from_folder_builds_named_corpus_and_reports_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "field notes"
+    docs.mkdir()
+    (docs / "gauge.md").write_text("Level the gauge.")
+    registry = CorpusRegistry(Config().get_corpora_dir())
+
+    def build(source: Path, workspace: Path, **kwargs: object) -> dict[str, int]:
+        assert source == docs.resolve() and workspace == registry.get("manuals").path
+        assert kwargs["update"] is False
+        # A deletion must not race the writer while it is importing.
+        with pytest.raises(CorpusError, match="in use"):
+            registry.delete("manuals")
+        _create_populated_workspace(workspace, extended_schema=False)
+        return {"papers": 1, "chunks": 1, "added": 1}
+
+    monkeypatch.setattr("chatty.cli.index_documents", build)
+    monkeypatch.setattr(EmbeddingModel, "ready", lambda *_: True)
+    args = ["corpus", "create", "manuals", "--from-folder", str(docs), "--json"]
+    preview = runner.invoke(app, [*args, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    assert json.loads(preview.stdout)["source"] == str(docs.resolve())
+    assert not registry.corpora_dir.exists()
+
+    created = runner.invoke(app, args)
+    assert created.exit_code == 0, created.output
+    data = json.loads(created.stdout)
+    assert data["name"] == "manuals" and data["papers"] == data["chunks"] == data["added"] == 1
+    assert data["modes"] == registry.status("manuals").modes
+    assert data["modes"]["hybrid"] == {"state": "ready", "effective_mode": "hybrid"}
+    duplicate = runner.invoke(app, args)
+    assert duplicate.exit_code == EXIT_CONFLICT
+    assert json.loads(duplicate.stderr)["error"]["code"] == "already_exists"
+
+
+def test_create_from_folder_rejects_bad_sources_and_conflicts_without_creation(
+    tmp_path: Path,
+) -> None:
+    args = ["corpus", "create", "notes", "--json", "--from-folder"]
+    for path in (tmp_path / "absent", tmp_path):
+        rejected = runner.invoke(app, [*args, str(path)])
+        assert rejected.exit_code == EXIT_USAGE
+        assert json.loads(rejected.stderr)["error"]["code"] == "invalid_argument"
+
+    (tmp_path / "note.txt").write_text("Level the gauge.")
+    for options in (["--example"], ["--topic", "weather"], ["--seed", "PMC123"]):
+        rejected = runner.invoke(app, [*args, str(tmp_path), *options])
+        assert rejected.exit_code == EXIT_USAGE
+        assert "--from-folder" in json.loads(rejected.stderr)["error"]["message"]
+    assert not Config().get_corpora_dir().exists()
+
+    ext = tmp_path / "external"
+    ext.mkdir()
+    registry = CorpusRegistry(Config().get_corpora_dir())
+    registry.attach("NOTES", ext, read_only=True)
+    duplicate = runner.invoke(app, [*args, str(tmp_path)])
+    assert duplicate.exit_code == EXIT_CONFLICT and list(ext.iterdir()) == []
+
+
+def test_create_from_folder_failure_provides_runnable_resume_command(tmp_path: Path) -> None:
+    (tmp_path / "note.txt").write_text("Level the gauge.")
+    with patch("chatty.cli.index_documents", side_effect=OfflineModeError("Model is missing")):
+        res = runner.invoke(
+            app, ["corpus", "create", "notes", "--from-folder", str(tmp_path), "--json"]
+        )
+    assert res.exit_code == EXIT_OFFLINE
+    error = json.loads(res.stderr)["error"]
+    assert error["code"] == "offline_mode"
+    argv = error["remedies"][0]["argv"]
+    assert argv == ["chatty", "index", str(tmp_path.resolve()), "--corpus", "notes", "--json"]
+    with patch("chatty.cli.index_documents", return_value={"papers": 1, "chunks": 1, "added": 1}):
+        resumed = runner.invoke(app, argv[1:])
+    assert resumed.exit_code == 0 and json.loads(resumed.stdout)["corpus"] == "notes"
+
+
+def test_create_from_folder_checks_hybrid_after_indexing(tmp_path: Path) -> None:
+    (tmp_path / "note.txt").write_text("Level the gauge.")
+    with patch("chatty.cli.index_documents", return_value={"papers": 1, "chunks": 1, "added": 1}):
+        res = runner.invoke(
+            app, ["corpus", "create", "empty", "--from-folder", str(tmp_path), "--json"]
+        )
+    assert res.exit_code == 1
+    assert "Hybrid retrieval is unavailable" in json.loads(res.stderr)["error"]["message"]
+
+
+def test_corpus_add_local_path_supplies_index_command_without_importing(tmp_path: Path) -> None:
+    folder = tmp_path / "source notes"
+    rejected = runner.invoke(app, ["corpus", "add", "manuals", str(folder), "--dry-run", "--json"])
+    assert rejected.exit_code == EXIT_USAGE
+    error = json.loads(rejected.stderr)["error"]
+    assert error["remedies"] == [
+        {
+            "kind": "run_command",
+            "argv": [
+                "chatty",
+                "index",
+                str(folder.resolve()),
+                "--corpus",
+                "manuals",
+                "--dry-run",
+                "--json",
+            ],
+        }
+    ]
+    assert not Config().get_corpora_dir().exists()
 
 
 def test_research_mode_survives_creation_and_legacy_reads(tmp_path: Path) -> None:
@@ -579,9 +693,7 @@ class TestCorpusFlagAcrossCommands:
         else:
             message = res.stderr
         assert "chatty corpus list" in message
-        assert message.index("chatty corpus create my-papers") < message.index(
-            "chatty index FOLDER --corpus my-papers"
-        )
+        assert "chatty corpus create my-papers --from-folder FOLDER" in message
 
     def test_doctor_retrieval_with_corpus_and_json(self, monkeypatch: pytest.MonkeyPatch) -> None:
         created = json.loads(runner.invoke(app, ["corpus", "create", "kras-doc", "--json"]).stdout)

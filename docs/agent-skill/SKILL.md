@@ -19,12 +19,13 @@ chatty doctor --retrieval --corpus kras-signaling --json
 
 Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest and page mappings. Add `--abstract` to `context --json` to include the paper abstract. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
-For a new collection of local PDFs, Markdown or text files, create a named corpus and index the folder. This example uses searchable PDFs, so the fast PDF backend is sufficient. Indexing needs the suite's indexing tools and embedding models.
+Build a named corpus from a folder of local PDFs, Markdown or text files. Indexing needs the suite's indexing tools and embedding models. A local build waits for completion. Check the returned `papers`, `chunks` and `modes.hybrid`. On SLURM, follow the returned job ID.
 
 ```bash
-chatty corpus create field-manuals --json
-chatty index ./documents --corpus field-manuals --pdf-backend fast --json
+chatty corpus create field-manuals --from-folder ./documents --json
 ```
+
+To append another folder to an existing corpus, use `chatty index ./more-documents --corpus field-manuals --json`.
 
 Managed corpora live under `~/Chatty/corpora` by default (override with `CHATTY_CORPORA_DIR`). For a shared index, use the corpus `attach` subcommand with `--path` and `--read-only`. Confirm the selected name before deleting a corpus with `--yes`. Deletion removes a managed workspace and detaches an attached workspace.
 
