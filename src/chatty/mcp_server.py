@@ -146,9 +146,11 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
         options = [arg for name in sorted(names) for arg in ("--only", name)]
         return await _cli(["corpus", "list", "--json", *options], timeout)
 
-    async def corpus_status(corpus: str) -> CallToolResult:
+    async def corpus_status(corpus: str, provenance: StrictBool = False) -> CallToolResult:
         """Read the corpus paths, search readiness and index counts."""
-        return await run(corpus, ["corpus", "status"], [], corpus)
+        return await run(
+            corpus, ["corpus", "status"], ["--provenance"] if provenance else [], corpus
+        )
 
     async def search_papers(
         corpus: str,
@@ -205,12 +207,16 @@ def serve(allowed: list[str], timeout: int, allow_writes: bool, allow_ask: bool 
         ordinal: int,
         window: Annotated[int, Field(ge=0, le=25)] = 2,
         max_chars: Budget = 8000,
+        abstract: StrictBool = False,
     ) -> CallToolResult:
         """Read a passage and its neighbors by handle and chunk ordinal."""
+        opts = ["--corpus", corpus, "--window", str(window), "--max-chars", str(max_chars)]
+        if abstract:
+            opts.append("--abstract")
         return await run(
             corpus,
             ["context"],
-            ["--corpus", corpus, "--window", str(window), "--max-chars", str(max_chars)],
+            opts,
             handle,
             str(ordinal),
         )

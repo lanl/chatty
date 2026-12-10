@@ -427,6 +427,8 @@ chatty paper pmcid:PMC1234567 --corpus kras-signaling --section Methods --tables
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
+Piped JSON output uses one compact line. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest. With `context --json`, request the paper abstract with `--abstract`.
+
 Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
 
 Ask the configured model one question with `chatty ask 'What were the Black Beauties?' --corpus demo --json`. The command sends the question and numbered passages to the configured endpoint, then checks each returned quotation locally against its cited passage. It accepts a bare JSON object or a single JSON Markdown block. An invalid reply or citation gets one correction attempt with the same evidence if it fits. The correction requests schema-constrained JSON when the endpoint supports it. Both attempts share the configured endpoint timeout. Each can generate up to a quarter of the context window, capped at 2,048 tokens. The JSON contains the numbered answer, its citations, and the same literal verification report used by `chatty verify`. Exit status 7 means a quotation failed verification or the retrieved passages supplied insufficient evidence. Scripts can read the report on stdout in either case. Use `--mode exact` for a keyword search or `--max-chars` to adjust the passage text budget. Each object in `citations` can be saved as one JSONL record for `chatty verify --claims`.

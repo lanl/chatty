@@ -27,7 +27,7 @@ def check(root: Path) -> None:
         assert isinstance(result, dict)
         return result
 
-    corpus = run(cold, "corpus", "create", "demo", "--example")
+    corpus = run(cold, "corpus", "create", "demo", "--example", "--provenance")
     documents = corpus["provenance"]["documents"]
     assert len(documents) == 2
     for name, page, phrase, question, expected_text in (

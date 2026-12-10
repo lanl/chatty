@@ -1618,6 +1618,7 @@ def get_chunk_context(
     paper_identifier: str,
     chunk_ord: int,
     *,
+    include_abstract: bool = False,
     window: int = 2,
     corpus: str | None = None,
     max_chars: int | None = None,
@@ -1701,6 +1702,8 @@ def get_chunk_context(
         ).fetchall()
 
         paper_dict = _row_to_paper_dict(paper_row, chunk_count=total_chunks)
+        if not include_abstract:
+            paper_dict.pop("abstract")
         _disambiguate_file_handles(conn, [paper_dict])
         file_handle_path = (
             paper_dict["source_path"] if paper_dict["handle"].startswith("file:") else None

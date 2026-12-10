@@ -97,7 +97,18 @@ def test_offline_example_has_attributed_sources_and_known_answers() -> None:
     manifest = json.loads((workspace / CORPUS_MANIFEST_FILE).read_text(encoding="utf-8"))
     documents = manifest["provenance"]["documents"]
     assert manifest["provenance"]["example"] == "los-alamos-history"
-    assert len(documents) == 2 and documents == row["provenance"]["documents"]
+    assert row["provenance"]["document_count"] == len(documents) == 2
+    assert "documents" not in row["provenance"]
+    status = runner.invoke(app, ["corpus", "status", "demo", "--json"])
+    assert status.exit_code == 0 and len(status.stdout.splitlines()) == 1
+    # Normalize temporary path lengths across platforms before bounding the payload.
+    bounded = status.stdout.replace(json.dumps(str(workspace))[1:-1], "demo")
+    assert len(bounded.encode()) < 2200
+    assert json.loads(status.stdout)["provenance"] == row["provenance"]
+    full = runner.invoke(app, ["corpus", "status", "demo", "--provenance", "--json"])
+    assert json.loads(full.stdout)["provenance"] == manifest["provenance"]
+    second = runner.invoke(app, ["corpus", "create", "full", "--example", "--provenance", "--json"])
+    assert json.loads(second.stdout)["provenance"]["documents"] == documents
     for document in documents:
         assert (
             document["attribution"]
