@@ -64,5 +64,25 @@
   },
   "grading_commitments_sha256": "23b3c9ff97d96f6c84051a195d64582e885dbfc13454b788ba0ea43b3a690929",
   "evaluation": "All nine public pilot retrieval tasks, three repetitions, randomized within task-repetition pair. One shared set of weights and worker settings. Practice is excluded from evaluation time, tool counts and discovery. Input budgets count the replayed practice messages. Report planned-job and cited-claim denominators, guide reads, successful CLI use, first CLI completion, and time to a verified submission. Conditional outcomes following retrieval are descriptive.",
-  "index_archive_sha256": "0c1b29656580d7f9b394f542ad4315a0e8c0402f693849f6454459d55d85e682"
+  "index_archive_sha256": "0c1b29656580d7f9b394f542ad4315a0e8c0402f693849f6454459d55d85e682",
+  "versions": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "chatty": "0.6.0+03bf683",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "suite": null,
+    "released": false,
+    "shipped_in": {
+      "chatty": "0.7.0",
+      "suite": "laptop-2026.12.5"
+    },
+    "interface": "shell with native function calls, named corpus AGENTS.md and installed skill; unprompted vs worked example",
+    "derived_from": "Chatty main 03bf683 (wheel chatty-0.6.0, sha256 68967bfd) is a descendant of the 0.6.0 release revision c69db97 and an ancestor of the 0.7.0 release revision 64c9a2f, so its code is newer than 0.6.0 and first shipped in 0.7.0. LitKit 0.5.0 at 3b6ee3a and text-fetch 0.5.0 at 685ee8b are the laptop-2026.12.4 releases. The runtime under them came from the laptop-2026.12.3 installer (installer_sha256 867826e2)."
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "model": "GPT-OSS 20B (MXFP4)",
+    "headline": "0/54 verified; zero suite commands in either arm; the worked-example arm had a wrong citation in 6/27 jobs",
+    "status": "current"
+  }
 }

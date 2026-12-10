@@ -1,0 +1,73 @@
+{
+  "annotation": "Maintained by hand, post hoc. Lists the user-facing features of the latest laptop release and the series that measured each one. Update it with every release; tests/test_benchmark_series_index.py fails until it names the release in release/sources.json.",
+  "release": "laptop-2026.12.5",
+  "chatty": "0.7.0",
+  "features": [
+    {
+      "feature": "`chatty ask` cited answers (the `ask_corpus` path) with fixed evidence",
+      "measured_by": ["2026-12-08-laptop-followups"],
+      "note": "Measured revision 055b7dc, before the retrieval-budget and extractive changes (#153, #156)."
+    },
+    {
+      "feature": "`chatty ask` end to end, retrieving its own evidence",
+      "measured_by": []
+    },
+    {
+      "feature": "`chatty ask --extractive` source-sentence and table-cell answers",
+      "measured_by": []
+    },
+    {
+      "feature": "Retrieval budget that reserves room for complete lower-ranked passages (#153)",
+      "measured_by": [],
+      "note": "The 2026-12-08-laptop-followups coverage study diagnosed the loss this fixes, on the earlier policy."
+    },
+    {
+      "feature": "`chatty retrieve --mode hybrid` passage search",
+      "measured_by": ["2026-12-08-gemma-direct-search", "2026-12-08-laptop-followups"]
+    },
+    {
+      "feature": "Read-only `chatty mcp` retrieval",
+      "measured_by": ["2026-12-08-laptop-followups"]
+    },
+    {
+      "feature": "Generated `AGENTS.md` in named corpora and the installed `chatty skill` guide",
+      "measured_by": ["2026-12-08-worked-retrieval"]
+    },
+    {
+      "feature": "`chatty verify` quotation, value, table-label and measurement-condition checks, including `--claims`",
+      "measured_by": []
+    },
+    {
+      "feature": "Corpus building from a topic or seed papers (`chatty corpus create --topic/--seed`, `chatty corpus add`)",
+      "measured_by": []
+    },
+    {
+      "feature": "Citation graph: `chatty refs`, `chatty cited-by`, `chatty corpus graph`",
+      "measured_by": []
+    },
+    {
+      "feature": "Stale evidence-handle checks in `context` and `paper`",
+      "measured_by": []
+    },
+    {
+      "feature": "Batch queries with `chatty retrieve --queries` and the persistent retrieval worker",
+      "measured_by": []
+    },
+    {
+      "feature": "Background indexing and `chatty corpus status` readiness",
+      "measured_by": []
+    },
+    {
+      "feature": "Offline laptop quickstart and `chatty corpus create --example`",
+      "measured_by": []
+    },
+    {
+      "feature": "MCP write tools (`--allow-writes`) and the desktop extension",
+      "measured_by": []
+    },
+    {
+      "feature": "SLURM index and collection jobs",
+      "measured_by": []
+    }
+  ]
+}

@@ -38,5 +38,32 @@
   "weights_sha256": {
     "gemma": "0ab52d910e0f641fa6618a028c8333f107095d450f1b0d5ff6fb515709cba355",
     "gpt": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab"
+  },
+  "versions": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "chatty": "0.6.0+055b7dc",
+    "litkit": "0.5.0",
+    "text-fetch": "0.5.0",
+    "suite": null,
+    "released": false,
+    "shipped_in": {
+      "chatty": "0.7.0",
+      "suite": "laptop-2026.12.5",
+      "note": "Later ask_corpus and retrieval-budget changes (#153, #156) also shipped in 0.7.0, so the released path differs from the measured revision."
+    },
+    "builds": {
+      "fixed evidence, stock": "0.6.0+1683dfb",
+      "fixed evidence, revised": "0.6.0+055b7dc",
+      "retrieval coverage": "0.6.0+1683dfb",
+      "tool choice": "0.6.0+03bf683"
+    },
+    "interface": "ask_corpus (the chatty ask path) on fixed evidence; chatty retrieve policies; optional MCP retrieve vs shell",
+    "derived_from": "spec stock 1683dfb and candidate 055b7dc both report version 0.6.0 in pyproject.toml, descend from the 0.6.0 release revision c69db97 and are ancestors of the 0.7.0 release revision 64c9a2f. The revised ask_corpus merged in #149. Coverage ran PYTHONPATH=$STOCK/src. The tool-choice image is built FROM base_image ad3d0a72, the 2026-12-08 suite image with the Chatty main 03bf683 wheel and LitKit/text-fetch 0.5.0."
+  },
+  "post_hoc_summary": {
+    "annotation": "Post-hoc annotation added 2026-12-09, after this series ran. It is not part of the registration and changes no recorded result.",
+    "model": "Gemma 4 26B A4B (Q4_K_M); GPT-OSS 20B (MXFP4)",
+    "headline": "Fixed evidence: revised ask_corpus verified Gemma 10/12 (stock 0/12) and GPT-OSS 11/12 (stock 12/12). Tool choice: both models used MCP search when offered; GPT-OSS verified 7/12 with MCP vs 2/12 shell only",
+    "status": "current"
   }
 }

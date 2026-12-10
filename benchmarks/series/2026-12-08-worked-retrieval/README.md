@@ -1,5 +1,7 @@
 # Worked retrieval and unprompted discovery on GPT-OSS 20B
 
+> **Post-hoc version note:** Measured Chatty 0.6.0+03bf683 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 with GPT-OSS 20B (MXFP4). Status: current. The latest release is laptop suite 2026.12.5 (Chatty 0.7.0). [Series index](../../README.md#series-index)
+
 ## Results
 
 GPT-OSS 20B completed the practice search on its first attempt. During evaluation it issued **zero suite commands in either condition**. Each of the 54 jobs submitted one final answer. **None met the registered verification criteria.** The practice took 2.81 seconds and used 281 input and 60 output tokens. Both conditions could read all seven originals with ordinary shell commands. [Published preregistration](https://github.com/lanl/chatty/commit/a64f190548a387872b92fee04340579af1134832) · [Practice exchange](run/lesson.json) · [Practice log](run/practice-attempt.jsonl)
