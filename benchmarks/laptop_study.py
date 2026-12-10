@@ -239,6 +239,17 @@ def verify_revision(module_path: str, revision: str) -> None:
         raise ValueError("Production source differs from the expected revision")
 
 
+def request_input_bound(body: Record) -> int:
+    parts = [body["messages"], body.get("tools", [])]
+    if "response_format" in body:
+        parts.append(body["response_format"])
+    return len(json.dumps(parts, ensure_ascii=True).encode()) + 512
+
+
+class ProviderTokenLimit(TimeoutError):
+    """A request would exceed the job or model token limit."""
+
+
 class Provider:
     """Time, input and generated tokens are capped across all requests in a single job."""
 
@@ -266,17 +277,15 @@ class Provider:
             self.budget["per_call_output"],
             self.budget["output_tokens"] - self.outputs - self.unreported_outputs - reserve_output,
         )
-        input_bound = (
-            len(json.dumps([body["messages"], body.get("tools", [])], ensure_ascii=True).encode())
-            + 512
-        )
+        input_bound = request_input_bound(body)
+        if remaining <= 0:
+            raise TimeoutError("Insufficient time for a provider request")
         if (
-            remaining <= 0
-            or output < 1
+            output < 1
             or input_bound > self.budget["input_tokens"] - self.inputs - self.unreported_inputs
             or input_bound + output > SPEC["context"]
         ):
-            raise TimeoutError("Insufficient time or token budget")
+            raise ProviderTokenLimit("Insufficient input, output or context token budget")
         body = dict(body, model=self.model, temperature=SPEC["temperature"], stream=False)
         body[output_name] = output
         self.log({"request": body, "input_bound": input_bound})

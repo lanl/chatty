@@ -11,6 +11,7 @@ from pathlib import Path
 from discovery import observe_job, prepare_job
 from lab import digest, tree_digest, workspace
 from laptop_choice import bounded_job, check_choice_prompt, chunk_handles
+from laptop_choice_evidence import PROTOCOL
 from laptop_coverage import verify_embeddings, verify_source_files
 from laptop_study import BENCH, PREVIOUS, SERIES, SPEC, new_job, plan, verify_model
 from pilot import active_run
@@ -47,6 +48,7 @@ def main() -> None:
         check_choice_prompt(args.out, inspect_sources=True)
         chunks = chunk_handles(args.index)
         for job in plan("choice", args.model):
+            job["choice_protocol"] = PROTOCOL
             if job["arm"] == "mcp":
                 job["inspect_sources"] = True
             with new_job(args.out, job) as result:

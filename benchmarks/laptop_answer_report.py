@@ -183,6 +183,16 @@ def summarize_arm(
     }
     if study == "choice":
         summary.update(first_choice=dict(first), retrieval=dict(routes))
+        current = [row["result"] for row in rows if row["result"].get("choice_protocol")]
+        if current:
+            summary["synthesis_reasons"] = dict(
+                Counter(r["final_reason"] for r in current if "final_reason" in r)
+            )
+            summary["terminal_reasons"] = dict(
+                Counter(r.get("terminal_reason", r["status"]) for r in current)
+            )
+            for field in ("reported_reasoning_tokens", "requests_reporting_reasoning_tokens"):
+                summary[field] = sum(r[field] for r in current if field in r)
     return summary, finals
 
 
@@ -214,7 +224,18 @@ def reduce(study: str, rows: list[Record], cases: Record, grades: Record) -> Rec
             pairs[label] += 1
         bucket["paired_verified_finals"] = pairs
         summary[model] = bucket
-    return {"study": study, "usd": 0, "models": summary}
+    report: Record = {"study": study, "usd": 0, "models": summary}
+    if study == "choice":
+        protocols = {
+            row["result"].get("choice_protocol", "historical")
+            for row in rows
+            if row["result"].get("status") != "missing"
+        }
+        if len(protocols) > 1:
+            raise ValueError("Cannot pool jobs from different choice worker protocols")
+        if protocols and protocols != {"historical"}:
+            report["choice_protocol"] = protocols.pop()
+    return report
 
 
 def main() -> None:
