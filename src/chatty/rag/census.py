@@ -140,6 +140,7 @@ def _checked(
         return [{"status": "rejected", "reason": decision.reason}]
     checked = []
     for row in decision.rows:
+        accepted = False
         reason = decision.reason
         fields = row.fields
         check: dict[str, Any] = {}
@@ -159,17 +160,14 @@ def _checked(
             elif any(v not in row.quote for k, v in fields.items() if k not in {"value", "unit"}):
                 reason = "An extracted field is absent from the quotation."
             else:
-                checked.append(
-                    {
-                        **row.model_dump(),
-                        "status": "accepted",
-                        "reason": reason,
-                        "verification": check,
-                    }
-                )
-                continue
+                accepted = True
         checked.append(
-            {**row.model_dump(), "status": "rejected", "reason": reason, "verification": check}
+            {
+                **row.model_dump(),
+                "status": "accepted" if accepted else "rejected",
+                "reason": reason,
+                "verification": check,
+            }
         )
     return checked
 
@@ -280,6 +278,9 @@ def _export(state: sqlite3.Connection, out: Path, known: list[str] | None) -> di
     temp.replace(path)
     report: dict[str, Any] = {
         "passages_screened": screened,
+        "papers_screened": state.execute(
+            "SELECT count(DISTINCT paper) FROM matches JOIN screens USING(handle) WHERE rows IS NOT NULL"
+        ).fetchone()[0],
         "rows_accepted": accepted,
         "rows_rejected": rejected,
         "needs_decision": uncertain,
@@ -348,6 +349,10 @@ async def census(
             for handle, passage in pending:
                 if max_passages == count:
                     break
+                try:
+                    config.get_api_key()
+                except ValueError as exc:
+                    raise StructuredCLIError("invalid_config", str(exc)) from exc
                 # A crash after dispatch leaves an ambiguous endpoint outcome. Preserve
                 # that fact and require an agent decision instead of submitting twice.
                 state.execute("INSERT INTO screens VALUES(?,NULL)", (handle,))

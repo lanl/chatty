@@ -1,0 +1,11 @@
+{
+  "known_instances": 4,
+  "recovered_instances": 4,
+  "recall": 1.0,
+  "cited_rows_proposed": 4,
+  "wrong_citations_proposed": 0,
+  "wrong_citation_rate_proposed": 0.0,
+  "cited_rows_accepted": 4,
+  "wrong_citations_accepted": 0,
+  "wrong_citation_rate_accepted": 0.0
+}
