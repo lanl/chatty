@@ -3,9 +3,10 @@
 import json
 import subprocess
 import time
+from collections import Counter
 from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -51,3 +52,34 @@ def test_abstention_packet_only_contains_sources_delivered_to_the_model(
         {"requirements": [], "absence_sources": ["document"]},
     )
     assert case["evidence_for_abstention"] == ["Document\nseen"]
+
+
+def test_three_model_matrix_keeps_every_model_arm_task_and_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(BENCH))
+    import released_installer_matrix as matrix
+    from laptop_study import plan
+    from released_installer_ask import ask_plan
+
+    # The real driver runs once per interpreter. Restore the shared dictionaries
+    # after exercising the adapter so historical studies can run in this process.
+    with patch.dict(matrix.SPEC):
+        registration = matrix.configure()
+        assert set(registration["workers"]) == {"gemma", "gpt", "muse"}
+        jobs = [
+            job
+            for model in registration["workers"]
+            for job in [*plan("choice", model), *ask_plan(model)]
+        ]
+    assert len(jobs) == len({job["id"] for job in jobs}) == 108
+    groups = Counter((job["model"], job["arm"], job["task"], job["rep"]) for job in jobs)
+    tasks = {job["task"] for job in jobs}
+    assert len(tasks) == 6
+    assert groups == {
+        (model, arm, task, repetition): 1
+        for model in registration["workers"]
+        for arm in ("shell", "mcp", "installed")
+        for task in tasks
+        for repetition in (1, 2)
+    }
