@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Citation checks verify table cells and equivalent units against their row and column headers. Repairing a cited answer keeps its verified claims and unresolved parts.
+- Without network access, chat with RAG and conversation compression no longer fail when tiktoken has not cached its vocabulary. They estimate about four characters per token instead, as `chatty ask` already did.
 
 ## [0.7.0] - 2026-12-09
 

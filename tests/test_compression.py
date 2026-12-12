@@ -5,6 +5,7 @@ Tests the compression module functions and integration with the app.
 
 from __future__ import annotations
 
+import pytest
 from textual.app import App, ComposeResult
 from textual.widgets import Label
 
@@ -130,6 +131,18 @@ class TestEstimateTokens:
         # Should not raise, should use cl100k_base fallback
         tokens = estimate_tokens("Hello world", model="unknown-model-xyz")
         assert tokens > 0
+
+    def test_offline_without_cached_vocabulary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A tokenizer that cannot download its vocabulary falls back to characters."""
+        import tiktoken
+
+        def unreachable(*_args: object) -> None:
+            raise ConnectionError("openaipublic.blob.core.windows.net is unreachable")
+
+        monkeypatch.setattr(tiktoken, "encoding_for_model", unreachable)
+        monkeypatch.setattr(tiktoken, "get_encoding", unreachable)
+        text = "Hello, world! This is a test."
+        assert estimate_tokens(text) == len(text) // 4
 
 
 class TestEstimateMessagesTokens:

@@ -76,8 +76,9 @@ def estimate_tokens(text: str, model: str = "gpt-4") -> int:
             enc = tiktoken.get_encoding("cl100k_base")
 
         return len(enc.encode(text))
-    except ImportError:
-        # Fallback: rough estimate of 4 chars per token
+    except (ImportError, OSError, ValueError):
+        # Without tiktoken, or offline before it has cached its vocabulary, estimate
+        # about 4 characters per token.
         return len(text) // 4
 
 

@@ -377,8 +377,9 @@ class LitkitProvider:
             # Use cl100k_base encoding (GPT-4, GPT-3.5-turbo)
             enc = tiktoken.get_encoding("cl100k_base")
             return len(enc.encode(text))
-        except ImportError:
-            # Fallback: ~4 characters per token is a reasonable estimate
+        except (ImportError, OSError, ValueError):
+            # Without tiktoken, or offline before it has cached its vocabulary,
+            # ~4 characters per token is a reasonable estimate.
             return len(text) // 4
 
     def _estimate_conversation_tokens(self, conversation: Conversation) -> int:

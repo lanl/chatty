@@ -372,6 +372,17 @@ class TestLitkitProviderTokenBudget:
             # Fallback: ~4 chars per token
             assert tokens == len(text) // 4
 
+    def test_estimate_tokens_offline(self, provider: Any) -> None:
+        """_estimate_tokens falls back when tiktoken cannot download its vocabulary."""
+        import tiktoken
+
+        def unreachable(_name: str) -> None:
+            raise ConnectionError("openaipublic.blob.core.windows.net is unreachable")
+
+        text = "Hello, world! This is a test."
+        with patch.object(tiktoken, "get_encoding", unreachable):
+            assert provider._estimate_tokens(text) == len(text) // 4
+
     def test_truncate_to_tokens(self, provider: Any) -> None:
         """_truncate_to_tokens truncates text to fit token budget."""
         long_text = "This is a very long text. " * 100
