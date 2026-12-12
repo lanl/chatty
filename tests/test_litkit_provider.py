@@ -346,6 +346,15 @@ class TestLitkitProviderTokenBudget:
         assert truncated == chunks[0].text[:37].rstrip() + "..."
         unreachable.assert_called_once_with("cl100k_base")
 
+    def test_special_token_text_uses_character_estimate(self, provider: Any) -> None:
+        """Text tiktoken refuses to encode is estimated and truncated by characters."""
+        from chatty.core.tokenizer import encoding
+
+        assert encoding(None) is not None
+        text = "Explain the token <|endoftext|>. " + "word " * 200
+        assert provider._estimate_tokens(text) == len(text) // 4
+        assert provider._truncate_to_tokens(text, 10) == text[:37].rstrip() + "..."
+
     def test_fit_to_budget_keeps_first_ranked_copy_of_text(self, provider: Any) -> None:
         from chatty.rag.litkit_provider import RetrievedChunk
 

@@ -62,15 +62,15 @@ def tiktoken_encodings() -> None:
 def forget_tiktoken_encodings() -> Iterator[None]:
     """Start and end each test with no tiktoken encoding remembered.
 
-    chatty.core.tokenizer.encoding keeps its result for the life of the process, a
-    failure included. Tests that make tiktoken fail would otherwise see an encoding
-    an earlier test loaded, and leave their failure for later tests.
+    chatty.core.tokenizer.load_encoding keeps its result for the life of the
+    process, a failure included. Tests that make tiktoken fail would otherwise see
+    an encoding an earlier test loaded, and leave their failure for later tests.
     """
-    from chatty.core.tokenizer import encoding
+    from chatty.core.tokenizer import load_encoding
 
-    encoding.cache_clear()
+    load_encoding.cache_clear()
     yield
-    encoding.cache_clear()
+    load_encoding.cache_clear()
 
 
 @pytest.fixture(autouse=True)
