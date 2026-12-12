@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -565,3 +566,52 @@ def test_unknown_pubmed_reference_cannot_fall_back_to_another_paper(
 
     rc, result = invoke(f"Using only {reference}, what was North enrollment?", respond)
     assert rc == 7 and not result["citations"]
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_prompt_fits_by_bytes_without_tiktoken_vocabulary(
+    monkeypatch: pytest.MonkeyPatch, offline: bool
+) -> None:
+    """Whether or not offline mode is set, a vocabulary that can't load means a byte count."""
+    import tiktoken
+
+    from chatty.config import Config
+    from chatty.rag.extractive import _SELECT, _Prompt, _Selection
+    from chatty.rag.models import is_offline_mode
+
+    unreachable = MagicMock(side_effect=ConnectionError("unreachable"))
+    monkeypatch.setattr(tiktoken, "get_encoding", unreachable)
+    if offline:
+        monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    assert is_offline_mode() is offline
+    prompt = _Prompt(Config(), 8192, _SELECT, _Selection)
+
+    def size(payload: dict[str, Any]) -> int:
+        messages = [*prompt.messages(payload), prompt.schema_message]
+        return sum(len(m.content.encode()) + 4 for m in messages)
+
+    room = prompt.budget - size({"question": ""})
+    assert size({"question": "x" * room}) == prompt.budget
+    assert prompt.fits({"question": "x" * room})
+    assert not prompt.fits({"question": "x" * (room + 1)})
+    assert unreachable.call_count == (0 if offline else 1)
+
+
+def test_prompt_counts_special_token_text_as_ordinary_text() -> None:
+    """Text that contains <|endoftext|> is sized with tiktoken, never below the same text without it."""
+    from chatty.config import Config
+    from chatty.core.tokenizer import encoding
+    from chatty.rag.extractive import _SELECT, _Prompt, _Selection
+
+    config = Config()
+    assert encoding(config.model) is not None
+    prompt = _Prompt(config, 8192, _SELECT, _Selection)
+    # About 0.75 tokens a character, so four characters a token undercounts it threefold.
+    measurements = "7.3 ± 0.2 mg/L; "
+    too_long = measurements * 600
+    assert not prompt.fits({"question": too_long})
+    assert not prompt.fits({"question": "<|endoftext|> " + too_long})
+    # A byte count would refuse this one.
+    shorter = {"question": "<|endoftext|> " + measurements * 400}
+    assert sum(len(m.content.encode()) for m in prompt.messages(shorter)) > prompt.budget
+    assert prompt.fits(shorter)

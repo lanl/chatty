@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from chatty.client.openai_client import Message
 from chatty.core.citations import cited_turns
 from chatty.core.conversation import Conversation
+from chatty.core.tokenizer import encoding
 from chatty.rag.models import model_cache
 from chatty.rag.provider import RAGMetadata, RAGSource, source_location
 from chatty.rag.rewriter import MODE_NEW_TOPIC, MODE_REFERENCE, QueryRewriter
@@ -361,31 +362,34 @@ class LitkitProvider:
             raise LitkitError(f"Retrieval failed: {e}") from e
 
     def _estimate_tokens(self, text: str) -> int:
-        """Estimate token count for a piece of text.
+        """Count text's tokens with tiktoken, or cautiously at one token per byte without it.
 
-        Uses tiktoken if available, otherwise falls back to character-based estimate.
+        Text that looks like a special token, such as <|endoftext|>, is counted as the
+        ordinary text it is in a passage or message. Without tiktoken's vocabulary,
+        for example offline before tiktoken has cached it, a byte count keeps a small
+        context from overflowing: about four characters per token undercounts
+        numbers, tables, code and CJK text several times over.
 
         Args:
-            text: The text to estimate tokens for.
+            text: The text to count tokens for.
 
         Returns:
-            Estimated token count.
+            Token count, or the UTF-8 byte count without tiktoken's vocabulary.
         """
-        try:
-            import tiktoken
-
-            # Use cl100k_base encoding (GPT-4, GPT-3.5-turbo)
-            enc = tiktoken.get_encoding("cl100k_base")
-            return len(enc.encode(text))
-        except (ImportError, OSError, ValueError):
-            # Without tiktoken, or offline before it has cached its vocabulary,
-            # ~4 characters per token is a reasonable estimate.
-            return len(text) // 4
+        enc = encoding(None)  # cl100k_base (GPT-4, GPT-3.5-turbo)
+        if enc is None:
+            return len(text.encode())
+        return len(enc.encode_ordinary(text))
 
     def _estimate_conversation_tokens(self, conversation: Conversation) -> int:
         """Estimate total tokens used by conversation messages.
 
-        Uses server-reported tokens if available, otherwise estimates with tiktoken.
+        Counts each message with _estimate_tokens. The endpoint's count for the last
+        request, when it reported one, is exact for its model but also covers that
+        turn's passages and any reasoning tokens, which the history doesn't keep, so
+        it can only overstate the history. So can a byte count, used without
+        tiktoken's vocabulary. With the vocabulary, the cl100k_base count is the one
+        streamed replies always relied on. The smaller of the two counts is used.
 
         Args:
             conversation: The conversation to estimate tokens for.
@@ -393,17 +397,14 @@ class LitkitProvider:
         Returns:
             Estimated token count for all messages.
         """
-        # Use server-reported tokens if available
-        if conversation.server_reported_tokens is not None:
-            return conversation.server_reported_tokens
-
-        # Otherwise estimate from message contents
         total = 0
         for msg in conversation.messages:
             total += self._estimate_tokens(msg.content)
             # Add overhead for message structure (role, etc.)
             total += 4  # Approximate overhead per message
 
+        if conversation.server_reported_tokens is not None:
+            return min(total, conversation.server_reported_tokens)
         return total
 
     def _deduplicate_chunks(self, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
@@ -493,27 +494,24 @@ class LitkitProvider:
         Returns:
             Truncated text with ellipsis if truncated.
         """
-        try:
-            import tiktoken
-
-            enc = tiktoken.get_encoding("cl100k_base")
-            tokens = enc.encode(text)
-
-            if len(tokens) <= max_tokens:
+        enc = encoding(None)  # cl100k_base
+        if enc is None:
+            # Without tiktoken's vocabulary, keep at most one byte per token, as
+            # _estimate_tokens counts, and drop a character the cut would split.
+            data = text.encode()
+            if len(data) <= max_tokens:
                 return text
+            kept = data[: max(0, max_tokens - 3)].decode(errors="ignore")
+            return kept.rstrip() + "..."
 
-            # Truncate tokens and decode
-            truncated_tokens = tokens[: max_tokens - 1]  # Leave room for "..."
-            truncated_text: str = enc.decode(truncated_tokens)
-            return truncated_text.rstrip() + "..."
+        tokens = enc.encode_ordinary(text)
+        if len(tokens) <= max_tokens:
+            return text
 
-        except (ImportError, OSError, ValueError):
-            # Without tiktoken, or offline before it has cached its vocabulary,
-            # truncate at about four characters per token.
-            max_chars = max_tokens * 4
-            if len(text) <= max_chars:
-                return text
-            return text[: max_chars - 3].rstrip() + "..."
+        # Truncate tokens and decode
+        truncated_tokens = tokens[: max_tokens - 1]  # Leave room for "..."
+        truncated_text: str = enc.decode(truncated_tokens)
+        return truncated_text.rstrip() + "..."
 
     def _format_context(self, chunks: list[RetrievedChunk], turn: int) -> str:
         """Format retrieved chunks as context for the LLM.

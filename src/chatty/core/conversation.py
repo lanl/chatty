@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from chatty.client.openai_client import Message
+from chatty.core.tokenizer import encoding
 
 CONVERSATION_SUMMARY_PREFIX = "[Conversation summary]\n"
 FALLBACK_CONTEXT_WINDOW = 128_000
@@ -41,12 +42,16 @@ class Conversation:
     def add_assistant_message(
         self, content: str, usage: dict[str, int] | None = None, *, citation_turn: int | None = None
     ) -> None:
-        """Add an assistant message to the conversation."""
+        """Add an assistant message, with the endpoint's token count for its request if any.
+
+        A reply without a count clears the previous request's, which no longer covers
+        the history.
+        """
         self.messages.append(
             Message(role="assistant", content=content, citation_turn=citation_turn)
         )
-        if usage and "total_tokens" in usage:
-            self.server_reported_tokens = usage["total_tokens"]
+        total = (usage or {}).get("total_tokens")
+        self.server_reported_tokens = total if type(total) is int else None
 
     def add_system_message(self, content: str, *, citation_turn: int | None = None) -> None:
         """Add a system message to the conversation."""
@@ -77,25 +82,16 @@ class Conversation:
             total = f"{self.context_window:,}"
             return f"{used} / {total} tokens"
 
-        # Try tiktoken estimate using configured model
-        try:
-            import tiktoken
-
-            try:
-                # Try to get encoding for the specific model
-                enc = tiktoken.encoding_for_model(self.model)
-            except KeyError:
-                # Model not recognized by tiktoken, use cl100k_base (GPT-4 encoding)
-                # This is a reasonable default for most modern models
-                enc = tiktoken.get_encoding("cl100k_base")
-
-            total_tokens = sum(len(enc.encode_ordinary(m.content)) for m in self.messages)
-            used = f"{total_tokens:,}"
-            total = f"{self.context_window:,}"
-            return f"~{used} / {total} tokens (est)"
-        except (ImportError, OSError, ValueError):
+        # Estimate with the configured model's encoding, or cl100k_base for a model
+        # tiktoken doesn't know.
+        enc = encoding(self.model)
+        if enc is None:
             # An air-gapped installation may not have the tokenizer's vocabulary cached.
             return f"usage unknown / {self.context_window:,} tokens"
+        total_tokens = sum(len(enc.encode_ordinary(m.content)) for m in self.messages)
+        used = f"{total_tokens:,}"
+        total = f"{self.context_window:,}"
+        return f"~{used} / {total} tokens (est)"
 
     def is_near_context_limit(self, threshold: float = 0.8) -> bool:
         """Check if conversation is approaching context limit."""

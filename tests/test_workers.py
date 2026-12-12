@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 
-from chatty.client.openai_client import AssistantMessage, ChattyClientError
+from chatty.client.openai_client import AssistantMessage, ChatStream, ChattyClientError
 from chatty.rag.provider import RAGMetadata
 from chatty.ui.workers import (
     fetch_and_show_models,
@@ -311,11 +311,11 @@ class TestSendMessage:
         )
 
         # Mock streaming response
-        async def mock_stream() -> AsyncIterator[str]:
+        async def mock_stream() -> AsyncGenerator[str, None]:
             for token in ["Hello", " there", "!"]:
                 yield token
 
-        mock_app.client.chat = AsyncMock(return_value=mock_stream())
+        mock_app.client.chat = AsyncMock(return_value=ChatStream(mock_stream()))
 
         # Mock chat log add_message to return a mock widget
         mock_msg_widget = MagicMock()

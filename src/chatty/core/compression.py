@@ -7,6 +7,7 @@ context window usage while preserving key information.
 from __future__ import annotations
 
 from chatty.client.openai_client import Message
+from chatty.core.tokenizer import encoding
 
 COMPRESSION_PROMPT = """Summarize the following conversation concisely.
 Preserve:
@@ -57,7 +58,12 @@ def detect_code_blocks(messages: list[Message]) -> bool:
 
 
 def estimate_tokens(text: str, model: str = "gpt-4") -> int:
-    """Estimate token count using tiktoken.
+    """Estimate token count using tiktoken, for display.
+
+    Text that looks like a special token, such as <|endoftext|>, is counted as the
+    ordinary text it is in a message. Without tiktoken's vocabulary, the estimate
+    is about four characters per token, which can undercount dense text several
+    times over, so don't size a prompt with it.
 
     Args:
         text: Text to count tokens for.
@@ -66,20 +72,11 @@ def estimate_tokens(text: str, model: str = "gpt-4") -> int:
     Returns:
         Estimated token count.
     """
-    try:
-        import tiktoken
-
-        try:
-            enc = tiktoken.encoding_for_model(model)
-        except KeyError:
-            # Model not recognized, use cl100k_base (GPT-4 encoding)
-            enc = tiktoken.get_encoding("cl100k_base")
-
-        return len(enc.encode(text))
-    except (ImportError, OSError, ValueError):
-        # Without tiktoken, or offline before it has cached its vocabulary, estimate
-        # about 4 characters per token.
+    enc = encoding(model)
+    if enc is None:
+        # Without tiktoken, or offline before it has cached its vocabulary.
         return len(text) // 4
+    return len(enc.encode_ordinary(text))
 
 
 def estimate_messages_tokens(messages: list[Message], model: str = "gpt-4") -> int:
