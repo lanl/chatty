@@ -12,6 +12,7 @@ import zipfile
 from email.parser import BytesParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
@@ -24,7 +25,13 @@ PLATFORMS = {
     ("Linux", "x86_64"): "linux-x86_64",
     ("Linux", "aarch64"): "linux-arm64",
 }
-# PyPI's Linux x86_64 torch pulls in CUDA. Use the publisher's pinned CPU wheels.
+# Requirements for installing the suite into an existing CPython 3.14 on Linux, such
+# as a container image's system Python. The installers keep their private PYTHON.
+# Resolve with the patch release Ubuntu 26.04 ships; the locks install on any 3.14.
+SYSTEM_PYTHON = "3.14.4"
+SYSTEM_SUFFIX = "-cp314"
+SYSTEM_TARGETS = ("linux-x86_64", "linux-arm64")
+# PyPI's Linux torch pulls in CUDA. Use the publisher's pinned CPU wheels.
 TORCH_CPU = {
     "linux-x86_64": (
         "https://download-r2.pytorch.org/whl/cpu/torch-2.6.0%2Bcpu-cp312-cp312-linux_x86_64.whl",
@@ -33,6 +40,14 @@ TORCH_CPU = {
     "linux-arm64": (
         "https://download-r2.pytorch.org/whl/cpu/torch-2.6.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl",
         "318290e8924353c61b125cdc8768d15208704e279e7757c113b9620740deca98",
+    ),
+    "linux-x86_64-cp314": (
+        "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl",
+        "f089c94912c955269a20e5fee6b6a371209b610849c9ece26e908a748d87a723",
+    ),
+    "linux-arm64-cp314": (
+        "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-manylinux_2_28_aarch64.whl",
+        "01bdc7d291e3f6b5c03cf72d8a1718a5012d9fad5f380e67b563b0a76592055a",
     ),
 }
 
@@ -133,8 +148,18 @@ def suite_roots(out: Path) -> list[str]:
     ]
 
 
-def resolve(out: Path) -> None:
+def lock_name() -> str:
+    """Name this interpreter's resolution: the installer target, or a system-Python lock."""
     target = PLATFORMS[platform.system(), platform.machine()]
+    if platform.python_version() == PYTHON:
+        return target
+    if platform.python_version() == SYSTEM_PYTHON and target in SYSTEM_TARGETS:
+        return target + SYSTEM_SUFFIX
+    raise ValueError(f"No release lock for Python {platform.python_version()} on {target}")
+
+
+def resolve(out: Path) -> None:
+    target = lock_name()
     projects = SOURCES["projects"]
     roots = suite_roots(out)
     if target in TORCH_CPU:
@@ -189,8 +214,33 @@ def resolve(out: Path) -> None:
     write_json(out / f"{target}.json", dict(sorted(packages.items())))
 
 
+def write_lock(out: Path, name: str, projects: dict[str, dict[str, str]]) -> dict[str, object]:
+    packages = json.loads((out / f"{name}.json").read_text())
+    for project, source in projects.items():
+        if any(source[key] != packages[project][key] for key in ("url", "sha256", "version")):
+            raise ValueError(f"{name} resolved a different {project} wheel")
+    lock = out / f"{name}.txt"
+    lock.write_text(
+        "".join(
+            f"{package}{'[rag]' if package == 'chatty' else ''} @ {row['url']} --hash=sha256:{row['sha256']}\n"
+            for package, row in sorted(packages.items())
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    return {
+        "requirements": {"url": f"{BASE}/{lock.name}", "sha256": digest(lock)},
+        "packages": packages,
+    }
+
+
 def assemble(out: Path) -> None:
-    manifest = {"tag": SOURCES["tag"], "python": PYTHON, "projects": {}, "platforms": {}}
+    manifest: dict[str, Any] = {
+        "tag": SOURCES["tag"],
+        "python": PYTHON,
+        "projects": {},
+        "platforms": {},
+    }
     for name, source in SOURCES["projects"].items():
         wheel = wheel_path(out, name)
         manifest["projects"][name] = {
@@ -200,23 +250,14 @@ def assemble(out: Path) -> None:
             "sha256": digest(wheel),
         }
     for target in PLATFORMS.values():
-        packages = json.loads((out / f"{target}.json").read_text())
-        for name, source in manifest["projects"].items():
-            if any(source[key] != packages[name][key] for key in ("url", "sha256", "version")):
-                raise ValueError(f"{target} resolved a different {name} wheel")
-        lock = out / f"{target}.txt"
-        lock.write_text(
-            "".join(
-                f"{name}{'[rag]' if name == 'chatty' else ''} @ {row['url']} --hash=sha256:{row['sha256']}\n"
-                for name, row in sorted(packages.items())
-            ),
-            encoding="utf-8",
-            newline="\n",
-        )
-        manifest["platforms"][target] = {
-            "requirements": {"url": f"{BASE}/{lock.name}", "sha256": digest(lock)},
-            "packages": packages,
-        }
+        manifest["platforms"][target] = write_lock(out, target, manifest["projects"])
+    manifest["system_python"] = {
+        "python": SYSTEM_PYTHON,
+        "platforms": {
+            target: write_lock(out, target + SYSTEM_SUFFIX, manifest["projects"])
+            for target in SYSTEM_TARGETS
+        },
+    }
     write_json(out / "manifest.json", manifest)
 
 
@@ -224,8 +265,9 @@ if __name__ == "__main__":
     commands = {"build": build, "resolve": resolve, "assemble": assemble, "reproduce": reproduce}
     if len(sys.argv) != 3 or sys.argv[1] not in commands:
         sys.exit("Usage: prepare.py {build|resolve|assemble|reproduce} ASSET_DIRECTORY")
-    if platform.python_version() != PYTHON:
-        sys.exit(f"Use Python {PYTHON}")
+    pythons = (PYTHON, SYSTEM_PYTHON) if sys.argv[1] == "resolve" else (PYTHON,)
+    if platform.python_version() not in pythons:
+        sys.exit(f"Use Python {' or '.join(pythons)}")
     output = Path(sys.argv[2]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     commands[sys.argv[1]](output)

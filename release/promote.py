@@ -82,6 +82,32 @@ def promote(evidence_dir: Path) -> None:
                 f"Missing verified upgrade from {sources['upgrade_from']['tag']} on {target}"
             )
         evidence.append(path)
+    # Requirements for an existing CPython, verified in Ubuntu's own Python with no network.
+    system = manifest["system_python"]
+    minor = ".".join(system["python"].split(".")[:2])
+    if sorted(system["platforms"]) != ["linux-arm64", "linux-x86_64"]:
+        raise ValueError("Expected system-Python locks for Linux x86_64 and arm64")
+    for target, platform in system["platforms"].items():
+        req = platform["requirements"]
+        lock = req["url"].rsplit("/", 1)[1]
+        locked[lock] = req["sha256"]
+        path = evidence_dir / f"{lock.removesuffix('.txt')}.evidence.json"
+        record = json.loads(path.read_bytes())
+        expected_record = {
+            "run": run,
+            "workflow_revision": revision,
+            "platform": target,
+            "manifest_sha256": manifest_sha,
+            "packages": platform["packages"],
+            "requirements_sha256": req["sha256"],
+            "offline_example": "passed",
+        }
+        for key, value in expected_record.items():
+            if record[key] != value:
+                raise ValueError(f"{path.name} has the wrong {key}")
+        if not record["python"].startswith(minor + "."):
+            raise ValueError(f"{path.name} did not run Python {minor}")
+        evidence.append(path)
     for filename, digest in locked.items():
         if public.get(filename) != f"sha256:{digest}":
             raise ValueError(f"Public release asset differs from the tested release: {filename}")

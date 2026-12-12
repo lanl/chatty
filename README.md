@@ -81,6 +81,34 @@ The [laptop-2026.12.5 manifest](https://github.com/lanl/chatty/releases/download
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 
+### Existing Python 3.14 on Linux
+
+Starting with laptop suite 2026.12.6, each release also publishes requirements files for installing the suite into a CPython 3.14 you already have on Linux x86_64 or arm64, such as a container image's system Python. Every line names a wheel URL and its SHA-256. pip downloads exactly the published wheels, needs no package index, and refuses a file that doesn't match. The wheels need glibc 2.28 or later. On Debian and Ubuntu, install `python3-venv` first.
+
+**Linux x86_64**
+
+<!-- system-python-linux-x86_64 -->
+```bash
+python3 -m venv /opt/chatty-suite
+/opt/chatty-suite/bin/pip install --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-x86_64-cp314.txt
+```
+
+**Linux arm64**
+
+<!-- system-python-linux-arm64 -->
+```bash
+python3 -m venv /opt/chatty-suite
+/opt/chatty-suite/bin/pip install --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-arm64-cp314.txt
+```
+
+Put `/opt/chatty-suite/bin` on `PATH`. Searching an existing corpus needs no network after that. Semantic search and vector indexing need the embedding models, so download them while you still have a network: set `HF_HOME` to a directory that will stay with the installation, run `chatty models --download` (add `--with-pdf` to convert PDFs with Granite-Docling), and keep `HF_HOME` set at run time. These commands use the network on purpose:
+
+- `text-fetch` downloads papers and their metadata.
+- `chatty ask`, `chatty doctor` and the chat interface call the chat endpoint you configure. Any OpenAI-compatible endpoint works. Set `OPENAI_BASE_URL` or `CHATTY_BASE_URL`, and supply the key with `OPENAI_API_KEY`, `CHATTY_API_KEY` or `api_key_file` in `chatty.toml`.
+- `litkit search-vectors` fetches the full text of matching papers when it searches a vector release.
+
+Release verification runs these commands in Ubuntu 26.04's `python3`, downloads the models, removes the container's network, and then searches the bundled example with exact and semantic retrieval.
+
 ### Base Chatty from source (Python 3.12 to 3.14)
 
 ```bash
