@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- RAG on Python 3.13 and 3.14. The `rag` extra installs NumPy 2 and FAISS 1.9 or later there; Python 3.12 keeps NumPy 1 and FAISS 1.8. The locked LitKit 0.6.0 and text-fetch 0.6.0 install on the same Pythons.
+- RAG on Python 3.13 and 3.14. The `rag` extra installs NumPy 2 and FAISS 1.9 or later there; Python 3.12 keeps NumPy 1 and FAISS 1.8. The locked LitKit 0.6.0 and text-fetch 0.6.0 install on the same Pythons. Laptop suite 2026.12.6 also publishes requirements files for installing the suite into an existing CPython 3.14 on Linux x86_64 and arm64, such as a container image's Python; see "Existing Python 3.14 on Linux" in the README.
 - `chatty corpus create NAME --from-folder DIR` builds a searchable named corpus from a local folder. An incomplete import names the sources that failed and prints a command to retry them.
 - `chatty census` sweeps every exact-match passage for a term into a resumable, verified JSONL ledger and reports coverage and recall against a known list. Inclusion criteria you supply are passed to passage screening and kept in the checkpoint.
 - Exact retrieval reports `total_matches` and `next_offset`, so the CLI and MCP can page through every match. Semantic and hybrid searches label their results as ranked shortlists.

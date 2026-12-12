@@ -1,7 +1,7 @@
 {
   "annotation": "Maintained by hand, post hoc. Lists the user-facing features of the latest laptop release and the series that measured each one. Update it with every release; tests/test_benchmark_series_index.py fails until it names the release in release/sources.json.",
-  "release": "laptop-2026.12.5",
-  "chatty": "0.7.0",
+  "release": "laptop-2026.12.6",
+  "chatty": "0.8.0",
   "features": [
     {
       "feature": "`chatty ask` cited answers (the `ask_corpus` path) with fixed evidence",
@@ -75,6 +75,35 @@
     },
     {
       "feature": "SLURM index and collection jobs",
+      "measured_by": []
+    },
+    {
+      "feature": "`chatty census` resumable citation ledgers",
+      "measured_by": ["2026-12-10-census", "2026-12-10-three-model-readiness"],
+      "note": "Both measured development builds before inclusion criteria reached passage screening (#180)."
+    },
+    {
+      "feature": "`chatty corpus create --from-folder` with retry commands for incomplete imports",
+      "measured_by": []
+    },
+    {
+      "feature": "Exact-match paging (`total_matches`, `next_offset`) in the CLI and MCP",
+      "measured_by": []
+    },
+    {
+      "feature": "Opening cited passages and physical pages with `chatty context`",
+      "measured_by": []
+    },
+    {
+      "feature": "Compact default JSON with `--provenance` and `--abstract` on request",
+      "measured_by": []
+    },
+    {
+      "feature": "MCP `ask` tool (`chatty mcp --allow-ask`)",
+      "measured_by": []
+    },
+    {
+      "feature": "Requirements for an existing CPython 3.14 on Linux",
       "measured_by": []
     }
   ]

@@ -1,6 +1,6 @@
 # Answer verification, evidence coverage and tool choice on the laptop corpus
 
-> **Post-hoc version note:** Measured Chatty 0.6.0+055b7dc (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 with Gemma 4 26B A4B (Q4_K_M); GPT-OSS 20B (MXFP4). Builds: fixed evidence, stock 0.6.0+1683dfb; fixed evidence, revised 0.6.0+055b7dc; retrieval coverage 0.6.0+1683dfb; tool choice 0.6.0+03bf683. Later ask_corpus and retrieval-budget changes (#153, #156) also shipped in 0.7.0, so the released path differs from the measured revision. Status: current. The latest release is laptop suite 2026.12.5 (Chatty 0.7.0). [Series index](../../README.md#series-index)
+> **Post-hoc version note:** Measured Chatty 0.6.0+055b7dc (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 with Gemma 4 26B A4B (Q4_K_M); GPT-OSS 20B (MXFP4). Builds: fixed evidence, stock 0.6.0+1683dfb; fixed evidence, revised 0.6.0+055b7dc; retrieval coverage 0.6.0+1683dfb; tool choice 0.6.0+03bf683. Later ask_corpus and retrieval-budget changes (#153, #156) also shipped in 0.7.0, so the released path differs from the measured revision. Status: current. The latest release is laptop suite 2026.12.6 (Chatty 0.8.0). [Series index](../../README.md#series-index)
 
 ## Fixed-evidence results
 
