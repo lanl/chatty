@@ -37,6 +37,18 @@ with (stage / "requirements.lock").open("a") as lock:
 (stage / ".python-version").write_text(f"{sys.version_info.major}.{sys.version_info.minor}\n")
 PY
 
+# tiktoken downloads its vocabularies on first use, so download them now with the
+# bundled tiktoken. install-offline.sh installs them where Chatty looks for them.
+# o200k_base serves models tiktoken knows, such as gpt-4.1; cl100k_base serves RAG
+# passage budgets and other models.
+if ! TIKTOKEN_CACHE_DIR="$stage/tiktoken" uv run --quiet --no-project --isolated --offline \
+    --no-index --find-links "$stage" --with tiktoken --python "$python" python -c \
+    'import tiktoken; [tiktoken.get_encoding(n) for n in ("o200k_base", "cl100k_base")]'; then
+    rm -rf "$stage/tiktoken"
+    echo "Could not download tiktoken's vocabularies from openaipublic.blob.core.windows.net." \
+        "Without them, Chatty estimates token counts on the target." >&2
+fi
+
 basename "$stage" > "$pointer"
 mv -f "$pointer" "$wheelhouse/current"
 echo "Transfer $wheelhouse/ and scripts/install-offline.sh to the target."
