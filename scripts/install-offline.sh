@@ -26,4 +26,15 @@ fi
 uv pip install --offline --python "$venv/bin/python" --no-index --reinstall-package chatty \
     --find-links "$bundle" --require-hashes -r "$bundle/requirements.lock"
 
+# Chatty reads tiktoken's vocabularies from here unless TIKTOKEN_CACHE_DIR is set.
+vocabularies="$venv/share/chatty/tiktoken"
+rm -rf "$vocabularies"
+if [[ -d "$bundle/tiktoken" ]]; then
+    mkdir -p "$(dirname "$vocabularies")"
+    cp -R "$bundle/tiktoken" "$vocabularies"
+else
+    echo "This wheelhouse has no tiktoken vocabularies, so Chatty will estimate token counts." \
+        "Rebuild it with scripts/build-wheelhouse.sh to include them." >&2
+fi
+
 echo "Installation complete. Run $venv/bin/chatty --help"

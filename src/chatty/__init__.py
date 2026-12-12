@@ -1,3 +1,3 @@
 """Build and search a corpus of papers or your own documents with citations."""
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"

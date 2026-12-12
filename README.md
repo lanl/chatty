@@ -104,6 +104,14 @@ scripts/install-offline.sh
 
 This bundle installs base Chatty. The optional LitKit retrieval stack requires a separate installation.
 
+The build also downloads tiktoken's `o200k_base` and `cl100k_base` vocabularies from `openaipublic.blob.core.windows.net`, so chat can count tokens without a network instead of estimating. `o200k_base` serves models tiktoken knows, such as the default `gpt-4.1`, and `cl100k_base` serves RAG passages and other models. If the build can't reach that host, it warns and leaves them out. The install puts them in `.venv/share/chatty/tiktoken`. `chatty` reads vocabularies from `share/chatty/tiktoken` in the Python environment it runs from, unless `TIKTOKEN_CACHE_DIR` is set. `chatty ask` still estimates when `HF_HUB_OFFLINE` or `TRANSFORMERS_OFFLINE` is set, or the HPC profile sets `offline = true`.
+
+To add the vocabularies to another installation, such as a virtual environment in a container image, run its Python while you still have a network:
+
+```bash
+/opt/chatty-suite/bin/python -c 'import os, sys, tiktoken; os.environ["TIKTOKEN_CACHE_DIR"] = os.path.join(sys.prefix, "share", "chatty", "tiktoken"); [tiktoken.get_encoding(n) for n in ("o200k_base", "cl100k_base")]'
+```
+
 ## Configuration
 
 ### Basic (laptop)
@@ -723,6 +731,7 @@ Or use `chatty.toml` in the project directory.
    ```powershell
    $bundle = Join-Path wheelhouse (Get-Content wheelhouse/current)
    python -m pip install --no-index --find-links="$bundle" --require-hashes --force-reinstall -r "$bundle/requirements.lock"
+   python -c "import shutil, sys; shutil.copytree(sys.argv[1], sys.prefix + '/share/chatty/tiktoken', dirs_exist_ok=True)" "$bundle/tiktoken"
    ```
 3. **Keyboard shortcuts** — Some shortcuts may conflict with PowerShell defaults (e.g., `Ctrl+C` for copy vs interrupt)
 4. **Path separators** — Config file paths in `chatty.toml` should use forward slashes (`/`) or escaped backslashes (`\\`)
