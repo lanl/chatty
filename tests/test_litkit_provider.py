@@ -390,6 +390,16 @@ class TestLitkitProviderTokenBudget:
         assert len(truncated) < len(long_text)
         assert truncated.endswith("...")
 
+    @pytest.mark.parametrize("error", [ConnectionError("unreachable"), ValueError("hash mismatch")])
+    def test_truncate_to_tokens_offline(self, provider: Any, error: Exception) -> None:
+        """_truncate_to_tokens falls back when tiktoken cannot load its vocabulary."""
+        import tiktoken
+
+        text = "word " * 200
+        with patch.object(tiktoken, "get_encoding", side_effect=error):
+            truncated = provider._truncate_to_tokens(text, 10)
+        assert truncated == text[:37].rstrip() + "..."
+
     def test_truncate_to_tokens_short_text(self, provider: Any) -> None:
         """_truncate_to_tokens returns original text if under budget."""
         short_text = "Hello"

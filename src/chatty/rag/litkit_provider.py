@@ -507,8 +507,9 @@ class LitkitProvider:
             truncated_text: str = enc.decode(truncated_tokens)
             return truncated_text.rstrip() + "..."
 
-        except ImportError:
-            # Fallback: character-based truncation (~4 chars per token)
+        except (ImportError, OSError, ValueError):
+            # Without tiktoken, or offline before it has cached its vocabulary,
+            # truncate at about four characters per token.
             max_chars = max_tokens * 4
             if len(text) <= max_chars:
                 return text
