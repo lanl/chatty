@@ -15,10 +15,14 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from chatty.cli_json import EXIT_USAGE, StructuredCLIError
 from chatty.client.openai_client import Message, OpenAIClient
 from chatty.config import Config
-from chatty.core.compression import estimate_messages_tokens
-from chatty.rag.answer import _response_allowance, answer_client, answer_window
+from chatty.rag.answer import (
+    _prompt_encoding,
+    _prompt_tokens,
+    _response_allowance,
+    answer_client,
+    answer_window,
+)
 from chatty.rag.coverage import SOURCE_ONLY, included_sources
-from chatty.rag.models import is_offline_mode
 from chatty.rag.retrieval import (
     _parse_query,
     _score_text_match,
@@ -190,10 +194,9 @@ class _Prompt:
         self, config: Config, window: int, instructions: str, reply: type[BaseModel]
     ) -> None:
         self.system = Message("system", config.system_prompt + "\n\n" + instructions)
-        self.model = config.model
         self.output = _response_allowance(window)
         self.budget = window - self.output
-        self.use_tokenizer = not is_offline_mode()
+        self.encoding = _prompt_encoding(config.model)
         self.format = {
             "type": "json_schema",
             "json_schema": {
@@ -213,12 +216,7 @@ class _Prompt:
 
     def fits(self, payload: dict[str, Any]) -> bool:
         messages = [*self.messages(payload), self.schema_message]
-        if self.use_tokenizer:
-            try:
-                return estimate_messages_tokens(messages, self.model) <= self.budget
-            except (OSError, ValueError):
-                self.use_tokenizer = False
-        return sum(len(m.content.encode()) + 4 for m in messages) <= self.budget
+        return _prompt_tokens(messages, self.encoding) <= self.budget
 
     async def read(
         self, client: OpenAIClient, payload: dict[str, Any], reply: type[_ReplyT]
