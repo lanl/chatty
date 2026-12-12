@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Without network access, Chatty tries to download each of tiktoken's vocabularies once per process instead of at every token count. tiktoken waits on that download with no time limit, so behind a firewall that drops packets, each count in chat, conversation compression and RAG passage budgets could take minutes. Now only the first count with each vocabulary can.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

@@ -1000,7 +1000,7 @@ ch-run -b /secure/path/chatty-api-key:/secrets/api-key:ro \
 - `rich>=13.0` — Terminal formatting (Textual dependency)
 
 ### Optional
-- `tiktoken>=0.5` — Token counting (graceful degradation if unavailable)
+- `tiktoken>=0.5.1` — Token counting (graceful degradation if unavailable)
 - `litkit` — RAG retrieval (v0.3+, imports conditionally)
 
 ### Development
