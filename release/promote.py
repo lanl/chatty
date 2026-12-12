@@ -90,6 +90,8 @@ def promote(evidence_dir: Path) -> None:
     for target, platform in system["platforms"].items():
         req = platform["requirements"]
         lock = req["url"].rsplit("/", 1)[1]
+        if lock != f"{target}-cp{minor.replace('.', '')}.txt":
+            raise ValueError(f"Unexpected system-Python lock name for {target}: {lock}")
         locked[lock] = req["sha256"]
         path = evidence_dir / f"{lock.removesuffix('.txt')}.evidence.json"
         record = json.loads(path.read_bytes())

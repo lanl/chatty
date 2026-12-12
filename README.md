@@ -83,14 +83,14 @@ to reproduce the suite.
 
 ### Existing Python 3.14 on Linux
 
-Starting with laptop suite 2026.12.6, each release also publishes requirements files for installing the suite into a CPython 3.14 you already have on Linux x86_64 or arm64, such as a container image's system Python. Every line names a wheel URL and its SHA-256. pip downloads exactly the published wheels, needs no package index, and refuses a file that doesn't match. The wheels need glibc 2.28 or later. On Debian and Ubuntu, install `python3-venv` first.
+Starting with laptop suite 2026.12.6, each release also publishes requirements files for installing the suite into a CPython 3.14 you already have on Linux x86_64 or arm64, such as a container image's system Python. Every line names a wheel URL and its SHA-256. pip downloads exactly the published wheels, needs no package index, and refuses a file that doesn't match. The wheels need glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. On Debian and Ubuntu, install `python3-venv` first.
 
 **Linux x86_64**
 
 <!-- system-python-linux-x86_64 -->
 ```bash
 python3 -m venv /opt/chatty-suite
-/opt/chatty-suite/bin/pip install --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-x86_64-cp314.txt
+/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-x86_64-cp314.txt
 ```
 
 **Linux arm64**
@@ -98,16 +98,30 @@ python3 -m venv /opt/chatty-suite
 <!-- system-python-linux-arm64 -->
 ```bash
 python3 -m venv /opt/chatty-suite
-/opt/chatty-suite/bin/pip install --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-arm64-cp314.txt
+/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-arm64-cp314.txt
 ```
 
-Put `/opt/chatty-suite/bin` on `PATH`. Searching an existing corpus needs no network after that. Semantic search and vector indexing need the embedding models, so download them while you still have a network: set `HF_HOME` to a directory that will stay with the installation, run `chatty models --download` (add `--with-pdf` to convert PDFs with Granite-Docling), and keep `HF_HOME` set at run time. These commands use the network on purpose:
+Put `/opt/chatty-suite/bin` on `PATH`. Searching an existing corpus needs no network after that. Semantic search and vector indexing need the embedding models, so download them while you still have a network:
 
-- `text-fetch` downloads papers and their metadata.
-- `chatty ask`, `chatty doctor` and the chat interface call the chat endpoint you configure. Any OpenAI-compatible endpoint works. Set `OPENAI_BASE_URL` or `CHATTY_BASE_URL`, and supply the key with `OPENAI_API_KEY`, `CHATTY_API_KEY` or `api_key_file` in `chatty.toml`.
+```bash
+export HF_HOME=/opt/chatty-models
+chatty models --download
+```
+
+Add `--with-pdf` to also download Granite-Docling for converting PDFs. Wherever the suite runs, set `HF_HOME` to the same directory and set `HF_HUB_OFFLINE=1`, so the models are found and nothing tries to reach Hugging Face.
+
+These commands use the network on purpose:
+
+- `text-fetch` downloads papers and their metadata. `chatty corpus add`, `chatty refs --missing --fetch` and the MCP tools that collect papers and fetch references run it.
+- `chatty ask`, `chatty chat`, `chatty census`, `chatty doctor` and the MCP `ask` tool call the chat endpoint you configure. Any OpenAI-compatible endpoint works:
+  - Set its address with `OPENAI_BASE_URL` or `CHATTY_BASE_URL`, and the model name with `CHATTY_MODEL` (the default is `gpt-4.1`).
+  - Supply the key with `OPENAI_API_KEY`, `CHATTY_API_KEY` or `api_key_file` in `chatty.toml`. Chatty sends it as a bearer token and requires one. If a gateway adds the credential for you, any placeholder value works.
+  - Use `CHATTY_CA_BUNDLE` for an endpoint signed by a private certificate authority.
+- `chatty index --pdf-backend grobid` sends PDFs to the GROBID service at `GROBID_URL`.
+- `chatty index` and `chatty models --download` fetch any missing models, unless `HF_HUB_OFFLINE=1` is set.
 - `litkit search-vectors` fetches the full text of matching papers when it searches a vector release.
 
-Release verification runs these commands in Ubuntu 26.04's `python3`, downloads the models, removes the container's network, and then searches the bundled example with exact and semantic retrieval.
+Release verification runs the install commands above in Ubuntu 26.04's `python3` and downloads the models into `/opt/chatty-models`. Then it removes the container's network and searches the bundled example with exact and semantic retrieval, with `HF_HUB_OFFLINE=1`.
 
 ### Base Chatty from source (Python 3.12 to 3.14)
 

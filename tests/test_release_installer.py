@@ -1045,6 +1045,26 @@ def test_promote_checks_published_installer_digests(
     with pytest.raises(ValueError, match="install.sh"):
         promote_mod.promote(evidence_dir)
 
+    # Case 2b: A system-Python lock missing from the public release must be rejected
+    monkeypatch.setattr(
+        promote_mod.subprocess,
+        "check_output",
+        lambda *_a, **_kw: json.dumps(
+            {
+                "isDraft": False,
+                "isPrerelease": True,
+                "body": "Notes",
+                "assets": [
+                    asset
+                    for asset in build_assets(include_installers=True)
+                    if asset["name"] != "linux-arm64-cp314.txt"
+                ],
+            }
+        ).encode(),
+    )
+    with pytest.raises(ValueError, match="linux-arm64-cp314.txt"):
+        promote_mod.promote(evidence_dir)
+
     # Case 3: Matching install.sh & install.ps1 assets succeed end-to-end
     view_calls = 0
 
@@ -1232,6 +1252,6 @@ def test_readme_system_python_commands_install_the_release_locks() -> None:
     for target in ("linux-x86_64", "linux-arm64"):
         command = verify_system.system_command(readme, target)
         assert re.findall(r"https?://\S+", command) == [f"{base}/{target}-cp314.txt"]
-        assert "--require-hashes" in command and "--no-deps" in command
+        assert {"--no-index", "--no-deps", "--require-hashes"} <= set(command.split())
     with pytest.raises(ValueError, match="windows-x64"):
         verify_system.system_command(readme, "windows-x64")

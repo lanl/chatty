@@ -23,6 +23,7 @@ IMAGE = "ubuntu:26.04"
 CONTAINER = "chatty-system-python"
 SUITE = "/opt/chatty-suite"
 CHECKS = "/tmp/chatty-checks"
+MODELS = "/opt/chatty-models"
 MACHINES = {"linux-x86_64": "x86_64", "linux-arm64": "aarch64"}
 
 
@@ -41,6 +42,8 @@ def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 def run_in(script: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     """Run a POSIX shell script as root in the container, with the suite first on PATH."""
     env = ["-e", f"PATH={SUITE}/bin:/usr/sbin:/usr/bin:/sbin:/bin", "-e", "HOME=/root"]
+    # The models go where the README tells an image build to put them.
+    env += ["-e", f"HF_HOME={MODELS}"]
     result = docker("exec", *env, CONTAINER, "/bin/sh", "-euc", script, check=False)
     print(result.stdout, end="", flush=True)
     if check and result.returncode:
@@ -96,6 +99,7 @@ def verify(target: str, evidence: Path) -> None:
             versions[name] = result
         # Bake the embedding models in, as an image build would, then remove the network.
         run_in("chatty models --download --json")
+        run_in(f'test -n "$(ls -A {MODELS}/hub)"')
         docker("network", "disconnect", "bridge", CONTAINER)
         reach = run_in(
             "python3 -c \"import socket; socket.create_connection(('github.com', 443), timeout=10)\"",

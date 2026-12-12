@@ -6,7 +6,7 @@
     "manifest_sha256": "9f87e9676090ff2c8963e078541bb50795c42ee57be8e816e59ca78dd367f302"
   },
   "projects": {
-    "chatty": {"version": "0.8.0", "revision": "968848f9a3bfa037d31669e3c5a7f4816e155772"},
+    "chatty": {"version": "0.8.0", "revision": "91705e6bb90b5342a175a0ca42012e1f925f499f"},
     "text-fetch": {"version": "0.6.0", "revision": "1594c23aad887cb81b9085839d9e840787abe0a0"},
     "litkit": {"version": "0.6.0", "revision": "ade1f8af6140a84fcca51b6f4a1d0f2c963c065b"}
   }
