@@ -15,7 +15,7 @@ function Invoke-SuiteLifecycle {
     $ProgressPreference = 'SilentlyContinue'
 
     $tag = 'laptop-2026.12.6'
-    $manifestSha = '10608c3add6a8e75dfff418fce05b6152ed2db0d07de01b25406a5b0f28fdce7'
+    $manifestSha = '92cf9981d6ca89726c94186f9f7740080746a85a7356687ca7d7043aa78f90d3'
     $uvSha = 'edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb'
     $suiteCommands = @('chatty', 'text-fetch', 'litkit')
 

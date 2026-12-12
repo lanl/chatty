@@ -6,7 +6,7 @@ install_suite() (
     orig_umask=$(umask)
 
     tag=laptop-2026.12.6
-    manifest_sha=10608c3add6a8e75dfff418fce05b6152ed2db0d07de01b25406a5b0f28fdce7
+    manifest_sha=92cf9981d6ca89726c94186f9f7740080746a85a7356687ca7d7043aa78f90d3
     python_version=3.12.12
     suite_commands="chatty text-fetch litkit"
 
