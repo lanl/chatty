@@ -22,14 +22,14 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.ps1)))
 ```
 
 The 2026.12.6 installer supplies Chatty 0.9.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
@@ -63,12 +63,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
