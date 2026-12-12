@@ -7,14 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Added
 
+- RAG on Python 3.13 and 3.14. The `rag` extra installs NumPy 2 and FAISS 1.9 or later there; Python 3.12 keeps NumPy 1 and FAISS 1.8. The locked LitKit 0.6.0 and text-fetch 0.6.0 install on the same Pythons.
+- `chatty corpus create NAME --from-folder DIR` builds a searchable named corpus from a local folder. An incomplete import names the sources that failed and prints a command to retry them.
+- `chatty census` sweeps every exact-match passage for a term into a resumable, verified JSONL ledger and reports coverage and recall against a known list. Inclusion criteria you supply are passed to passage screening and kept in the checkpoint.
+- Exact retrieval reports `total_matches` and `next_offset`, so the CLI and MCP can page through every match. Semantic and hybrid searches label their results as ranked shortlists.
+- `chatty context` and the MCP context tool open cited passages and physical pages directly. A page handle paired with an ordinal from a different page reports where the ordinal belongs.
+- The agent guide lists the exit status and recovery action for every structured CLI error in Chatty, text-fetch and LitKit.
+- Agent benchmark results grouped by workflow, led by a three-model comparison of Gemma 4, GPT-OSS 20B and Glimmer and a 72-trial study of the released laptop installer. Historical pilots are listed separately. [Benchmark index](benchmarks/README.md)
 - `chatty mcp --allow-ask` serves an `ask` tool that runs `chatty ask`, with `extractive` for verified source excerpts. It sends retrieved passages to Chatty's configured chat endpoint, so it is off by default and the desktop extension doesn't include it. The agent guide describes `chatty ask` and its report.
 
 ### Changed
 
 - **Breaking:** `confirmation_required` now exits 8 instead of 2, so that each structured error code exits with the same status in Chatty, text-fetch and LitKit. Among structured errors, exit 2 now means only that the arguments need correcting. A refusal to delete a managed corpus whose directory resolves outside `corpora_dir` now reports `corrupt_corpus` instead of `invalid_argument`, still with exit 1. Scripts that branch on the old numbers should read `error.code` from the JSON error, or use the table in the agent guide (`chatty skill`). The bundled text-fetch and LitKit move to the same table.
 - **Breaking:** `chatty doctor` exits with the suite's status for each failure: 10 (`auth_required`) instead of 2 for an authentication failure, 11 (`network_error`) instead of 3 for a connection, TLS or unexpected failure, and 12 (`endpoint_incompatible`, a new status) instead of 4 when the test request to `/chat/completions` returns 404 or another HTTP error. Exits 0 and 1 are unchanged. Scripts that check doctor's exit status or the `exit_code` in its `--json` report need the new numbers.
+- Piped CLI JSON is compact. `corpus create`, `corpus status` and passage context return smaller responses by default: pass `--provenance` for the document manifest and its page mappings, and `--abstract` for the parent paper's abstract. The MCP read tools take the same options.
+- Model calls no longer stop after an implicit 60 seconds. They wait for the model to finish or for the caller to cancel. Set `timeout_s` or `CHATTY_TIMEOUT` to bound unattended jobs, or `chatty mcp --timeout` to bound MCP `ask`. A request without a reasoning effort lets the endpoint choose its default, and an explicit setting is forwarded for streaming and non-streaming calls.
+- A question that names a local file reads that file's passages within the retrieval and model budgets, and the report records which passages reached the model.
+
+### Fixed
+
+- Citation checks verify table cells and equivalent units against their row and column headers. Repairing a cited answer keeps its verified claims and unresolved parts.
 
 ## [0.7.0] - 2026-12-09
 

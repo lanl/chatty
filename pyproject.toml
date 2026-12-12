@@ -1,6 +1,6 @@
 [project]
 name = "chatty"
-version = "0.7.0"
+version = "0.8.0"
 description = "Build and search a corpus of papers or your own documents with citations, from a terminal chat UI or a JSON CLI."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -18,6 +18,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
 ]
 
@@ -38,15 +39,20 @@ dependencies = [
 mcp = ["mcp>=1.19,<2"]
 index = [
     "chatty[rag,litkit]",
-    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@e37922929c79d002fb3161ec58c086b1781e6377",
+    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@1594c23aad887cb81b9085839d9e840787abe0a0",
     "filelock>=3.20.3",
 ]
 rag = [
-    "faiss-cpu>=1.8,<1.9",
-    "numpy<2",
+    # Python 3.12 keeps the NumPy 1 and FAISS 1.8 releases the laptop suite was
+    # validated on. They publish no wheels for 3.13 or later, which get the first
+    # releases that do, as in LitKit.
+    "faiss-cpu>=1.8,<1.9; python_version < '3.13'",
+    "faiss-cpu>=1.9.0.post1,<2; python_version >= '3.13'",
+    "numpy<2; python_version < '3.13'",
+    "numpy>=2.1,<3; python_version >= '3.13'",
 ]
 litkit = [
-    "litkit @ git+https://github.com/lanl/litkit.git@325eda53fec43621a8c75129e4dd010366642113",
+    "litkit @ git+https://github.com/lanl/litkit.git@ade1f8af6140a84fcca51b6f4a1d0f2c963c065b",
 ]
 
 [project.scripts]

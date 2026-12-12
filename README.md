@@ -81,7 +81,7 @@ The [laptop-2026.12.5 manifest](https://github.com/lanl/chatty/releases/download
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 
-### Base Chatty from source (Python 3.12 or 3.13)
+### Base Chatty from source (Python 3.12 to 3.14)
 
 ```bash
 git clone https://github.com/lanl/chatty.git
@@ -331,8 +331,10 @@ the same active collection returns its job ID.
 
 ### Installing RAG Dependencies
 
-Base chatty supports Python 3.13. The locked versions of litkit and
-FAISS require Python 3.12 for RAG. Run this command from your chatty checkout.
+RAG works on Python 3.12, 3.13 and 3.14. Python 3.12 keeps NumPy 1 and FAISS 1.8,
+as the laptop installers do. Python 3.13 and later install NumPy 2 and FAISS 1.9 or
+later, which need macOS 15 or later on a Mac and glibc 2.28 or later on Linux.
+Run this command from your chatty checkout, or change `--python` to use 3.13 or 3.14.
 
 ```bash
 uv sync --python 3.12 --extra rag --extra litkit
@@ -730,7 +732,6 @@ Or use `chatty.toml` in the project directory.
 | Issue | Solution |
 |-------|----------|
 | Garbled display / missing colors | Use Windows Terminal, not `cmd.exe` |
-| `faiss-cpu` has no compatible wheel on Python 3.13 | Use the [Python 3.12 RAG install command](#installing-rag-dependencies) |
 | Clipboard not working | Chatty will fallback to file-based copy (see `copy_fallback_path` config) |
 | `chatty` command not found | Close and reopen Windows Terminal after running the laptop installer |
 
