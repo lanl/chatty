@@ -329,6 +329,23 @@ class TestLitkitProviderTokenBudget:
         result = provider._fit_to_budget(chunks, 10000)
         assert len(result) == 2
 
+    def test_fit_to_budget_offline_tries_vocabulary_once(self, provider: Any) -> None:
+        """Offline, fitting passages tries tiktoken's vocabulary once, not per passage."""
+        import tiktoken
+
+        from chatty.rag.litkit_provider import RetrievedChunk
+
+        chunks = [RetrievedChunk(i, f"Passage {i}. " + "word " * 300, "Paper") for i in range(5)]
+        unreachable = MagicMock(side_effect=ConnectionError("unreachable"))
+        with patch.object(tiktoken, "get_encoding", unreachable):
+            fitted = provider._fit_to_budget(chunks, 1100)
+            truncated = provider._truncate_to_tokens(chunks[0].text, 10)
+
+        # 1511 characters estimate 377 tokens, so 200 + 2 * (377 + 50) = 1054 fits.
+        assert fitted == chunks[:2]
+        assert truncated == chunks[0].text[:37].rstrip() + "..."
+        unreachable.assert_called_once_with("cl100k_base")
+
     def test_fit_to_budget_keeps_first_ranked_copy_of_text(self, provider: Any) -> None:
         from chatty.rag.litkit_provider import RetrievedChunk
 

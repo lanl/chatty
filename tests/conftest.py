@@ -59,6 +59,21 @@ def tiktoken_encodings() -> None:
 
 
 @pytest.fixture(autouse=True)
+def forget_tiktoken_encodings() -> Iterator[None]:
+    """Start and end each test with no tiktoken encoding remembered.
+
+    chatty.core.tokenizer.encoding keeps its result for the life of the process, a
+    failure included. Tests that make tiktoken fail would otherwise see an encoding
+    an earlier test loaded, and leave their failure for later tests.
+    """
+    from chatty.core.tokenizer import encoding
+
+    encoding.cache_clear()
+    yield
+    encoding.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def block_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     """Refuse DNS lookups for anything but loopback.
 

@@ -7,6 +7,7 @@ context window usage while preserving key information.
 from __future__ import annotations
 
 from chatty.client.openai_client import Message
+from chatty.core.tokenizer import encoding
 
 COMPRESSION_PROMPT = """Summarize the following conversation concisely.
 Preserve:
@@ -66,20 +67,15 @@ def estimate_tokens(text: str, model: str = "gpt-4") -> int:
     Returns:
         Estimated token count.
     """
-    try:
-        import tiktoken
-
+    enc = encoding(model)
+    if enc is not None:
         try:
-            enc = tiktoken.encoding_for_model(model)
-        except KeyError:
-            # Model not recognized, use cl100k_base (GPT-4 encoding)
-            enc = tiktoken.get_encoding("cl100k_base")
-
-        return len(enc.encode(text))
-    except (ImportError, OSError, ValueError):
-        # Without tiktoken, or offline before it has cached its vocabulary, estimate
-        # about 4 characters per token.
-        return len(text) // 4
+            return len(enc.encode(text))
+        except ValueError:  # the text contains a special token such as <|endoftext|>
+            pass
+    # Without tiktoken, offline before it has cached its vocabulary, or for text with
+    # a special token, estimate about 4 characters per token.
+    return len(text) // 4
 
 
 def estimate_messages_tokens(messages: list[Message], model: str = "gpt-4") -> int:
