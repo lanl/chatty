@@ -1,6 +1,6 @@
 # Direct Chatty search and ordinary shell research with Gemma 4
 
-> **Post-hoc version note:** Measured Chatty 0.6.0+03bf683 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 with Gemma 4 26B A4B (Q4_K_M). Status: current. The latest release is laptop suite 2026.12.6 (Chatty 0.8.0). [Series index](../../README.md#series-index)
+> **Post-hoc version note:** Measured Chatty 0.6.0+03bf683 (unreleased build; its code first shipped in Chatty 0.7.0, laptop suite 2026.12.5), LitKit 0.5.0 and text-fetch 0.5.0 with Gemma 4 26B A4B (Q4_K_M). Status: current. The latest release is laptop suite 2026.12.6 (Chatty 0.9.0). [Series index](../../README.md#series-index)
 
 ## Results
 

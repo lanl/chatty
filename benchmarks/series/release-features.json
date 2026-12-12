@@ -1,7 +1,7 @@
 {
   "annotation": "Maintained by hand, post hoc. Lists the user-facing features of the latest laptop release and the series that measured each one. Update it with every release; tests/test_benchmark_series_index.py fails until it names the release in release/sources.json.",
   "release": "laptop-2026.12.6",
-  "chatty": "0.8.0",
+  "chatty": "0.9.0",
   "features": [
     {
       "feature": "`chatty ask` cited answers (the `ask_corpus` path) with fixed evidence",

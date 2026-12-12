@@ -1,6 +1,6 @@
 # Census of measured instrument widths
 
-> **Post-hoc version note:** Measured Chatty 0.7.0+9b8d24c (unreleased build; its code first shipped in Chatty 0.8.0, laptop suite 2026.12.6), LitKit unused and text-fetch unused with Gemma 4 26B A4B. Status: exploratory. The latest release is laptop suite 2026.12.6 (Chatty 0.8.0). [Series index](../../README.md#series-index)
+> **Post-hoc version note:** Measured Chatty 0.7.0+9b8d24c (unreleased build; its code first shipped in Chatty 0.9.0, laptop suite 2026.12.6), LitKit unused and text-fetch unused with Gemma 4 26B A4B. Status: exploratory. The latest release is laptop suite 2026.12.6 (Chatty 0.9.0). [Series index](../../README.md#series-index)
 
 Gemma screened one public synthetic corpus of four instrument reports using the development version of `chatty census`. The question asked for every slit width the authors measured themselves. The four expected instances each specify the report, passage ordinal, instrument, value and unit. The documents include a design target, a citation to an earlier report and a lost measurement. One passage reports two instruments.
 

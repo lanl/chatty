@@ -32,7 +32,7 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 & ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.ps1)))
 ```
 
-The 2026.12.6 installer supplies Chatty 0.8.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
+The 2026.12.6 installer supplies Chatty 0.9.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
 
 ```sh
 chatty corpus create demo --example

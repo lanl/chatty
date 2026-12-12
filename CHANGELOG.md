@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Laptop suite 2026.12.6 ships this release, with the changes in 0.8.0, which no released suite contained. The suite also publishes requirements files for installing it into an existing CPython 3.14 on Linux x86_64 and arm64, such as a container image's Python; see "Existing Python 3.14 on Linux" in the README.
 - The offline wheelhouse carries tiktoken's `o200k_base` and `cl100k_base` vocabularies, so chat on an air-gapped install counts tokens with tiktoken instead of estimating. `scripts/build-wheelhouse.sh` downloads them from `openaipublic.blob.core.windows.net`, or warns if it can't, and `scripts/install-offline.sh` installs them in `.venv/share/chatty/tiktoken`. `chatty` reads vocabularies from `share/chatty/tiktoken` in its Python environment unless `TIKTOKEN_CACHE_DIR` is set, so other installations, such as a container image's virtual environment, can be seeded the same way. [Offline install](README.md#offline-air-gapped-hpc)
 
 ### Fixed
@@ -25,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- RAG on Python 3.13 and 3.14. The `rag` extra installs NumPy 2 and FAISS 1.9 or later there; Python 3.12 keeps NumPy 1 and FAISS 1.8. The locked LitKit 0.6.0 and text-fetch 0.6.0 install on the same Pythons. Laptop suite 2026.12.6 also publishes requirements files for installing the suite into an existing CPython 3.14 on Linux x86_64 and arm64, such as a container image's Python; see "Existing Python 3.14 on Linux" in the README.
+- RAG on Python 3.13 and 3.14. The `rag` extra installs NumPy 2 and FAISS 1.9 or later there; Python 3.12 keeps NumPy 1 and FAISS 1.8. The locked LitKit 0.6.0 and text-fetch 0.6.0 install on the same Pythons.
 - `chatty corpus create NAME --from-folder DIR` builds a searchable named corpus from a local folder. An incomplete import names the sources that failed and prints a command to retry them.
 - `chatty census` sweeps every exact-match passage for a term into a resumable, verified JSONL ledger and reports coverage and recall against a known list. Inclusion criteria you supply are passed to passage screening and kept in the checkpoint.
 - Exact retrieval reports `total_matches` and `next_offset`, so the CLI and MCP can page through every match. Semantic and hybrid searches label their results as ranked shortlists.
