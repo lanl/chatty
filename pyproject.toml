@@ -6,7 +6,7 @@ readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
 authors = [
-    { name = "LANL" }
+    { name = "William S. Hlavacek" }
 ]
 keywords = ["corpus", "document search", "scientific literature", "citations", "rag", "json", "tui"]
 classifiers = [

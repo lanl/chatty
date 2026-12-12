@@ -8,7 +8,7 @@ For measured agent performance, see the results for corpus building, CLI discove
 
 ## Installation
 
-### Laptop release (Chatty, text-fetch and LANL LitKit)
+### Laptop release (Chatty, text-fetch and LitKit)
 
 Run the command for your platform from any directory. The installer downloads uv,
 provisions a private CPython 3.12.12, and verifies the release manifest, the platform
@@ -331,7 +331,7 @@ the same active collection returns its job ID.
 
 ### Installing RAG Dependencies
 
-Base chatty supports Python 3.13. The locked versions of LANL's litkit and
+Base chatty supports Python 3.13. The locked versions of litkit and
 FAISS require Python 3.12 for RAG. Run this command from your chatty checkout.
 
 ```bash
@@ -693,7 +693,7 @@ Chatty should work on Windows, but **has not been tested**. Feedback and bug rep
 
 ### Installation
 
-Use the [Windows x64 laptop installer](#laptop-release-chatty-text-fetch-and-lanl-litkit)
+Use the [Windows x64 laptop installer](#laptop-release-chatty-text-fetch-and-litkit)
 above. To develop Chatty from a checkout, follow the base source installation instructions.
 
 ### Configuration

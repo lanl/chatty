@@ -15,7 +15,7 @@ wheel URL and digest of every application, and the exact wheel of every runtime
 dependency on each platform. The README pins both self-contained installers to a full Git commit. The release also carries copies whose digests are checked before promotion. Each installer verifies its uv archive, the suite manifest
 and its platform requirements file before invoking pip. `--no-index` and explicit
 wheel URLs select the intended projects even when the same names exist on PyPI. The suite requests
-`chatty[rag]` and supplies the LANL LitKit wheel explicitly. For Chatty wheels that provide the indexing command, the resolver enables the pinned
+`chatty[rag]` and supplies the suite's LitKit wheel explicitly. For Chatty wheels that provide the indexing command, the resolver enables the pinned
 text-fetch wheel’s Docling and OCR extras. The source-development extras use Git.
 
 To rebuild the application wheels on Ubuntu 24.04, start in the Chatty repository
