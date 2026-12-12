@@ -93,7 +93,7 @@ class Conversation:
             used = f"{total_tokens:,}"
             total = f"{self.context_window:,}"
             return f"~{used} / {total} tokens (est)"
-        except (ImportError, OSError):
+        except (ImportError, OSError, ValueError):
             # An air-gapped installation may not have the tokenizer's vocabulary cached.
             return f"usage unknown / {self.context_window:,} tokens"
 

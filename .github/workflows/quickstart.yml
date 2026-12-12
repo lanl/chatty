@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   quickstart:
-    name: Installed quickstart (${{ matrix.platform }})
+    name: Installed quickstart (${{ matrix.platform }}${{ matrix.python && format(', Python {0}', matrix.python) || '' }})
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +31,8 @@ jobs:
           - {runner: ubuntu-24.04-arm, platform: linux-arm64}
           - {runner: macos-latest, platform: macos-arm64}
           - {runner: windows-2022, platform: windows-x64}
+          # A uv-managed Python 3.14 with the locked indexing tools.
+          - {runner: ubuntu-24.04, platform: linux-x86_64, python: '3.14'}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -63,9 +65,10 @@ jobs:
         shell: bash
         env:
           UV_PROJECT_ENVIRONMENT: suite
+          PYTHON_VERSION: ${{ matrix.python }}
         run: |
           uv build --wheel --out-dir dist
-          uv sync --locked --python "$(cat release/.python-version)" --extra index --no-dev --no-install-project
+          uv sync --locked --python "${PYTHON_VERSION:-$(cat release/.python-version)}" --extra index --no-dev --no-install-project
           if [[ "$RUNNER_OS" == Windows ]]; then python=suite/Scripts/python.exe; else python=suite/bin/python; fi
           uv pip install --python "$python" --no-deps dist/*.whl
           uv pip check --python "$python"

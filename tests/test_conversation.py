@@ -2,6 +2,8 @@
 
 from unittest.mock import patch
 
+import pytest
+
 from chatty.client.openai_client import Message
 from chatty.core.conversation import Conversation
 
@@ -146,9 +148,10 @@ def test_get_token_display_no_tiktoken() -> None:
         assert conv.get_token_display() == "usage unknown / 128,000 tokens"
 
 
-def test_get_token_display_offline_without_vocabulary() -> None:
+@pytest.mark.parametrize("error", [OSError("unreachable"), ValueError("hash mismatch")])
+def test_get_token_display_offline_without_vocabulary(error: Exception) -> None:
     conv = Conversation(model="unfamiliar", context_window=32768)
-    with patch("tiktoken.get_encoding", side_effect=OSError("unreachable")):
+    with patch("tiktoken.get_encoding", side_effect=error):
         assert conv.get_token_display() == "usage unknown / 32,768 tokens"
 
 
