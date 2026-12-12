@@ -13,6 +13,9 @@ import pytest
 from chatty.core.conversation import Conversation
 from chatty.rag.provider import RAGMetadata, RAGSource
 
+# About 0.75 tokens a character, so four characters a token undercounts it threefold.
+MEASUREMENTS = "7.3 ± 0.2 mg/L; "
+
 
 class TestLitkitProviderInit:
     """Tests for LitkitProvider initialization."""
@@ -329,31 +332,60 @@ class TestLitkitProviderTokenBudget:
         result = provider._fit_to_budget(chunks, 10000)
         assert len(result) == 2
 
-    def test_fit_to_budget_offline_tries_vocabulary_once(self, provider: Any) -> None:
-        """Offline, fitting passages tries tiktoken's vocabulary once, not per passage."""
+    def test_fit_to_budget_by_bytes_without_tiktoken_vocabulary(self, provider: Any) -> None:
+        """Without the vocabulary, passages are fitted at one token per byte, trying it once."""
+        import tiktoken
+
+        from chatty.rag.litkit_provider import RetrievedChunk
+        from chatty.rag.models import is_offline_mode
+
+        real = tiktoken.get_encoding("cl100k_base")
+        chunks = [
+            RetrievedChunk(i, f"Passage {i}. " + MEASUREMENTS * 30, "Paper") for i in range(5)
+        ]
+        unreachable = MagicMock(side_effect=ConnectionError("unreachable"))
+        assert not is_offline_mode()
+        with patch.object(tiktoken, "get_encoding", unreachable):
+            fitted = provider._fit_to_budget(chunks, 1400)
+
+        # 521 bytes a passage, so 200 + 2 * (521 + 50) = 1342 fits and a third doesn't.
+        assert [len(c.text.encode()) for c in chunks] == [521] * 5
+        assert fitted == chunks[:2]
+        # The real count fits too. At four characters a token, all five would have.
+        assert 200 + sum(len(real.encode_ordinary(c.text)) + 50 for c in fitted) <= 1400
+        assert 200 + sum(len(c.text) // 4 + 50 for c in chunks) <= 1400
+        unreachable.assert_called_once_with("cl100k_base")
+
+    def test_fit_to_budget_truncates_by_bytes_without_tiktoken_vocabulary(
+        self, provider: Any
+    ) -> None:
+        """A first passage too long for the budget is cut to its byte allowance."""
         import tiktoken
 
         from chatty.rag.litkit_provider import RetrievedChunk
 
-        chunks = [RetrievedChunk(i, f"Passage {i}. " + "word " * 300, "Paper") for i in range(5)]
-        unreachable = MagicMock(side_effect=ConnectionError("unreachable"))
-        with patch.object(tiktoken, "get_encoding", unreachable):
-            fitted = provider._fit_to_budget(chunks, 1100)
-            truncated = provider._truncate_to_tokens(chunks[0].text, 10)
+        chunk = RetrievedChunk(1, MEASUREMENTS * 100, "Paper")
+        with patch.object(tiktoken, "get_encoding", side_effect=ConnectionError("unreachable")):
+            (fitted,) = provider._fit_to_budget([chunk], 394)
 
-        # 1511 characters estimate 377 tokens, so 200 + 2 * (377 + 50) = 1054 fits.
-        assert fitted == chunks[:2]
-        assert truncated == chunks[0].text[:37].rstrip() + "..."
-        unreachable.assert_called_once_with("cl100k_base")
+        # 394 - 200 formatting - 50 source header leaves 144 bytes: 141 before "...",
+        # eight 17-byte measurements and "7.3 ", whose next byte starts "±".
+        assert fitted.text == MEASUREMENTS * 8 + "7.3..."
+        assert len(fitted.text.encode()) <= 144
 
-    def test_special_token_text_uses_character_estimate(self, provider: Any) -> None:
-        """Text tiktoken refuses to encode is estimated and truncated by characters."""
+    def test_special_token_text_counted_as_ordinary_text(self, provider: Any) -> None:
+        """Text containing <|endoftext|> reaches the endpoint as text, so tiktoken counts it."""
         from chatty.core.tokenizer import encoding
 
-        assert encoding(None) is not None
-        text = "Explain the token <|endoftext|>. " + "word " * 200
-        assert provider._estimate_tokens(text) == len(text) // 4
-        assert provider._truncate_to_tokens(text, 10) == text[:37].rstrip() + "..."
+        enc = encoding(None)
+        assert enc is not None
+        text = "<|endoftext|> " + MEASUREMENTS * 100
+        tokens = provider._estimate_tokens(text)
+        assert tokens == len(enc.encode_ordinary(text))
+        assert tokens > 2 * (len(text) // 4)
+        truncated = provider._truncate_to_tokens(text, 10)
+        assert truncated.startswith("<|endoftext|>") and truncated.endswith("...")
+        assert len(enc.encode_ordinary(truncated)) <= 10
 
     def test_fit_to_budget_keeps_first_ranked_copy_of_text(self, provider: Any) -> None:
         from chatty.rag.litkit_provider import RetrievedChunk
@@ -389,25 +421,24 @@ class TestLitkitProviderTokenBudget:
         assert tokens > 0
         assert tokens < 100  # Should be small for short text
 
-    def test_estimate_tokens_fallback(self, provider: Any) -> None:
-        """_estimate_tokens falls back to character-based estimate."""
+    def test_estimate_tokens_without_tiktoken_counts_bytes(self, provider: Any) -> None:
+        """Without tiktoken installed, _estimate_tokens counts UTF-8 bytes."""
         with patch.dict("sys.modules", {"tiktoken": None}):
             # Force ImportError for tiktoken
-            text = "Hello, world! This is a test."
-            tokens = provider._estimate_tokens(text)
-            # Fallback: ~4 chars per token
-            assert tokens == len(text) // 4
+            assert provider._estimate_tokens(MEASUREMENTS) == 17
 
-    def test_estimate_tokens_offline(self, provider: Any) -> None:
-        """_estimate_tokens falls back when tiktoken cannot download its vocabulary."""
+    @pytest.mark.parametrize("error", [ConnectionError("unreachable"), ValueError("hash mismatch")])
+    def test_estimate_tokens_offline_counts_bytes(self, provider: Any, error: Exception) -> None:
+        """When tiktoken can't load its vocabulary, _estimate_tokens counts UTF-8 bytes."""
         import tiktoken
 
-        def unreachable(_name: str) -> None:
-            raise ConnectionError("openaipublic.blob.core.windows.net is unreachable")
+        from chatty.rag.models import is_offline_mode
 
-        text = "Hello, world! This is a test."
-        with patch.object(tiktoken, "get_encoding", unreachable):
-            assert provider._estimate_tokens(text) == len(text) // 4
+        # 16 ASCII characters, "±" in two bytes and six CJK characters in three each.
+        text = "Kd 3.2 nM ± 0.4; 表皮生长因子"
+        assert not is_offline_mode()
+        with patch.object(tiktoken, "get_encoding", side_effect=error):
+            assert provider._estimate_tokens(text) == 16 + 2 + 6 * 3
 
     def test_truncate_to_tokens(self, provider: Any) -> None:
         """_truncate_to_tokens truncates text to fit token budget."""
@@ -417,14 +448,14 @@ class TestLitkitProviderTokenBudget:
         assert truncated.endswith("...")
 
     @pytest.mark.parametrize("error", [ConnectionError("unreachable"), ValueError("hash mismatch")])
-    def test_truncate_to_tokens_offline(self, provider: Any, error: Exception) -> None:
-        """_truncate_to_tokens falls back when tiktoken cannot load its vocabulary."""
+    def test_truncate_to_tokens_offline_keeps_bytes(self, provider: Any, error: Exception) -> None:
+        """Without the vocabulary, truncation keeps whole characters within the byte allowance."""
         import tiktoken
 
-        text = "word " * 200
+        text = "表皮生长因子" * 50  # three bytes a character
         with patch.object(tiktoken, "get_encoding", side_effect=error):
-            truncated = provider._truncate_to_tokens(text, 10)
-        assert truncated == text[:37].rstrip() + "..."
+            assert provider._truncate_to_tokens(text, 10) == "表皮..."
+            assert provider._truncate_to_tokens(text, 900) == text
 
     def test_truncate_to_tokens_short_text(self, provider: Any) -> None:
         """_truncate_to_tokens returns original text if under budget."""
@@ -653,6 +684,41 @@ class TestLitkitProviderAugment:
         assert len(fit_called_with) == 1
         # Should have calculated available budget based on conversation state
         assert fit_called_with[0][1] > 0
+
+    @pytest.mark.asyncio
+    async def test_augment_fits_small_window_without_tiktoken_vocabulary(
+        self, provider: Any
+    ) -> None:
+        """Offline, dense passages and the conversation are sized by bytes and leave the reply room."""
+        import tiktoken
+
+        from chatty.rag.litkit_provider import RetrievedChunk
+        from chatty.rag.models import is_offline_mode
+
+        real = tiktoken.get_encoding("cl100k_base")
+        conversation = Conversation(model="gpt-4", context_window=4096)
+        conversation.add_system_message("You are a helpful assistant.")
+        conversation.add_user_message("Which concentrations were measured?")
+        conversation.add_assistant_message(MEASUREMENTS * 10)  # streamed, so no usage
+        chunks = [
+            RetrievedChunk(i, f"Passage {i}. " + MEASUREMENTS * 30, f"Paper {i}") for i in range(8)
+        ]
+        response_buffer = 2000
+        room = conversation.context_window - response_buffer
+        # Every passage would overflow the window, though four characters a token fits them all.
+        assert sum(len(real.encode_ordinary(c.text)) for c in chunks) > room
+        assert sum(len(c.text) // 4 + 50 for c in chunks) + 200 < room - 200
+
+        assert not is_offline_mode()
+        with (
+            patch.object(tiktoken, "get_encoding", side_effect=ConnectionError("unreachable")),
+            patch.object(provider, "_retrieve_chunks", return_value=(chunks, [100])),
+        ):
+            messages, metadata = await provider.augment(conversation, "And the variance?")
+
+        # 4096 - 2000 - 245 conversation bytes leaves 1851: 200 + 2 * (521 + 50) fits.
+        assert len(metadata.sources) == 2
+        assert sum(len(real.encode_ordinary(m.content)) + 4 for m in messages) <= room
 
 
 class TestLitkitProviderRewriter:
