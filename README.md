@@ -119,7 +119,7 @@ These commands use the network on purpose:
   - Use `CHATTY_CA_BUNDLE` for an endpoint signed by a private certificate authority.
 - `chatty index --pdf-backend grobid` sends PDFs to the GROBID service at `GROBID_URL`.
 - Indexing (`chatty index`, `chatty corpus index`, `chatty corpus create --from-folder` and paper collection) and `chatty models --download` fetch any missing models, unless `HF_HUB_OFFLINE=1` is set.
-- Token counting in `chatty ask`, chat and conversation compression downloads tiktoken's vocabularies the first time a process needs them. Without a network, Chatty estimates instead, sizing prompts at about one token per byte. To count exactly offline, add the vocabularies while you still have a network, as [Offline (air-gapped HPC)](#offline-air-gapped-hpc) describes.
+- Token counting in `chatty ask`, chat and conversation compression downloads tiktoken's vocabularies the first time a process needs them. Without a network, Chatty estimates instead, sizing prompts at about one token per byte. To count exactly offline, add the vocabularies while you still have a network, as [Offline (air-gapped HPC)](#offline-air-gapped-hpc) describes. Chat then counts exactly. `chatty ask` still estimates while `HF_HUB_OFFLINE=1` is set.
 - `litkit search-vectors` fetches the full text of matching papers when it searches a vector release.
 
 Release verification runs the install commands above in Ubuntu 26.04's `python3` and downloads the models into `/opt/chatty-models`. Then it removes the container's network and searches the bundled example with exact and semantic retrieval, with `HF_HUB_OFFLINE=1`.
