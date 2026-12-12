@@ -121,7 +121,7 @@ def wheel_extras(wheel: Path) -> set[str]:
 
 def suite_roots(out: Path) -> list[str]:
     # Resolve all three local wheels directly. The source indexing extra contains
-    # Git requirements that must never replace the suite's verified LANL wheels.
+    # Git requirements that must never replace the suite's verified wheels.
     extras = {"chatty": "[rag]"}
     if "index" in wheel_extras(wheel_path(out, "chatty")):
         if not {"docling", "ocr-macos"}.issubset(wheel_extras(wheel_path(out, "text-fetch"))):

@@ -56,7 +56,7 @@ The prepared Los Alamos collection is included starting with laptop suite 2026.1
 
 ## Rebuild the demo with OCR
 
-The [laptop installer](../README.md#laptop-release-chatty-text-fetch-and-lanl-litkit) includes the indexing tools. From a checkout, install them with `uv sync --locked --python 3.12 --extra index` and activate the environment. Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
+The [laptop installer](../README.md#laptop-release-chatty-text-fetch-and-litkit) includes the indexing tools. From a checkout, install them with `uv sync --locked --python 3.12 --extra index` and activate the environment. Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
 
 ```sh
 chatty index --example
