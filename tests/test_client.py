@@ -17,6 +17,7 @@ from chatty.client.openai_client import (
     APIError,
     AssistantMessage,
     AuthenticationError,
+    ChatStream,
     Message,
     OpenAIClient,
     RateLimitError,
@@ -236,6 +237,107 @@ class TestOpenAIClientStreaming:
         tokens = [token async for token in stream]
 
         assert tokens == ["OK"]
+
+        await client.close()
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_chat_streaming_reports_usage(
+        self, client: OpenAIClient, sample_messages: list[Message]
+    ) -> None:
+        """A streamed reply asks for usage and keeps the final chunk's report."""
+        usage = {"prompt_tokens": 20, "completion_tokens": 2, "total_tokens": 22}
+        sse_data = (
+            b'data: {"choices":[{"delta":{"content":"Hello"}}],"usage":null}\n\n'
+            b'data: {"choices":[{"delta":{"content":" world"}}],"usage":null}\n\n'
+            + f"data: {json.dumps({'choices': [], 'usage': usage})}\n\n".encode()
+            + b"data: [DONE]\n\n"
+        )
+        route = respx.post("https://api.test.com/v1/chat/completions").mock(
+            return_value=httpx.Response(
+                200, content=sse_data, headers={"content-type": "text/event-stream"}
+            )
+        )
+
+        stream = cast(ChatStream, await client.chat(sample_messages, stream=True))
+        assert stream.usage is None
+        assert [token async for token in stream] == ["Hello", " world"]
+        assert stream.usage == usage
+        payload = json.loads(route.calls.last.request.content)
+        assert payload["stream_options"] == {"include_usage": True}
+
+        await client.close()
+
+    @pytest.mark.parametrize(
+        ("status", "body"),
+        [
+            (400, {"error": {"message": "Unrecognized request argument supplied: stream_options"}}),
+            (400, {"message": "Invalid request body"}),
+            (
+                422,
+                {
+                    "detail": [
+                        {
+                            "type": "extra_forbidden",
+                            "loc": ["body", "stream_options"],
+                            "msg": "Extra inputs are not permitted",
+                        }
+                    ]
+                },
+            ),
+        ],
+        ids=["unrecognized", "unnamed", "extra-forbidden"],
+    )
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_chat_streaming_without_usage_when_endpoint_rejects_it(
+        self,
+        client: OpenAIClient,
+        sample_messages: list[Message],
+        status: int,
+        body: dict[str, object],
+    ) -> None:
+        """An endpoint that rejects stream_options streams without it from then on."""
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            if "stream_options" in json.loads(request.content):
+                return httpx.Response(status, json=body)
+            return httpx.Response(
+                200,
+                content=b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n',
+                headers={"content-type": "text/event-stream"},
+            )
+
+        route = respx.post("https://api.test.com/v1/chat/completions").mock(side_effect=respond)
+
+        for _ in range(2):
+            stream = cast(ChatStream, await client.chat(sample_messages, stream=True))
+            assert [token async for token in stream] == ["OK"]
+            assert stream.usage is None
+        sent = [json.loads(call.request.content) for call in route.calls]
+        assert ["stream_options" in payload for payload in sent] == [True, False, False]
+
+        await client.close()
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_chat_streaming_other_bad_request_keeps_asking_for_usage(
+        self, client: OpenAIClient, sample_messages: list[Message]
+    ) -> None:
+        """A request that fails without stream_options too reports the error and keeps it."""
+        route = respx.post("https://api.test.com/v1/chat/completions").mock(
+            return_value=httpx.Response(
+                400, json={"error": {"message": "This model's maximum context length is 8192"}}
+            )
+        )
+
+        for _ in range(2):
+            stream = await client.chat(sample_messages, stream=True)
+            with pytest.raises(APIError, match="maximum context length"):
+                async for _token in cast(ChatStream, stream):
+                    pass
+        sent = [json.loads(call.request.content) for call in route.calls]
+        assert ["stream_options" in payload for payload in sent] == [True, False, True, False]
 
         await client.close()
 

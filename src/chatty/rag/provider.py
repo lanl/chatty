@@ -60,6 +60,11 @@ class RAGMetadata:
     query_mode: str | None = None
     turn_number: int = 1
 
+    @property
+    def none_fit(self) -> bool:
+        """Whether retrieval found passages but none fit the token budget."""
+        return self.chunk_count > 0 and not self.sources
+
 
 class RAGProvider(Protocol):
     """Protocol defining the RAG augmentation interface."""

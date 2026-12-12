@@ -15,11 +15,10 @@ Functions
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
-from chatty.client.openai_client import ChattyClientError
+from chatty.client.openai_client import ChatStream, ChattyClientError
 from chatty.core.conversation import FALLBACK_CONTEXT_WINDOW
 
 if TYPE_CHECKING:
@@ -231,8 +230,9 @@ async def send_message(app: ChatApp, *, regenerate: bool = False) -> None:  # no
         else:
             status_bar.update_status(status="Thinking...")
         if regenerate:
-            # Take the history snapshot after resolving the budget for this turn.
-            history = replace(history, messages=history.messages[:-2], server_reported_tokens=None)
+            # Take the history snapshot after resolving the budget for this turn. The
+            # replaced reply's token count still bounds the shorter history.
+            history = replace(history, messages=history.messages[:-2])
         # Use RAG provider to augment messages with context
         # NullProvider passes through unchanged; LitkitProvider adds context
         try:
@@ -257,10 +257,10 @@ async def send_message(app: ChatApp, *, regenerate: bool = False) -> None:  # no
             widget = previous_reply or chat_log.add_message("assistant", "")
             widget.is_streaming = True
             widget.set_content("")
-            result = await app.client.chat(messages, stream=True)
-            async for token in cast(AsyncIterator[str], result):
+            stream = cast(ChatStream, await app.client.chat(messages, stream=True))
+            async for token in stream:
                 widget.append_content(token)
-            content = widget.message_content
+            content, usage = widget.message_content, stream.usage
             widget.finish_streaming()
         else:
             from chatty.client.openai_client import AssistantMessage
@@ -284,7 +284,6 @@ async def send_message(app: ChatApp, *, regenerate: bool = False) -> None:  # no
 
         if regenerate:
             app.conversation.messages.pop()
-            app.conversation.server_reported_tokens = None
         else:
             app.conversation.add_user_message(user_text)
         app.conversation.add_assistant_message(
@@ -295,9 +294,7 @@ async def send_message(app: ChatApp, *, regenerate: bool = False) -> None:  # no
             content,
             model=app.config.model,
             response_time_s=status_bar.last_response_time if streaming else None,
-            tokens=app.conversation.server_reported_tokens
-            if streaming
-            else (usage or {}).get("total_tokens"),
+            tokens=app.conversation.server_reported_tokens,
         )
 
         # Mark session as dirty (has unsaved changes)

@@ -457,6 +457,18 @@ class TestLitkitProviderTokenBudget:
             assert provider._truncate_to_tokens(text, 10) == "表皮..."
             assert provider._truncate_to_tokens(text, 900) == text
 
+    def test_conversation_count_is_the_smaller_upper_bound(self, provider: Any) -> None:
+        """The endpoint's count also covers the last turn's passages, which history doesn't keep."""
+        conversation = Conversation(model="gpt-4")
+        conversation.add_user_message("Question")
+        conversation.add_assistant_message("Answer")
+        history = provider._estimate_conversation_tokens(conversation)
+
+        conversation.server_reported_tokens = history + 3000
+        assert provider._estimate_conversation_tokens(conversation) == history
+        conversation.server_reported_tokens = history - 1
+        assert provider._estimate_conversation_tokens(conversation) == history - 1
+
     def test_truncate_to_tokens_short_text(self, provider: Any) -> None:
         """_truncate_to_tokens returns original text if under budget."""
         short_text = "Hello"
@@ -719,6 +731,41 @@ class TestLitkitProviderAugment:
         # 4096 - 2000 - 245 conversation bytes leaves 1851: 200 + 2 * (521 + 50) fits.
         assert len(metadata.sources) == 2
         assert sum(len(real.encode_ordinary(m.content)) + 4 for m in messages) <= room
+
+    @pytest.mark.parametrize("reported", [False, True], ids=["byte-count", "endpoint-count"])
+    @pytest.mark.asyncio
+    async def test_augment_offline_long_conversation_fits_by_endpoint_count(
+        self, provider: Any, reported: bool
+    ) -> None:
+        """Offline, the endpoint's count leaves room for passages that a byte count doesn't."""
+        import tiktoken
+
+        from chatty.rag.litkit_provider import RetrievedChunk
+
+        real = tiktoken.get_encoding("cl100k_base")
+        reply = "Binding was weak at low concentrations and saturated above one micromolar. " * 40
+        conversation = Conversation(model="gpt-4", context_window=8192)
+        conversation.add_system_message("You are a helpful assistant.")
+        for i in range(4):
+            conversation.add_user_message(f"Question {i}?")
+            conversation.add_assistant_message(reply)
+        history = sum(len(real.encode_ordinary(m.content)) + 4 for m in conversation.messages)
+        # Four replies in bytes fill the window less the reply's reserve.
+        assert sum(len(m.content.encode()) + 4 for m in conversation.messages) > 8192 - 2000
+        if reported:
+            # The last request's count, which also covered that turn's passages
+            conversation.server_reported_tokens = history + 1500
+        chunks = [RetrievedChunk(i, f"Passage {i}. " + reply[:300], f"Paper {i}") for i in range(4)]
+
+        with (
+            patch.object(tiktoken, "get_encoding", side_effect=ConnectionError("unreachable")),
+            patch.object(provider, "_retrieve_chunks", return_value=(chunks, [100])),
+        ):
+            messages, metadata = await provider.augment(conversation, "And at high ones?")
+
+        assert len(metadata.sources) == (4 if reported else 0)
+        assert metadata.none_fit is not reported
+        assert ("Passage 0." in messages[-1].content) is reported
 
 
 class TestLitkitProviderRewriter:

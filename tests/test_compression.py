@@ -380,9 +380,10 @@ class TestCompressionIntegration:
             app._pre_compression_state = original_messages
             app._compression_available = True
 
-            # Replace with summary
+            # Replace with summary, then reply to it
             app.conversation.clear()
             app.conversation.add_system_message("[Summary] Greetings exchanged")
+            app.conversation.add_assistant_message("Fine", usage={"total_tokens": 30})
 
             # Undo
             app.action_undo_compress()
@@ -391,6 +392,8 @@ class TestCompressionIntegration:
             assert app.conversation.messages == original_messages
             assert app._pre_compression_state is None
             assert app._compression_available is False
+            # The summary's token count doesn't describe the restored history
+            assert app.conversation.server_reported_tokens is None
 
 
 # ============================================================================
