@@ -112,13 +112,14 @@ Add `--with-pdf` to also download Granite-Docling for converting PDFs. Wherever 
 
 These commands use the network on purpose:
 
-- `text-fetch` downloads papers and their metadata. `chatty corpus add`, `chatty refs --missing --fetch` and the MCP tools that collect papers and fetch references run it.
+- `text-fetch` downloads papers and their metadata. `chatty corpus create` with `--topic` or `--seed` (including `--dry-run`), `chatty corpus add`, `chatty refs --missing --fetch` and the MCP tools that collect papers and fetch references run it.
 - `chatty ask`, `chatty chat`, `chatty census`, `chatty doctor` and the MCP `ask` tool call the chat endpoint you configure. Any OpenAI-compatible endpoint works:
   - Set its address with `OPENAI_BASE_URL` or `CHATTY_BASE_URL`, and the model name with `CHATTY_MODEL` (the default is `gpt-4.1`).
   - Supply the key with `OPENAI_API_KEY`, `CHATTY_API_KEY` or `api_key_file` in `chatty.toml`. Chatty sends it as a bearer token and requires one. If a gateway adds the credential for you, any placeholder value works.
   - Use `CHATTY_CA_BUNDLE` for an endpoint signed by a private certificate authority.
 - `chatty index --pdf-backend grobid` sends PDFs to the GROBID service at `GROBID_URL`.
-- `chatty index` and `chatty models --download` fetch any missing models, unless `HF_HUB_OFFLINE=1` is set.
+- Indexing (`chatty index`, `chatty corpus index`, `chatty corpus create --from-folder` and paper collection) and `chatty models --download` fetch any missing models, unless `HF_HUB_OFFLINE=1` is set.
+- Token counting in chat and conversation compression downloads tiktoken's vocabulary the first time. Without a network, Chatty estimates about four characters per token instead.
 - `litkit search-vectors` fetches the full text of matching papers when it searches a vector release.
 
 Release verification runs the install commands above in Ubuntu 26.04's `python3` and downloads the models into `/opt/chatty-models`. Then it removes the container's network and searches the bundled example with exact and semantic retrieval, with `HF_HUB_OFFLINE=1`.

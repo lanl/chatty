@@ -99,7 +99,8 @@ def verify(target: str, evidence: Path) -> None:
             versions[name] = result
         # Bake the embedding models in, as an image build would, then remove the network.
         run_in("chatty models --download --json")
-        run_in(f'test -n "$(ls -A {MODELS}/hub)"')
+        models = json.loads(run_in("chatty models --json").stdout)
+        assert models["hf_cache"] == MODELS and models["all_ready"], models
         docker("network", "disconnect", "bridge", CONTAINER)
         reach = run_in(
             "python3 -c \"import socket; socket.create_connection(('github.com', 443), timeout=10)\"",

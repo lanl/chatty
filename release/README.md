@@ -102,9 +102,10 @@ today's package index is only part of cutting a **new** set.
    Two more jobs check the system-Python locks. On Linux x86_64 and arm64, each runs the
    README's commands for its lock in Ubuntu 26.04's own `python3` in a container. It checks
    every installed version against the manifest, runs `pip check` and the three CLIs, and
-   downloads the embedding models into the `HF_HOME` the README names. It then disconnects the container's network, checks that
-   the network is unreachable, and runs the Torch, FAISS and LitKit import probe and the
-   bundled-example check (exact and semantic retrieval, a quotation check and an index update).
+   downloads the embedding models into the `HF_HOME` the README names. It then disconnects
+   the container's network, checks that the network is unreachable, and runs the Torch,
+   FAISS and LitKit import probe and the bundled-example check (exact and semantic
+   retrieval, a quotation check and an index update).
 
 5. Add release notes to the prerelease with the installer instructions, quickstart,
    manifest digest, source revisions and preparation run URL. Review the release PR

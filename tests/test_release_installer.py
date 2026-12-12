@@ -1255,3 +1255,5 @@ def test_readme_system_python_commands_install_the_release_locks() -> None:
         assert {"--no-index", "--no-deps", "--require-hashes"} <= set(command.split())
     with pytest.raises(ValueError, match="windows-x64"):
         verify_system.system_command(readme, "windows-x64")
+    # Release verification puts the models where the README tells an image build to.
+    assert f"export HF_HOME={verify_system.MODELS}\nchatty models --download\n" in readme
