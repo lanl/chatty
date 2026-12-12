@@ -170,6 +170,8 @@ export_path = "./exports"
 #   CHATTY_CORPORA_DIR    - root directory for named corpora (default ~/Chatty/corpora)
 #   CHATTY_CORPUS         - default named corpus for CLI commands
 #   HF_HOME               - shared Hugging Face cache (default ~/.cache/chatty-suite/hf_cache)
+#   TIKTOKEN_CACHE_DIR    - tiktoken vocabularies (default <python prefix>/share/chatty/tiktoken
+#                           when present, else tiktoken's download cache)
 #   LITKIT_WORKSPACE      - also accepted for default workspace path
 #   CHATTY_RAG_TOP_PAPERS - stage 1 paper count
 #   CHATTY_RAG_TOP_CHUNKS - stage 2 chunk count

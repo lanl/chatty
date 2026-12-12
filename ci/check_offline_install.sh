@@ -13,6 +13,38 @@ UV_OFFLINE=1 UV_CACHE_DIR="$target/empty-cache" scripts/install-offline.sh
 .venv/bin/chatty --help
 uv pip check --offline --python .venv/bin/python
 
+# The bundle carries tiktoken's vocabularies. Load them where the CLI finds them,
+# with every download sent to a dead proxy.
+env -u TIKTOKEN_CACHE_DIR -u DATA_GYM_CACHE_DIR \
+    HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 NO_PROXY= no_proxy= \
+    .venv/bin/python - <<'PY'
+import os
+import tempfile
+
+import requests
+import tiktoken
+
+from chatty.cli import _use_installed_tiktoken_vocabularies
+
+# Without the vocabularies, the proxy must stop the download.
+with tempfile.TemporaryDirectory() as empty:
+    os.environ["TIKTOKEN_CACHE_DIR"] = empty
+    try:
+        tiktoken.get_encoding("cl100k_base")
+    except requests.exceptions.ConnectionError:
+        pass
+    else:
+        raise SystemExit("tiktoken reached the network")
+del os.environ["TIKTOKEN_CACHE_DIR"]
+
+_use_installed_tiktoken_vocabularies()
+print("TIKTOKEN_CACHE_DIR =", os.environ["TIKTOKEN_CACHE_DIR"])
+for encoding in ("o200k_base", "cl100k_base", "o200k_harmony"):
+    tiktoken.get_encoding(encoding)
+for model in ("gpt-4.1", "gpt-oss-120b"):
+    tiktoken.encoding_for_model(model)
+PY
+
 # A checkout can produce a new build with the same version. The installed
 # entry point must come from the transferred wheel even on a repeated install.
 echo 'exit 1' > .venv/bin/chatty
