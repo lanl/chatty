@@ -362,30 +362,30 @@ class LitkitProvider:
             raise LitkitError(f"Retrieval failed: {e}") from e
 
     def _estimate_tokens(self, text: str) -> int:
-        """Estimate token count for a piece of text.
+        """Count text's tokens with tiktoken, or cautiously at one token per byte without it.
 
-        Uses tiktoken if available, otherwise falls back to character-based estimate.
+        Text that looks like a special token, such as <|endoftext|>, is counted as the
+        ordinary text it is in a passage or message. Without tiktoken's vocabulary,
+        for example offline before tiktoken has cached it, a byte count keeps a small
+        context from overflowing: about four characters per token undercounts
+        numbers, tables, code and CJK text several times over.
 
         Args:
-            text: The text to estimate tokens for.
+            text: The text to count tokens for.
 
         Returns:
-            Estimated token count.
+            Token count, or the UTF-8 byte count without tiktoken's vocabulary.
         """
         enc = encoding(None)  # cl100k_base (GPT-4, GPT-3.5-turbo)
-        if enc is not None:
-            try:
-                return len(enc.encode(text))
-            except ValueError:  # the text contains a special token such as <|endoftext|>
-                pass
-        # Without tiktoken, offline before it has cached its vocabulary, or for text
-        # with a special token, ~4 characters per token is a reasonable estimate.
-        return len(text) // 4
+        if enc is None:
+            return len(text.encode())
+        return len(enc.encode_ordinary(text))
 
     def _estimate_conversation_tokens(self, conversation: Conversation) -> int:
         """Estimate total tokens used by conversation messages.
 
-        Uses server-reported tokens if available, otherwise estimates with tiktoken.
+        Uses server-reported tokens if available, otherwise counts each message with
+        _estimate_tokens.
 
         Args:
             conversation: The conversation to estimate tokens for.
@@ -494,26 +494,23 @@ class LitkitProvider:
             Truncated text with ellipsis if truncated.
         """
         enc = encoding(None)  # cl100k_base
-        if enc is not None:
-            try:
-                tokens = enc.encode(text)
-            except ValueError:  # the text contains a special token such as <|endoftext|>
-                pass
-            else:
-                if len(tokens) <= max_tokens:
-                    return text
+        if enc is None:
+            # Without tiktoken's vocabulary, keep at most one byte per token, as
+            # _estimate_tokens counts, and drop a character the cut would split.
+            data = text.encode()
+            if len(data) <= max_tokens:
+                return text
+            kept = data[: max(0, max_tokens - 3)].decode(errors="ignore")
+            return kept.rstrip() + "..."
 
-                # Truncate tokens and decode
-                truncated_tokens = tokens[: max_tokens - 1]  # Leave room for "..."
-                truncated_text: str = enc.decode(truncated_tokens)
-                return truncated_text.rstrip() + "..."
-
-        # Without tiktoken, offline before it has cached its vocabulary, or for text
-        # with a special token, truncate at about four characters per token.
-        max_chars = max_tokens * 4
-        if len(text) <= max_chars:
+        tokens = enc.encode_ordinary(text)
+        if len(tokens) <= max_tokens:
             return text
-        return text[: max_chars - 3].rstrip() + "..."
+
+        # Truncate tokens and decode
+        truncated_tokens = tokens[: max_tokens - 1]  # Leave room for "..."
+        truncated_text: str = enc.decode(truncated_tokens)
+        return truncated_text.rstrip() + "..."
 
     def _format_context(self, chunks: list[RetrievedChunk], turn: int) -> str:
         """Format retrieved chunks as context for the LLM.

@@ -76,7 +76,11 @@ def test_offline_models_sharing_a_vocabulary_try_it_once(
 
 
 def test_estimate_tokens_with_special_token() -> None:
-    """Text tiktoken refuses to encode is estimated by characters, as before."""
-    assert encoding("gpt-4.1") is not None
-    text = "Explain the token <|endoftext|> in one line."
-    assert estimate_tokens(text, "gpt-4.1") == len(text) // 4
+    """Text containing <|endoftext|> is counted with tiktoken, as the text it is."""
+    enc = encoding("gpt-4.1")
+    assert enc is not None
+    # About 0.75 tokens a character, so four characters a token undercounts it threefold.
+    text = "<|endoftext|> " + "7.3 ± 0.2 mg/L; " * 20
+    tokens = estimate_tokens(text, "gpt-4.1")
+    assert tokens == len(enc.encode_ordinary(text))
+    assert tokens > 2 * (len(text) // 4)

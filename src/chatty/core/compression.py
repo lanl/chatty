@@ -58,7 +58,12 @@ def detect_code_blocks(messages: list[Message]) -> bool:
 
 
 def estimate_tokens(text: str, model: str = "gpt-4") -> int:
-    """Estimate token count using tiktoken.
+    """Estimate token count using tiktoken, for display.
+
+    Text that looks like a special token, such as <|endoftext|>, is counted as the
+    ordinary text it is in a message. Without tiktoken's vocabulary, the estimate
+    is about four characters per token, which can undercount dense text several
+    times over, so don't size a prompt with it.
 
     Args:
         text: Text to count tokens for.
@@ -68,14 +73,10 @@ def estimate_tokens(text: str, model: str = "gpt-4") -> int:
         Estimated token count.
     """
     enc = encoding(model)
-    if enc is not None:
-        try:
-            return len(enc.encode(text))
-        except ValueError:  # the text contains a special token such as <|endoftext|>
-            pass
-    # Without tiktoken, offline before it has cached its vocabulary, or for text with
-    # a special token, estimate about 4 characters per token.
-    return len(text) // 4
+    if enc is None:
+        # Without tiktoken, or offline before it has cached its vocabulary.
+        return len(text) // 4
+    return len(enc.encode_ordinary(text))
 
 
 def estimate_messages_tokens(messages: list[Message], model: str = "gpt-4") -> int:
