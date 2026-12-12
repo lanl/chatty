@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
 ### Added
 
 - The offline wheelhouse carries tiktoken's `o200k_base` and `cl100k_base` vocabularies, so chat on an air-gapped install counts tokens with tiktoken instead of estimating. `scripts/build-wheelhouse.sh` downloads them from `openaipublic.blob.core.windows.net`, or warns if it can't, and `scripts/install-offline.sh` installs them in `.venv/share/chatty/tiktoken`. `chatty` reads vocabularies from `share/chatty/tiktoken` in its Python environment unless `TIKTOKEN_CACHE_DIR` is set, so other installations, such as a container image's virtual environment, can be seeded the same way. [Offline install](README.md#offline-air-gapped-hpc)
