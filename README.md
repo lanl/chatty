@@ -83,7 +83,7 @@ to reproduce the suite.
 
 ### Existing Python 3.14 on Linux
 
-Starting with laptop suite 2026.12.6, each release also publishes requirements files for installing the suite into a CPython 3.14 you already have on Linux x86_64 or arm64, such as a container image's system Python. Every line names a wheel URL and its SHA-256. pip downloads exactly the published wheels, needs no package index, and refuses a file that doesn't match. The wheels need glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. On Debian and Ubuntu, install `python3-venv` first.
+Starting with laptop suite 2026.12.6, each release also publishes requirements files for installing the suite into a CPython 3.14 you already have on Linux x86_64 or arm64, such as a container image's system Python. Every line names a wheel URL and its SHA-256. pip downloads exactly the published wheels, needs no package index, and refuses a file that doesn't match. The wheels need glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9, and the standard CPython 3.14 build rather than the free-threaded `python3.14t`. On Debian and Ubuntu, install `python3-venv` first.
 
 **Linux x86_64**
 

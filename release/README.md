@@ -42,7 +42,8 @@ today's package index is only part of cutting a **new** set.
    Update the application versions and full SHAs in `sources.json`. In `upgrade_from`,
    record the previous tag, manifest digest, and a README commit containing its published
    installer commands. Allocate a new
-   `laptop-YYYY.MM.N` tag and update the manifest link in the top-level README.
+   `laptop-YYYY.MM.N` tag and update the manifest link and both system-Python lock URLs
+   in the top-level README.
    If Python changes, update `.python-version`, the POSIX bootstrap's `python_version`, and the README version. Review the starter
    constraints against the upstream locks, especially the Windows FAISS and CPU
    Torch requirements. `SYSTEM_PYTHON` and the `-cp314` CPU Torch wheels in `prepare.py`
