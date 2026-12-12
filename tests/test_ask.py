@@ -1,6 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -518,30 +519,66 @@ def test_ask_reports_conditions_supplied_by_model(ask_demo: list[str]) -> None:
     ]
 
 
-@pytest.mark.parametrize(("offline", "expected_attempts"), [(True, 0), (False, 1)])
-def test_ask_cold_tokenizer_falls_back_once_per_prompt(
-    monkeypatch: pytest.MonkeyPatch, offline: bool, expected_attempts: int
+# About 0.75 tokens a character, so four characters a token undercounts it threefold.
+MEASUREMENTS = "7.3 ± 0.2 mg/L; "
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_ask_sizes_prompt_by_bytes_without_tiktoken_vocabulary(
+    monkeypatch: pytest.MonkeyPatch, offline: bool
 ) -> None:
+    """Whether or not offline mode is set, a vocabulary that can't load means a byte count."""
+    import tiktoken
+
     from chatty.config import Config
     from chatty.rag import answer
+    from chatty.rag.models import is_offline_mode
 
-    attempts = []
-
-    def cold_cache(*_args: object) -> int:
-        attempts.append(1)
-        raise OSError("Tokenizer assets unavailable")
-
-    monkeypatch.setattr(answer, "estimate_messages_tokens", cold_cache)
+    unreachable = MagicMock(side_effect=ConnectionError("unreachable"))
+    monkeypatch.setattr(tiktoken, "get_encoding", unreachable)
     if offline:
         monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    _, sources = answer._fit_messages(
+    assert is_offline_mode() is offline
+    window = 2048
+    budget = window - answer._response_allowance(window)
+    passage = MEASUREMENTS * 1000
+    fitted, sources = answer._fit_messages(
         Config(),
-        "Which gauge?",
-        [{"handle": "S1", "title": "Gauge", "text": "Field notes. " * 1000}],
-        2048,
+        "Which concentration?",
+        [{"handle": "S1", "title": "Assay", "text": passage}],
+        window,
     )
-    assert 0 < len(sources[0]["text"]) < 12000
-    assert len(attempts) == expected_attempts
+    kept = sources[0]["text"]
+    assert kept and passage.startswith(kept)
+    size = sum(len(m.content.encode()) + 4 for m in fitted)
+    # The longest passage prefix whose prompt fits at one token per byte.
+    assert size <= budget < size + len(passage[len(kept)].encode())
+    assert unreachable.call_count == (0 if offline else 1)
+
+
+def test_ask_counts_special_token_text_as_ordinary_text() -> None:
+    """A passage that contains <|endoftext|> is still sized with tiktoken."""
+    from chatty.config import Config
+    from chatty.core.tokenizer import encoding
+    from chatty.rag import answer
+
+    config = Config()
+    enc = encoding(config.model)
+    assert enc is not None
+    window = 2048
+    budget = window - answer._response_allowance(window)
+    passage = "<|endoftext|> " + MEASUREMENTS * 1000
+    fitted, sources = answer._fit_messages(
+        config,
+        "Which concentration?",
+        [{"handle": "S1", "title": "Assay", "text": passage}],
+        window,
+    )
+    assert sources[0]["text"].startswith("<|endoftext|> 7.3")
+    # The endpoint receives the marker as text, so count it as text.
+    assert sum(len(enc.encode_ordinary(m.content)) + 4 for m in fitted) <= budget
+    # More than a byte count would have kept.
+    assert sum(len(m.content.encode()) + 4 for m in fitted) > budget
 
 
 @pytest.mark.parametrize("text", ["状态", "状态描述"])

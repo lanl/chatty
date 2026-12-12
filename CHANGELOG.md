@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Without network access, Chatty tries to download each of tiktoken's vocabularies once per process instead of at every token count. tiktoken waits on that download with no time limit, so behind a firewall that drops packets, each count in chat, conversation compression and RAG passage budgets could take minutes. Now only the first count with each vocabulary can.
+- When tiktoken can't load its vocabulary, `chatty ask` and extractive answers again size their prompts at about one token per byte. Since 0.8.0, without network access they used about four characters per token unless `HF_HUB_OFFLINE` or `TRANSFORMERS_OFFLINE` was set, which could overflow a small model context. A passage or question containing a special token's text, such as `<|endoftext|>`, is now counted with tiktoken as ordinary text rather than at four characters per token.
 
 ## [0.8.0] - 2026-12-12
 

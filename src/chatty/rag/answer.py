@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -20,12 +20,15 @@ from chatty.client.openai_client import (
     OpenAIClient,
 )
 from chatty.config import Config
-from chatty.core.compression import estimate_messages_tokens
 from chatty.core.conversation import FALLBACK_CONTEXT_WINDOW
+from chatty.core.tokenizer import encoding
 from chatty.rag.coverage import expand_named_file, passage_id
 from chatty.rag.models import is_offline_mode
 from chatty.rag.retrieval import retrieve_passages
 from chatty.rag.verification import Claim, table_statement_measurement, verify_claims
+
+if TYPE_CHECKING:
+    from tiktoken import Encoding
 
 
 class CitedStatement(Claim):
@@ -60,19 +63,11 @@ def _fit_messages(
             prompt["correction"] = correction
         return [system, Message("user", json.dumps(prompt, ensure_ascii=False))]
 
-    use_tokenizer = not is_offline_mode()
+    enc = _prompt_encoding(config.model)
     budget = window - _response_allowance(window) - reserve
 
     def size(selected: list[dict[str, str]]) -> int:
-        nonlocal use_tokenizer
-        prompt = messages(selected)
-        if use_tokenizer:
-            try:
-                return estimate_messages_tokens(prompt, config.model)
-            except (OSError, ValueError):
-                use_tokenizer = False
-        # A conservative size without loading tokenizer assets.
-        return sum(len(m.content.encode()) + 4 for m in prompt)
+        return _prompt_tokens(messages(selected), enc)
 
     if size(sources) <= budget:
         return messages(sources), sources
@@ -109,7 +104,7 @@ def _fit_messages(
         first_size = size([first])
         if first_size > budget:
             # Several characters can form a single token cheaper than its first character.
-            prefix = fit_source(source, [], []) if use_tokenizer else None
+            prefix = fit_source(source, [], []) if enc is not None else None
             if prefix is None:
                 continue
             first = prefix
@@ -150,6 +145,25 @@ def _fit_messages(
 
 def _response_allowance(window: int) -> int:
     return min(2048, max(1, window // 4))
+
+
+def _prompt_encoding(model: str) -> Encoding | None:
+    """Return tiktoken's encoding to size prompts with, or None to size them by bytes."""
+    # Offline, don't start tiktoken's vocabulary download, which has no time limit.
+    return None if is_offline_mode() else encoding(model)
+
+
+def _prompt_tokens(prompt: list[Message], enc: Encoding | None) -> int:
+    """Size a prompt with tiktoken, or cautiously at one token per byte without it.
+
+    Text that looks like a special token, such as <|endoftext|>, is counted as the
+    ordinary text it is in a passage or question. Without the vocabulary, a byte
+    count keeps a small context from overflowing where four characters per token
+    could not.
+    """
+    if enc is None:
+        return sum(len(m.content.encode()) + 4 for m in prompt)
+    return sum(len(enc.encode_ordinary(m.content)) + 4 for m in prompt)
 
 
 def _response_format(shown: list[dict[str, str]]) -> dict[str, Any]:
