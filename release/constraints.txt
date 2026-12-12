@@ -1,7 +1,11 @@
 # Start new native resolutions with the versions exercised by the upstream locks.
 # The published manifest and requirements files pin the complete installation.
 sentence-transformers==3.4.1
-torch==2.6.0
+# Python 3.12 keeps the CPU Torch the installers were validated with. Torch 2.6
+# publishes no wheels for 3.14, so the system-Python locks use the first release
+# LitKit locks there.
+torch==2.6.0; python_version < "3.13"
+torch==2.15.0; python_version >= "3.13"
 transformers==4.57.1
 textual==7.3.0
 typer==0.21.1

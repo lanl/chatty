@@ -1,6 +1,7 @@
 # Laptop suite releases
 
-Chatty hosts the three application wheels, four platform-specific pip requirements files, the JSON
+Chatty hosts the three application wheels, six pip requirements files (one for each installer
+platform, plus two for an existing CPython 3.14 on Linux x86_64 and arm64), the JSON
 manifest, the self-contained installers (`install.sh`, `install.ps1`) and runner
 evidence together. A suite tag such as `laptop-2026.11.1`
 identifies one set of bytes independently of the three Python package versions.
@@ -41,21 +42,26 @@ today's package index is only part of cutting a **new** set.
    Update the application versions and full SHAs in `sources.json`. In `upgrade_from`,
    record the previous tag, manifest digest, and a README commit containing its published
    installer commands. Allocate a new
-   `laptop-YYYY.MM.N` tag and update the manifest link in the top-level README.
+   `laptop-YYYY.MM.N` tag and update the manifest link and both system-Python lock URLs
+   in the top-level README.
    If Python changes, update `.python-version`, the POSIX bootstrap's `python_version`, and the README version. Review the starter
    constraints against the upstream locks, especially the Windows FAISS and CPU
-   Torch requirements.
+   Torch requirements. `SYSTEM_PYTHON` and the `-cp314` CPU Torch wheels in `prepare.py`
+   set the system-Python locks; keep `SYSTEM_PYTHON` equal to the `python` entries in
+   the preparation workflow.
 2. Run **Prepare laptop release** on the release branch. It runs on PRs that
    change the build inputs and can also be dispatched after the workflow lands
    on main. Linux builds the wheels once. Native runners for Linux x86_64, Linux arm64, macOS arm64 and Windows x64 resolve from
    those wheels with binary-only pip. Linux uses the SHA-256-pinned CPU Torch wheels from PyTorch.
-   Check that the locked manylinux wheel tags support the glibc minimum in the installer and README.
-   The assemble job checks all four reports
+   Two more Linux jobs resolve with CPython `SYSTEM_PYTHON` for the system-Python locks
+   (`linux-x86_64-cp314.txt`, `linux-arm64-cp314.txt`).
+   Check that the locked manylinux wheel tags support the glibc minimums in the installer and README.
+   The assemble job checks all six reports
    against the built wheels and emits `laptop-release`.
 3. Download that artifact to a new directory. Set the suite tag and manifest
    SHA-256 in `release/install.sh` and `release/install.ps1` (and update uv's
    version and archive SHA-256 if changing uv). Record the manifest digest in
-   `release/manifest.sha256` and stage the ten files (wheels, locks, manifest,
+   `release/manifest.sha256` and stage the twelve files (wheels, six locks, manifest,
    and both installers) together as a public GitHub prerelease so the native
    verification jobs can use the advertised tag URLs. The following commands
    use Bash with `prepare_run` set to the successful Actions run ID:
@@ -94,6 +100,13 @@ today's package index is only part of cutting a **new** set.
    manifest marker to exercise upgrade and data preservation. Evidence identifies this fixture.
    Future releases use the published baseline once it contains the target. All four jobs retain their logs
    as Actions artifacts on failure.
+   Two more jobs check the system-Python locks. On Linux x86_64 and arm64, each runs the
+   README's commands for its lock in Ubuntu 26.04's own `python3` in a container. It checks
+   every installed version against the manifest, runs `pip check` and the three CLIs, and
+   downloads the embedding models into the `HF_HOME` the README names. It then disconnects
+   the container's network, checks that the network is unreachable, and runs the Torch,
+   FAISS and LitKit import probe and the bundled-example check (exact and semantic
+   retrieval, a quotation check and an index update).
 
 5. Add release notes to the prerelease with the installer instructions, quickstart,
    manifest digest, source revisions and preparation run URL. Review the release PR
@@ -104,10 +117,11 @@ today's package index is only part of cutting a **new** set.
    gh workflow run laptop-verify.yml -R lanl/chatty --ref main -f promote=true
    ```
 
-   The promotion job runs after the Linux rebuild and all four native verifiers pass.
+   The promotion job runs after the Linux rebuild, all four native verifiers and both
+   system-Python checks pass.
    It checks the public asset digests (wheels, locks, manifest, and both
    `install.sh` and `install.ps1`) against the manifest and repository files,
-   and checks the four evidence files against this run before attaching them and
+   and checks the six evidence files against this run before attaching them and
    marking the suite as latest.
    Monitor the workflow through promotion and confirm the resulting release.
 

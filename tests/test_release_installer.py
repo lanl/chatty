@@ -916,6 +916,22 @@ def test_promote_checks_published_installer_digests(
             }
             for target in ("macos-arm64", "windows-x64", "linux-x86_64", "linux-arm64")
         },
+        "system_python": {
+            "python": "3.14.4",
+            "platforms": {
+                target: {
+                    "requirements": {
+                        "url": f"{base}/{target}-cp314.txt",
+                        "sha256": _sha256(f"req-{target}-cp314".encode()),
+                    },
+                    "packages": {
+                        name: {"version": info["version"]}
+                        for name, info in sources["projects"].items()
+                    },
+                }
+                for target in ("linux-x86_64", "linux-arm64")
+            },
+        },
     }
     manifest_bytes = json.dumps(manifest).encode("utf-8")
     manifest_sha = _sha256(manifest_bytes)
@@ -953,12 +969,30 @@ def test_promote_checks_published_installer_digests(
         p = evidence_dir / f"{target}.evidence.json"
         p.write_text(json.dumps(rec), encoding="utf-8")
         evidence_digests[p.name] = _sha256(p.read_bytes())
+    for target, lock in manifest["system_python"]["platforms"].items():
+        rec = {
+            "run": f"https://github.com/{repo}/actions/runs/{run_id}",
+            "workflow_revision": sha,
+            "platform": target,
+            "lock": f"{target}-cp314",
+            "python": "3.14.4",
+            "manifest_sha256": manifest_sha,
+            "packages": lock["packages"],
+            "requirements_sha256": lock["requirements"]["sha256"],
+            "offline_example": "passed",
+        }
+        p = evidence_dir / f"{target}-cp314.evidence.json"
+        p.write_text(json.dumps(rec), encoding="utf-8")
+        evidence_digests[p.name] = _sha256(p.read_bytes())
 
     def build_assets(*, include_installers: bool, tamper_sh: bool = False) -> list[dict[str, str]]:
         assets_map: dict[str, str] = {"manifest.json": manifest_sha}
         for proj in manifest["projects"].values():
             assets_map[proj["url"].rsplit("/", 1)[1]] = proj["sha256"]
-        for plat in manifest["platforms"].values():
+        for plat in [
+            *manifest["platforms"].values(),
+            *manifest["system_python"]["platforms"].values(),
+        ]:
             assets_map[plat["requirements"]["url"].rsplit("/", 1)[1]] = plat["requirements"][
                 "sha256"
             ]
@@ -1011,6 +1045,26 @@ def test_promote_checks_published_installer_digests(
     with pytest.raises(ValueError, match="install.sh"):
         promote_mod.promote(evidence_dir)
 
+    # Case 2b: A system-Python lock missing from the public release must be rejected
+    monkeypatch.setattr(
+        promote_mod.subprocess,
+        "check_output",
+        lambda *_a, **_kw: json.dumps(
+            {
+                "isDraft": False,
+                "isPrerelease": True,
+                "body": "Notes",
+                "assets": [
+                    asset
+                    for asset in build_assets(include_installers=True)
+                    if asset["name"] != "linux-arm64-cp314.txt"
+                ],
+            }
+        ).encode(),
+    )
+    with pytest.raises(ValueError, match="linux-arm64-cp314.txt"):
+        promote_mod.promote(evidence_dir)
+
     # Case 3: Matching install.sh & install.ps1 assets succeed end-to-end
     view_calls = 0
 
@@ -1035,6 +1089,16 @@ def test_promote_checks_published_installer_digests(
     with pytest.raises(FileNotFoundError, match="linux-arm64"):
         promote_mod.promote(evidence_dir)
     arm.write_bytes(original)
+    # The system-Python locks need offline evidence from Python 3.14 itself.
+    system = evidence_dir / "linux-arm64-cp314.evidence.json"
+    original = system.read_bytes()
+    system.unlink()
+    with pytest.raises(FileNotFoundError, match="linux-arm64-cp314"):
+        promote_mod.promote(evidence_dir)
+    system.write_text(json.dumps({**json.loads(original), "python": "3.12.12"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="did not run Python 3.14"):
+        promote_mod.promote(evidence_dir)
+    system.write_bytes(original)
     view_calls = 0
     promote_mod.promote(evidence_dir)
     assert len(run_calls) == 2
@@ -1100,3 +1164,96 @@ def test_indexing_suites_resolve_pdf_and_ocr_extras_from_local_wheels(tmp_path: 
         f"text-fetch[docling,ocr-macos] @ {wheel_path(tmp_path, 'text-fetch').as_uri()}"
         in suite_roots(tmp_path)
     )
+
+
+def _load_release_module(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(f"release_{name}", RELEASE_DIR / f"{name}.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_assemble_publishes_system_python_locks(tmp_path: Path) -> None:
+    prepare = _load_release_module("prepare")
+    projects = prepare.SOURCES["projects"]
+    rows = {}
+    for name in projects:
+        wheel = prepare.wheel_path(tmp_path, name)
+        wheel.write_bytes(f"wheel-{name}".encode())
+        rows[name] = {
+            "version": projects[name]["version"],
+            "url": f"{prepare.BASE}/{wheel.name}",
+            "sha256": _sha256(wheel.read_bytes()),
+        }
+    names = [*prepare.PLATFORMS.values()]
+    names += [target + prepare.SYSTEM_SUFFIX for target in prepare.SYSTEM_TARGETS]
+    for lock in names:
+        numpy = {
+            "version": lock,
+            "url": f"https://files.pythonhosted.org/{lock}.whl",
+            "sha256": "0" * 64,
+        }
+        (tmp_path / f"{lock}.json").write_text(json.dumps({**rows, "numpy": numpy}))
+
+    prepare.assemble(tmp_path)
+
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    system = manifest["system_python"]
+    assert system["python"] == prepare.SYSTEM_PYTHON
+    assert sorted(system["platforms"]) == sorted(prepare.SYSTEM_TARGETS)
+    for target, lock in system["platforms"].items():
+        txt = tmp_path / f"{target}-cp314.txt"
+        assert lock["requirements"] == {
+            "url": f"{prepare.BASE}/{txt.name}",
+            "sha256": _sha256(txt.read_bytes()),
+        }
+        assert lock["packages"]["numpy"]["version"] == f"{target}-cp314"
+        lines = txt.read_text().splitlines()
+        assert (
+            f"chatty[rag] @ {rows['chatty']['url']} --hash=sha256:{rows['chatty']['sha256']}"
+            in lines
+        )
+    # The installer platforms keep their own locks, separate from the system-Python ones.
+    assert manifest["platforms"]["linux-arm64"]["packages"]["numpy"]["version"] == "linux-arm64"
+
+    (tmp_path / "linux-arm64-cp314.json").write_text(json.dumps({**rows, "chatty": rows["litkit"]}))
+    with pytest.raises(ValueError, match="linux-arm64-cp314 resolved a different chatty wheel"):
+        prepare.assemble(tmp_path)
+
+
+def test_system_python_resolution_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    prepare = _load_release_module("prepare")
+
+    def interpreter(system: str, machine: str, version: str) -> None:
+        monkeypatch.setattr(prepare.platform, "system", lambda: system)
+        monkeypatch.setattr(prepare.platform, "machine", lambda: machine)
+        monkeypatch.setattr(prepare.platform, "python_version", lambda: version)
+
+    interpreter("Linux", "aarch64", prepare.PYTHON)
+    assert prepare.lock_name() == "linux-arm64"
+    interpreter("Linux", "aarch64", prepare.SYSTEM_PYTHON)
+    assert prepare.lock_name() == "linux-arm64-cp314"
+    assert "linux-arm64-cp314" in prepare.TORCH_CPU and "linux-x86_64-cp314" in prepare.TORCH_CPU
+    interpreter("Darwin", "arm64", prepare.SYSTEM_PYTHON)
+    with pytest.raises(ValueError, match="No release lock"):
+        prepare.lock_name()
+
+
+def test_readme_system_python_commands_install_the_release_locks() -> None:
+    sources = json.loads((RELEASE_DIR / "sources.json").read_text(encoding="utf-8"))
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    sys.path.insert(0, str(RELEASE_DIR))
+    try:
+        verify_system = _load_release_module("verify_system")
+    finally:
+        sys.path.remove(str(RELEASE_DIR))
+    base = f"https://github.com/lanl/chatty/releases/download/{sources['tag']}"
+    for target in ("linux-x86_64", "linux-arm64"):
+        command = verify_system.system_command(readme, target)
+        assert re.findall(r"https?://\S+", command) == [f"{base}/{target}-cp314.txt"]
+        assert {"--no-index", "--no-deps", "--require-hashes"} <= set(command.split())
+    with pytest.raises(ValueError, match="windows-x64"):
+        verify_system.system_command(readme, "windows-x64")
+    # Release verification puts the models where the README tells an image build to.
+    assert f"export HF_HOME={verify_system.MODELS}\nchatty models --download\n" in readme

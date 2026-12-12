@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
+### Added
+
+- Laptop suite 2026.12.6 ships this release, with the changes in 0.8.0, which no released suite contained. The suite also publishes requirements files for installing it into an existing CPython 3.14 on Linux x86_64 and arm64, such as a container image's Python; see "Existing Python 3.14 on Linux" in the README.
+- The offline wheelhouse carries tiktoken's `o200k_base` and `cl100k_base` vocabularies, so chat on an air-gapped install counts tokens with tiktoken instead of estimating. `scripts/build-wheelhouse.sh` downloads them from `openaipublic.blob.core.windows.net`, or warns if it can't, and `scripts/install-offline.sh` installs them in `.venv/share/chatty/tiktoken`. `chatty` reads vocabularies from `share/chatty/tiktoken` in its Python environment unless `TIKTOKEN_CACHE_DIR` is set, so other installations, such as a container image's virtual environment, can be seeded the same way. [Offline install](README.md#offline-air-gapped-hpc)
+
 ### Fixed
 
 - Without network access, Chatty tries to download each of tiktoken's vocabularies once per process instead of at every token count. tiktoken waits on that download with no time limit, so behind a firewall that drops packets, each count in chat, conversation compression and RAG passage budgets could take minutes. Now only the first count with each vocabulary can.

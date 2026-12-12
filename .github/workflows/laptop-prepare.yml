@@ -45,6 +45,9 @@ jobs:
           - {os: windows-2022, target: windows-x64}
           - {os: ubuntu-24.04, target: linux-x86_64}
           - {os: ubuntu-24.04-arm, target: linux-arm64}
+          # Locks for an existing CPython 3.14, at prepare.py's SYSTEM_PYTHON.
+          - {os: ubuntu-24.04, target: linux-x86_64-cp314, python: 3.14.4}
+          - {os: ubuntu-24.04-arm, target: linux-arm64-cp314, python: 3.14.4}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -57,7 +60,7 @@ jobs:
           name: suite-wheels
           path: dist
       - working-directory: release
-        run: uv run --no-project --isolated --managed-python --with pip==25.3 python prepare.py resolve ../dist
+        run: uv run --no-project --isolated --managed-python ${{ matrix.python && format('--python {0}', matrix.python) || '' }} --with pip==25.3 python prepare.py resolve ../dist
       - uses: actions/upload-artifact@v7
         with:
           name: resolution-${{ matrix.target }}

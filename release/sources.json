@@ -1,13 +1,13 @@
 {
-  "tag": "laptop-2026.12.5",
+  "tag": "laptop-2026.12.6",
   "upgrade_from": {
-    "tag": "laptop-2026.12.4",
-    "instructions_revision": "b0535bf7f8a3de8a0828382ac2dcfe06d7864646",
-    "manifest_sha256": "0a9f8784201d0788f34a0c34dfa652e44220a3c382ec902a909748c2479db604"
+    "tag": "laptop-2026.12.5",
+    "instructions_revision": "2d853eb79892c0ea20a2404021cb5a64bac762c7",
+    "manifest_sha256": "9f87e9676090ff2c8963e078541bb50795c42ee57be8e816e59ca78dd367f302"
   },
   "projects": {
-    "chatty": {"version": "0.7.0", "revision": "64c9a2fc1274b1907cdcec63b659a15c424c8c2e"},
-    "text-fetch": {"version": "0.5.0", "revision": "685ee8bc7f8178b035000cd7eb052726410dd2ce"},
-    "litkit": {"version": "0.5.0", "revision": "3b6ee3ac074fc2440db92e5bef6e8a9ea572f340"}
+    "chatty": {"version": "0.9.0", "revision": "3cd13f61c1bf9a6fe0499fa93d7d7a7861759622"},
+    "text-fetch": {"version": "0.6.0", "revision": "1594c23aad887cb81b9085839d9e840787abe0a0"},
+    "litkit": {"version": "0.6.0", "revision": "ade1f8af6140a84fcca51b6f4a1d0f2c963c065b"}
   }
 }
