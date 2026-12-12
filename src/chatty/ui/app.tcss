@@ -148,6 +148,11 @@ MessageWidget {
     margin-bottom: 1;
 }
 
+/* Passages were found but none fit the context window */
+.citations-notice {
+    color: $warning;
+}
+
 /* Query rewriting collapsible - shows how query was transformed for retrieval */
 .query-rewritten {
     margin-bottom: 1;

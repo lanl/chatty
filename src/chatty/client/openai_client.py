@@ -62,8 +62,11 @@ Basic non-streaming chat:
 
 Streaming chat with token-by-token display:
 
-    >>> async for token in await client.chat(messages, stream=True):
+    >>> stream = await client.chat(messages, stream=True)
+    >>> async for token in stream:
     ...     print(token, end="", flush=True)
+    >>> stream.usage  # The endpoint's token counts, if it reported them
+    {"prompt_tokens": 20, "completion_tokens": 9, "total_tokens": 29}
 
 Cancellation during streaming (e.g., user presses Esc):
 
@@ -108,7 +111,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -198,6 +201,30 @@ class AssistantMessage:
     usage: dict[str, int] | None = None
 
 
+class ChatStream(AsyncIterator[str]):
+    """The text of a streamed reply, token by token.
+
+    Once the stream ends, usage holds the token counts the endpoint reported for the
+    request, or None if it reported none.
+    """
+
+    def __init__(self, items: AsyncGenerator[str | dict[str, int], None]) -> None:
+        """Wrap a generator of text and usage reports."""
+        self._items = items
+        self.usage: dict[str, int] | None = None
+
+    async def __anext__(self) -> str:
+        while True:
+            item = await anext(self._items)
+            if isinstance(item, str):
+                return item
+            self.usage = item
+
+    async def aclose(self) -> None:
+        """Close the response early."""
+        await self._items.aclose()
+
+
 def model_context_length(metadata: dict[str, Any], model: str) -> int | None:
     """Read the selected model's token limit from an OpenAI-compatible /models response."""
     for entry in metadata.get("data", []):
@@ -231,6 +258,7 @@ class OpenAIClient:
         """Initialize the client with configuration."""
         self.config = config
         self._token_parameter = "max_tokens"
+        self._stream_usage = True
         self._client: httpx.AsyncClient | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -426,7 +454,7 @@ class OpenAIClient:
         self,
         messages: list[Message],
         stream: bool = True,
-    ) -> AssistantMessage | AsyncIterator[str]:
+    ) -> AssistantMessage | ChatStream:
         """Send a chat completion request.
 
         Args:
@@ -435,10 +463,10 @@ class OpenAIClient:
 
         Returns:
             If stream=False: AssistantMessage with complete response
-            If stream=True: AsyncIterator yielding tokens
+            If stream=True: ChatStream yielding tokens, with usage once it ends
         """
         if stream:
-            return self._chat_stream(messages)
+            return ChatStream(self._chat_stream(messages))
         return await self.complete(messages)
 
     async def complete(
@@ -484,54 +512,85 @@ class OpenAIClient:
             usage=data.get("usage"),
         )
 
-    async def _chat_stream(self, messages: list[Message]) -> AsyncIterator[str]:
+    async def _chat_stream(
+        self, messages: list[Message]
+    ) -> AsyncGenerator[str | dict[str, int], None]:
         """Streaming chat completion with proper cancellation.
 
         Uses httpx-sse for SSE parsing. The async context manager ensures
         proper cleanup on cancellation (e.g., user presses Esc).
 
+        Streamed chunks carry no token usage unless the request asks for it with
+        stream_options. Not every endpoint takes that option, and not every one that
+        rejects it says so, so a request it fails with 400 or 422 is sent once more
+        without it. If that succeeds, this client stops sending it.
+
         Yields:
-            Token strings as they arrive
+            Token strings as they arrive, and the endpoint's usage report if it sends one
         """
         client = await self._get_client()
         url = f"{self.config.base_url}/chat/completions"
         payload = self._build_payload(messages, stream=True)
+        if self._stream_usage:
+            payload["stream_options"] = {"include_usage": True}
         headers = self._get_headers()
+        retried_without_usage = False
 
-        async with httpx_sse.aconnect_sse(
-            client, "POST", url, json=payload, headers=headers, timeout=self._generation_timeout()
-        ) as event_source:
-            # Check for errors before streaming
-            if event_source.response.status_code == 401:
-                raise AuthenticationError("Invalid API key. Check OPENAI_API_KEY or api_key_file.")
-            if event_source.response.status_code == 403:
-                raise AuthenticationError("API key does not have access to this endpoint.")
-            if event_source.response.status_code >= 400:
-                # Read error body
-                await event_source.response.aread()
-                try:
-                    error_data = event_source.response.json()
-                    error_msg = error_data.get("error", {}).get(
-                        "message", event_source.response.text[:200]
+        while True:
+            async with httpx_sse.aconnect_sse(
+                client,
+                "POST",
+                url,
+                json=payload,
+                headers=headers,
+                timeout=self._generation_timeout(),
+            ) as event_source:
+                response = event_source.response
+                # Check for errors before streaming
+                if response.status_code == 401:
+                    raise AuthenticationError(
+                        "Invalid API key. Check OPENAI_API_KEY or api_key_file."
                     )
-                except Exception:
-                    error_msg = event_source.response.text[:200]
-                raise APIError(f"API error {event_source.response.status_code}: {error_msg}")
+                if response.status_code == 403:
+                    raise AuthenticationError("API key does not have access to this endpoint.")
+                if response.status_code >= 400:
+                    # Read error body
+                    await response.aread()
+                    if response.status_code in (400, 422) and "stream_options" in payload:
+                        del payload["stream_options"]
+                        retried_without_usage = True
+                        continue
+                    try:
+                        error_data = response.json()
+                        error_msg = error_data.get("error", {}).get("message", response.text[:200])
+                    except Exception:
+                        error_msg = response.text[:200]
+                    raise APIError(f"API error {response.status_code}: {error_msg}")
+                if retried_without_usage:
+                    self._stream_usage = False
 
-            # Stream SSE events
-            async for sse in event_source.aiter_sse():
-                if sse.data == "[DONE]":
-                    break
+                # Stream SSE events
+                async for sse in event_source.aiter_sse():
+                    if sse.data == "[DONE]":
+                        break
 
-                try:
-                    chunk = json.loads(sse.data)
-                    delta = chunk.get("choices", [{}])[0].get("delta", {})
-                    content = delta.get("content", "")
-                    if content:
+                    try:
+                        chunk = json.loads(sse.data)
+                    except json.JSONDecodeError:
+                        # Skip malformed chunks
+                        continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    # With include_usage, the last chunk reports usage and has no choices.
+                    usage = chunk.get("usage")
+                    if isinstance(usage, dict) and type(usage.get("total_tokens")) is int:
+                        yield usage
+                    choices = chunk.get("choices") or [{}]
+                    delta = choices[0].get("delta") or {}
+                    content = delta.get("content")
+                    if isinstance(content, str) and content:
                         yield content
-                except json.JSONDecodeError:
-                    # Skip malformed chunks
-                    continue
+                return
 
     async def models(self) -> list[str]:
         """List available models."""

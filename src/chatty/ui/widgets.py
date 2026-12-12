@@ -578,7 +578,8 @@ class CitationsWidget(Static):
 
     Renders a bibliography-style list of sources used to inform the response.
     Shows title, PubMed/PMC links (if available), and snippet preview.
-    Long lists (>5 sources) are collapsed by default.
+    Long lists (>5 sources) are collapsed by default. When retrieval found
+    passages but none fit the context window, says so and suggests making room.
 
     When the query was rewritten for retrieval, displays a line showing
     the transformation (e.g., "🔍 Query: X → Y").
@@ -586,6 +587,7 @@ class CitationsWidget(Static):
     CSS Classes:
         .citations-container: Main container
         .citations-header: Header line ("📚 Sources (N)")
+        .citations-notice: Why passages that were found didn't fit
         .query-rewritten: Query transformation line
         .citation: Individual citation entry
         .citation-title: Paper title
@@ -597,6 +599,11 @@ class CitationsWidget(Static):
     """
 
     COLLAPSED_THRESHOLD = 5
+    NONE_FIT_NOTICE = (
+        "Passages were found, but none fit in the context window this conversation "
+        "leaves, so this reply cites none. Press Ctrl+J to compress the conversation "
+        "or Ctrl+N to start a new one."
+    )
 
     def __init__(
         self,
@@ -628,6 +635,9 @@ class CitationsWidget(Static):
     def compose(self) -> ComposeResult:
         """Compose the citations display."""
         if not self._sources:
+            if self._chunk_count:
+                yield Static("📚 No sources", classes="citations-header")
+                yield Static(self.NONE_FIT_NOTICE, classes="citations-notice")
             return
 
         # Build header with retrieval stats
@@ -728,17 +738,17 @@ class CitationsWidget(Static):
     ) -> CitationsWidget | None:
         """Create CitationsWidget from RAGMetadata.
 
-        Factory method to create widget from metadata, returning None
-        if there are no sources to display.
+        Factory method to create widget from metadata. Passages that were found
+        but didn't fit the token budget are reported in place of sources.
 
         Args:
             metadata: RAGMetadata object with sources and retrieval info.
             original_query: The user's original query text.
 
         Returns:
-            CitationsWidget instance, or None if no sources.
+            CitationsWidget instance, or None if retrieval found nothing.
         """
-        if not metadata or not metadata.sources:
+        if not metadata or not (metadata.sources or metadata.none_fit):
             return None
 
         return cls(

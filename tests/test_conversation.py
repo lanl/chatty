@@ -52,6 +52,17 @@ def test_add_assistant_message_usage_without_total() -> None:
     assert conv.server_reported_tokens is None
 
 
+@pytest.mark.parametrize("usage", [None, {"prompt_tokens": 50}, {"total_tokens": "150"}])
+def test_reply_without_a_count_clears_the_previous_one(usage: dict[str, int] | None) -> None:
+    """The last request's count no longer covers a history that grew without one."""
+    conv = Conversation()
+    conv.add_assistant_message("First", usage={"total_tokens": 150})
+    conv.add_user_message("Next")
+    conv.add_assistant_message("Second", usage=usage)
+
+    assert conv.server_reported_tokens is None
+
+
 def test_add_system_message() -> None:
     """Test adding a system message."""
     conv = Conversation()

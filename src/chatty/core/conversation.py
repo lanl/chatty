@@ -42,12 +42,16 @@ class Conversation:
     def add_assistant_message(
         self, content: str, usage: dict[str, int] | None = None, *, citation_turn: int | None = None
     ) -> None:
-        """Add an assistant message to the conversation."""
+        """Add an assistant message, with the endpoint's token count for its request if any.
+
+        A reply without a count clears the previous request's, which no longer covers
+        the history.
+        """
         self.messages.append(
             Message(role="assistant", content=content, citation_turn=citation_turn)
         )
-        if usage and "total_tokens" in usage:
-            self.server_reported_tokens = usage["total_tokens"]
+        total = (usage or {}).get("total_tokens")
+        self.server_reported_tokens = total if type(total) is int else None
 
     def add_system_message(self, content: str, *, citation_turn: int | None = None) -> None:
         """Add a system message to the conversation."""

@@ -2,13 +2,19 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from chatty.client.openai_client import AssistantMessage, ChattyClientError, Message, OpenAIClient
+from chatty.client.openai_client import (
+    AssistantMessage,
+    ChatStream,
+    ChattyClientError,
+    Message,
+    OpenAIClient,
+)
 from chatty.config import Config, ConfigWithSources
 from chatty.core.session import Session, SessionMetadata, save_session
 from chatty.rag.litkit_provider import LitkitProvider, RetrievedChunk
@@ -47,14 +53,14 @@ def prompts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         _client: OpenAIClient,
         messages: list[Message],
         stream: bool = True,
-    ) -> AssistantMessage | AsyncIterator[str]:
+    ) -> AssistantMessage | ChatStream:
         prompts.append(messages[-1].content)
         content = f"Reply {len(prompts)}"
 
-        async def tokens() -> AsyncIterator[str]:
+        async def tokens() -> AsyncGenerator[str, None]:
             yield content
 
-        return tokens() if stream else AssistantMessage(content)
+        return ChatStream(tokens()) if stream else AssistantMessage(content)
 
     monkeypatch.setattr(OpenAIClient, "chat", chat)
     return prompts
@@ -157,13 +163,13 @@ async def test_failed_regeneration_leaves_original_reply_available(
         log = app.query_one(ChatLog)
         sources = log.query_one(CitationsWidget)
 
-        async def partial_stream() -> AsyncIterator[str]:
+        async def partial_stream() -> AsyncGenerator[str, None]:
             yield "Partial replacement"
             raise ChattyClientError("test failure")
 
-        async def failed(*_args: object, **_kwargs: object) -> AsyncIterator[str]:
+        async def failed(*_args: object, **_kwargs: object) -> ChatStream:
             if stream:
-                return partial_stream()
+                return ChatStream(partial_stream())
             raise ChattyClientError("test failure")
 
         with monkeypatch.context() as failure:

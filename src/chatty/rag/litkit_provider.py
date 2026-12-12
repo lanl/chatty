@@ -384,8 +384,12 @@ class LitkitProvider:
     def _estimate_conversation_tokens(self, conversation: Conversation) -> int:
         """Estimate total tokens used by conversation messages.
 
-        Uses server-reported tokens if available, otherwise counts each message with
-        _estimate_tokens.
+        Counts each message with _estimate_tokens. The endpoint's count for the last
+        request, when it reported one, is exact for its model but also covers that
+        turn's passages and any reasoning tokens, which the history doesn't keep, so
+        it can only overstate the history. So can a byte count, used without
+        tiktoken's vocabulary. With the vocabulary, the cl100k_base count is the one
+        streamed replies always relied on. The smaller of the two counts is used.
 
         Args:
             conversation: The conversation to estimate tokens for.
@@ -393,17 +397,14 @@ class LitkitProvider:
         Returns:
             Estimated token count for all messages.
         """
-        # Use server-reported tokens if available
-        if conversation.server_reported_tokens is not None:
-            return conversation.server_reported_tokens
-
-        # Otherwise estimate from message contents
         total = 0
         for msg in conversation.messages:
             total += self._estimate_tokens(msg.content)
             # Add overhead for message structure (role, etc.)
             total += 4  # Approximate overhead per message
 
+        if conversation.server_reported_tokens is not None:
+            return min(total, conversation.server_reported_tokens)
         return total
 
     def _deduplicate_chunks(self, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:

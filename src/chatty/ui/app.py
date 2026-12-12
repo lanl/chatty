@@ -1007,6 +1007,7 @@ class ChatApp(App[None]):
         # Restore pre-compression state
         self._cancel_pending_reply()
         self.conversation.messages = list(self._pre_compression_state)
+        self.conversation.server_reported_tokens = None
 
         # Clear undo state (single level only)
         self._pre_compression_state = None
