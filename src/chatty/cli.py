@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import sqlite3
+import sys
 import tarfile
 import tomllib
 from enum import Enum
@@ -171,6 +172,18 @@ def _is_offline_exc(exc: BaseException) -> bool:
     return isinstance(exc, OfflineModeError) or isinstance(exc.__cause__, OfflineModeError)
 
 
+def _use_installed_tiktoken_vocabularies() -> None:
+    """Point tiktoken at vocabularies installed with this environment.
+
+    scripts/install-offline.sh puts them in <prefix>/share/chatty/tiktoken, so token
+    counts need no network. TIKTOKEN_CACHE_DIR, or tiktoken's older
+    DATA_GYM_CACHE_DIR, takes precedence.
+    """
+    installed = Path(sys.prefix, "share", "chatty", "tiktoken")
+    if not {"TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR"} & os.environ.keys() and installed.is_dir():
+        os.environ["TIKTOKEN_CACHE_DIR"] = str(installed)
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
@@ -187,6 +200,7 @@ def main(
 ) -> None:
     """Handle global CLI options."""
     del version  # The eager callback handles --version.
+    _use_installed_tiktoken_vocabularies()
     if os.name == "posix":
         previous = os.umask(0o077)
         ctx.call_on_close(lambda: os.umask(previous))
@@ -1379,7 +1393,6 @@ def corpus_graph(
         emit_json(data)
         return
     import csv
-    import sys
 
     writer = csv.DictWriter(
         sys.stdout, fieldnames=["citing", "cited", "in_corpus", "origin"], lineterminator="\n"

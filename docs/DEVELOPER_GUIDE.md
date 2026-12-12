@@ -406,6 +406,9 @@ wheels, and builds the Chatty wheel from the checkout. Each generation contains 
 updates `wheelhouse/current` when the new generation is ready. You can remove
 older bundle directories once their installs finish.
 The optional LitKit and RAG extras are outside this bundle.
+The build also downloads tiktoken's `o200k_base` and `cl100k_base` vocabularies
+from `openaipublic.blob.core.windows.net` into the bundle's `tiktoken/` folder. If
+it can't reach that host, it warns and leaves them out.
 
 Transfer the entire `wheelhouse/` directory and `scripts/install-offline.sh`, keeping those paths
 under the same parent directory. On the target run:
@@ -417,7 +420,9 @@ under the same parent directory. On the target run:
 ```
 
 The installer creates or reuses `.venv` under that parent directory. It reads
-packages exclusively from the transferred bundle.
+packages exclusively from the transferred bundle. It copies the vocabularies to
+`.venv/share/chatty/tiktoken`, where `chatty` finds them unless `TIKTOKEN_CACHE_DIR`
+is set.
 
 ---
 

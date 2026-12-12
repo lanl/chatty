@@ -168,6 +168,42 @@ class TestPrintConfigDetailed:
         assert "timeout_s: 120 (from: env:CHATTY_TIMEOUT)" in output
 
 
+@pytest.mark.parametrize(
+    ("preset", "installed", "expected"),
+    [
+        ({}, True, "installed"),
+        ({}, False, None),
+        ({"TIKTOKEN_CACHE_DIR": "/elsewhere"}, True, "/elsewhere"),
+        ({"DATA_GYM_CACHE_DIR": "/elsewhere"}, True, None),
+    ],
+)
+def test_cli_reads_tiktoken_vocabularies_installed_with_chatty(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    preset: dict[str, str],
+    installed: bool,
+    expected: str | None,
+) -> None:
+    """scripts/install-offline.sh puts the vocabularies in <prefix>/share/chatty/tiktoken."""
+    vocabularies = tmp_path / "share" / "chatty" / "tiktoken"
+    if installed:
+        vocabularies.mkdir(parents=True)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    for name in ("TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR"):
+        # Set before deleting, so monkeypatch also undoes what the CLI sets.
+        monkeypatch.setenv(name, preset.get(name, ""))
+        if name not in preset:
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://test.example.com/v1")
+
+    result = runner.invoke(app, ["print-config"])
+
+    assert result.exit_code == 0, result.output
+    if expected == "installed":
+        expected = str(vocabularies)
+    assert os.environ.get("TIKTOKEN_CACHE_DIR") == expected
+
+
 class TestChatCommand:
     """Test chat command paths."""
 
