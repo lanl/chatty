@@ -22,17 +22,17 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.ps1)))
 ```
 
-The 2026.12.5 installer supplies Chatty 0.7.0, text-fetch 0.5.0 and LitKit 0.5.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
+The 2026.12.6 installer supplies Chatty 0.9.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
 
 ```sh
 chatty corpus create demo --example
@@ -63,12 +63,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/a356bb2a68cc543739ca882e29a5d3328b921d2f/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
@@ -77,9 +77,52 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.12.5 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.5/manifest.json)
+The [laptop-2026.12.6 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
+
+### Existing Python 3.14 on Linux
+
+Starting with laptop suite 2026.12.6, each release also publishes requirements files for installing the suite into a CPython 3.14 you already have on Linux x86_64 or arm64, such as a container image's system Python. Every line names a wheel URL and its SHA-256. pip downloads exactly the published wheels, needs no package index, and refuses a file that doesn't match. The wheels need glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9, and the standard CPython 3.14 build rather than the free-threaded `python3.14t`. On Debian and Ubuntu, install `python3-venv` first.
+
+**Linux x86_64**
+
+<!-- system-python-linux-x86_64 -->
+```bash
+python3 -m venv /opt/chatty-suite
+/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-x86_64-cp314.txt
+```
+
+**Linux arm64**
+
+<!-- system-python-linux-arm64 -->
+```bash
+python3 -m venv /opt/chatty-suite
+/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-arm64-cp314.txt
+```
+
+Put `/opt/chatty-suite/bin` on `PATH`. Searching an existing corpus needs no network after that. Semantic search and vector indexing need the embedding models, so download them while you still have a network:
+
+```bash
+export HF_HOME=/opt/chatty-models
+chatty models --download
+```
+
+Add `--with-pdf` to also download Granite-Docling for converting PDFs. Wherever the suite runs, set `HF_HOME` to the same directory and set `HF_HUB_OFFLINE=1`, so the models are found and nothing tries to reach Hugging Face.
+
+These commands use the network on purpose:
+
+- `text-fetch` downloads papers and their metadata. `chatty corpus create` with `--topic` or `--seed` (including `--dry-run`), `chatty corpus add`, `chatty refs --missing --fetch` and the MCP tools that collect papers and fetch references run it.
+- `chatty ask`, `chatty chat`, `chatty census`, `chatty doctor` and the MCP `ask` tool call the chat endpoint you configure. Any OpenAI-compatible endpoint works:
+  - Set its address with `OPENAI_BASE_URL` or `CHATTY_BASE_URL`, and the model name with `CHATTY_MODEL` (the default is `gpt-4.1`).
+  - Supply the key with `OPENAI_API_KEY`, `CHATTY_API_KEY` or `api_key_file` in `chatty.toml`. Chatty sends it as a bearer token and requires one. If a gateway adds the credential for you, any placeholder value works.
+  - Use `CHATTY_CA_BUNDLE` for an endpoint signed by a private certificate authority.
+- `chatty index --pdf-backend grobid` sends PDFs to the GROBID service at `GROBID_URL`.
+- Indexing (`chatty index`, `chatty corpus index`, `chatty corpus create --from-folder` and paper collection) and `chatty models --download` fetch any missing models, unless `HF_HUB_OFFLINE=1` is set.
+- Token counting in `chatty ask`, chat and conversation compression downloads tiktoken's vocabularies the first time a process needs them. Without a network, Chatty estimates instead, sizing prompts at about one token per byte. To count exactly offline, add the vocabularies while you still have a network, as [Offline (air-gapped HPC)](#offline-air-gapped-hpc) describes. Chat then counts exactly. `chatty ask` still estimates while `HF_HUB_OFFLINE=1` is set.
+- `litkit search-vectors` fetches the full text of matching papers when it searches a vector release.
+
+Release verification runs the install commands above in Ubuntu 26.04's `python3` and downloads the models into `/opt/chatty-models`. Then it removes the container's network and searches the bundled example with exact and semantic retrieval, with `HF_HUB_OFFLINE=1`.
 
 ### Base Chatty from source (Python 3.12 to 3.14)
 

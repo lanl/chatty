@@ -12,6 +12,7 @@ on:
       - 'README.md'
       - 'release/**'
       - 'ci/check_quickstart.py'
+      - 'ci/check_example_corpus.py'
       - 'docs/laptop-quickstart.md'
       - '.github/workflows/laptop-*.yml'
 
@@ -56,6 +57,8 @@ jobs:
             release/probe_data.py
             release/probe.py
             release/verify.py
+            release/verify_system.py
+            ci/check_example_corpus.py
 
   install:
     needs: instructions
@@ -172,9 +175,36 @@ jobs:
           path: ${{ runner.temp }}/installer*.log
           if-no-files-found: warn
 
+  system-python:
+    needs: instructions
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target: linux-x86_64}
+          - {os: ubuntu-24.04-arm, target: linux-arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: install-instructions
+          path: ${{ runner.temp }}/instructions
+      - name: Install the Python 3.14 lock into Ubuntu 26.04's python3 and search offline
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          python3 -u "$RUNNER_TEMP/instructions/release/verify_system.py" "$TARGET" \
+            "$RUNNER_TEMP/$TARGET-cp314.evidence.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: evidence-${{ matrix.target }}-cp314
+          path: ${{ runner.temp }}/${{ matrix.target }}-cp314.evidence.json
+          if-no-files-found: error
+
   promote:
     if: github.event_name == 'workflow_dispatch' && inputs.promote
-    needs: [rebuild, install]
+    needs: [rebuild, install, system-python]
     concurrency: laptop-suite-promotion
     runs-on: ubuntu-24.04
     permissions:
