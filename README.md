@@ -22,17 +22,17 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.ps1)))
 ```
 
-The 2026.12.5 installer supplies Chatty 0.7.0, text-fetch 0.5.0 and LitKit 0.5.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
+The 2026.12.6 installer supplies Chatty 0.8.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
 
 ```sh
 chatty corpus create demo --example
@@ -63,12 +63,12 @@ or uninstall suite-owned files while preserving other files in the installation 
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/3a00ccaf7d911f8dec75f3e08d1219b545a362d8/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/6e06176e4a16dc480d402030ab053e7a65617a69/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
@@ -77,7 +77,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [laptop-2026.12.5 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.5/manifest.json)
+The [laptop-2026.12.6 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](release/README.md)
 to reproduce the suite.
 
