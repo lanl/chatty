@@ -140,6 +140,17 @@ def test_missing_litkit_falls_back_only_for_hybrid(monkeypatch: pytest.MonkeyPat
         assert {"kind": "use_value", "option": "--mode", "value": "exact"} in error["remedies"]
 
 
+@pytest.mark.parametrize("flags", [[], ["--extractive"]])
+def test_ask_does_not_silently_downgrade_if_litkit_is_missing(
+    monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    _seed_corpus("manuals")
+    monkeypatch.setitem(sys.modules, "litkit", None)
+    result = runner.invoke(app, ["ask", "unknown-term", "--corpus", "manuals", "--json", *flags])
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["error"]["code"] == "dependency_missing"
+
+
 def test_default_text_budgets_and_long_titles() -> None:
     workspace = _seed_corpus("long")
     with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
@@ -161,6 +172,8 @@ def test_default_text_budgets_and_long_titles() -> None:
         row = data[field][0]
         text = row["title"] + row["abstract"] if field == "papers" else row["text"]
         assert 0 < len(text) <= budget
+        plain = runner.invoke(app, [*args, "--corpus", "long"])
+        assert "truncated" in plain.stderr.lower() and "--max-chars" in plain.stderr
 
 
 def test_missing_section_warns_and_keeps_available_headings() -> None:

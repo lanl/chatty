@@ -637,7 +637,8 @@ class CorpusRegistry:
                 }
                 _write_json_atomic(staged / CORPUS_MANIFEST_FILE, manifest)
                 registry = str(self.corpora_dir)
-                powershell_registry = registry.replace("'", "''")
+                # PowerShell also treats typographic single quotes as delimiters.
+                powershell_registry = re.sub(r"['‘’‚‛]", lambda m: m[0] * 2, registry)
                 (staged / "AGENTS.md").write_text(
                     f"# Searching the {validated} corpus\n\n"
                     "For questions about these documents, search the indexed passages before "

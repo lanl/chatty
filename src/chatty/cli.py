@@ -228,12 +228,9 @@ def mcp(
         ),
     ] = False,
     allow_folder: Annotated[
-        list[Path] | None,
+        list[str] | None,
         typer.Option(
             "--allow-folder",
-            exists=True,
-            file_okay=False,
-            resolve_path=True,
             help="With --allow-writes, allow importing this entire trusted folder. Repeat for more.",
         ),
     ] = None,
@@ -258,7 +255,13 @@ def mcp(
     try:
         if allow_folder and not allow_writes:
             raise typer.BadParameter("--allow-folder requires --allow-writes")
-        serve(corpus or [], timeout, allow_writes, allow_ask, allow_folder or [])
+        folders = []
+        for raw in allow_folder or []:
+            # Resolving an empty option would authorize the working directory.
+            if not raw.strip() or not Path(raw).is_dir():
+                raise typer.BadParameter("--allow-folder requires an existing directory")
+            folders.append(Path(raw).resolve(strict=True))
+        serve(corpus or [], timeout, allow_writes, allow_ask, folders)
     except (StructuredCLIError, OSError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -860,6 +863,16 @@ def corpus_delete(
 # ---------------------------------------------------------------------------
 
 
+def _print_retrieval_warnings(result: dict[str, Any]) -> None:
+    for warning in result.get("warnings", []):
+        typer.echo(f"Warning: {warning}", err=True)
+    if result.get("truncated"):
+        hint = "Increase --max-chars for longer excerpts."
+        if result.get("next_offset") is not None:
+            hint += f" Continue with --mode exact --offset {result['next_offset']}."
+        typer.echo(f"Output truncated. {hint}", err=True)
+
+
 @search_app.command(name="papers")
 def search_papers_cmd(
     query: Annotated[str, typer.Argument(help="Search query for titles, abstracts, and metadata.")],
@@ -915,8 +928,7 @@ def search_papers_cmd(
         emit_json(result)
         return
 
-    for warning in result.get("warnings", []):
-        typer.echo(f"Warning: {warning}", err=True)
+    _print_retrieval_warnings(result)
     papers: list[dict[str, Any]] = result["papers"]
     if not papers:
         typer.echo("No papers found.", err=True)
@@ -1199,6 +1211,7 @@ def retrieve(
             mode=mode.value,
             section=section,
             limit=effective_limit,
+            fallback_if_missing=True,
             offset=offset,
             top_papers=config.rag_top_papers,
             max_chars=max_chars,
@@ -1214,8 +1227,7 @@ def retrieve(
         emit_json(result)
         return
 
-    for warning in result.get("warnings", []):
-        typer.echo(f"Warning: {warning}", err=True)
+    _print_retrieval_warnings(result)
     hits: list[dict[str, Any]] = result["results"]
     if not hits:
         typer.echo("No passages found.", err=True)
@@ -1577,6 +1589,7 @@ def context(
         emit_json(result)
         return
 
+    _print_retrieval_warnings(result)
     paper_info = result["paper"]
     typer.echo(f"{paper_info['title'] or 'Untitled'} [{paper_info['handle']}]")
     for ch in result["chunks"]:
@@ -1631,8 +1644,7 @@ def paper(
         emit_json(result)
         return
 
-    for warning in result.get("warnings", []):
-        typer.echo(f"Warning: {warning}", err=True)
+    _print_retrieval_warnings(result)
     info = result["paper"]
     typer.echo(f"{info['title'] or 'Untitled'} [{info['handle']}]")
     meta_parts = [

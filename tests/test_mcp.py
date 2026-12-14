@@ -472,6 +472,9 @@ async def test_confirmed_folder_import_uses_the_previewed_cli_path(
     folder = str(tmp_path.resolve())
     flags = ["mcp", "--allow-writes", "--corpus", "demo"]
     args = {"corpus": "demo", "from_folder": folder, "yes": True}
+    for invalid in ("", " ", str(tmp_path / "nonexistent")):
+        bad = CliRunner().invoke(app, [*flags, "--allow-folder", invalid])
+        assert bad.exit_code == 2 and not servers
     assert CliRunner().invoke(app, flags).exit_code == 0
     await servers[-1].call_tool("create_corpus", args)
     assert not calls

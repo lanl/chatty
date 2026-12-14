@@ -1267,6 +1267,7 @@ def retrieve_passage_batch(
     section: str | None = None,
     limit: int = 30,
     offset: int = 0,
+    fallback_if_missing: bool = False,
     for_prompt: bool = False,
     top_papers: int = 500,
     max_chars: int | None = None,
@@ -1361,7 +1362,7 @@ def retrieve_passage_batch(
             else provider.retrieve_batch_with_shortlists(queries)
         )
     except LitkitNotInstalledError as exc:
-        if mode == "hybrid" and not for_prompt:
+        if mode == "hybrid" and fallback_if_missing:
             return exact_results("LitKit is not installed.")
         raise DependencyMissingError() from exc
     except (WorkspaceNotFoundError, FAISSIndexNotFoundError, DatabaseNotFoundError) as exc:

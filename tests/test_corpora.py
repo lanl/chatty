@@ -58,7 +58,7 @@ def test_agent_guide_searches_its_own_registry_from_the_corpus_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    registry_dir = tmp_path / "team's $project registry"
+    registry_dir = tmp_path / "team's $project registry – Sam’s files"
     Path("chatty.toml").write_text(f"corpora_dir = {json.dumps(str(registry_dir))}\n")
     res = runner.invoke(app, ["corpus", "create", "demo", "--example", "--json"])
     assert res.exit_code == 0, res.output
