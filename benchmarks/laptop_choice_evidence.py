@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from xml.etree import ElementTree
 
 from direct_search import shorten_exchange
 from laptop_study import BENCH, HANDLES, SOURCES, Record, request_input_bound
 
-PROTOCOL = "serial-retrieve-evidence-final-v2"
+PROTOCOL = "serial-retrieve-evidence-final-v3"
 FINAL_PREFIX = (
     "Research is finished. Answer the original question using the quoted tool results below. "
     "Copy each quote from its cited source. Include only claims supported by the evidence. "
@@ -142,6 +143,24 @@ def contains_quote(text: str, quote: str) -> bool:
     return " ".join(quote.split()) in " ".join(text.split())
 
 
+def shell_output_contains(output: str, quote: str) -> bool:
+    if contains_quote(output, quote):
+        return True
+    # The shell byte limit can cut off the JSON report after a complete
+    # passage. Decode individual string tokens without joining fields or
+    # filling in unseen text from the index.
+    for token in re.finditer(r'"(?:[^"\\\x00-\x1f]|\\.)*"', output):
+        if "\\" not in token[0]:
+            continue
+        try:
+            text = json.loads(token[0])
+        except ValueError:
+            continue
+        if contains_quote(text, quote):
+            return True
+    return False
+
+
 def shell_source_contains(source: str, quote: str) -> bool:
     if source in HANDLES:
         return contains_quote(HANDLES[source]["text"], quote)
@@ -153,12 +172,21 @@ def shell_source_contains(source: str, quote: str) -> bool:
             contains_quote(hit["text"], quote) for hit in HANDLES.values() if hit["source"] == key
         ):
             return True
-        # A shell worker may inspect the original XML or Markdown beyond the index.
-        # The frozen physical-page handles above cover the pack's three-page PDF.
-        if path.suffix == ".xml":
-            return contains_quote(" ".join(ElementTree.parse(path).getroot().itertext()), quote)
-        if path.suffix == ".md":
-            return contains_quote(path.read_text(encoding="utf-8"), quote)
+        # A shell worker can quote literal markup from the original file.
+        if path.suffix in {".xml", ".md"}:
+            raw = path.read_text(encoding="utf-8")
+            return contains_quote(raw, quote) or (
+                path.suffix == ".xml"
+                and contains_quote(" ".join(ElementTree.fromstring(raw).itertext()), quote)
+            )
+        if path.suffix == ".pdf":
+            # The public fixture has literal text objects. Only consider
+            # their contents, never the PDF header, metadata or cross references.
+            raw = path.read_bytes().decode("latin-1")
+            return any(
+                contains_quote(block, quote)
+                for block in re.findall(r"\bBT\b(.*?)\bET\b", raw, re.DOTALL)
+            )
     return False
 
 
@@ -171,7 +199,7 @@ def quotes_grounded(answer: Record, evidence: list[Record]) -> bool:
         for item in evidence:
             if item["tool"] == "shell":
                 # Shell output can combine multiple documents and has no uniform labels.
-                grounded = contains_quote(item["output"], quote) and shell_source_contains(
+                grounded = shell_output_contains(item["output"], quote) and shell_source_contains(
                     source, quote
                 )
             elif item["tool"] in {"retrieve", "read_source"}:
