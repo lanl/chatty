@@ -448,20 +448,62 @@ async def test_write_tools_preview_then_apply(tmp_path: Path) -> None:
             )
             assert denied.isError and denied.structuredContent
             assert denied.structuredContent["error"]["code"] == "folder_not_allowed"
-        folder_plan = await client.call_tool(
-            "create_corpus", {"corpus": "demo", "from_folder": str(folder)}
+        request = {"corpus": "demo", "from_folder": str(folder), "description": 'Gauge "A"'}
+        folder_plan = await client.call_tool("create_corpus", request)
+        data = folder_plan.structuredContent
+        assert not folder_plan.isError and data
+        assert json.loads(folder_plan.content[0].text) == data
+        plan_fields = cli(
+            "corpus",
+            "create",
+            "demo",
+            "--from-folder",
+            str(folder),
+            "--description",
+            request["description"],
+            "--dry-run",
+            "--json",
         )
-        assert not folder_plan.isError and folder_plan.structuredContent == cli(
-            "corpus", "create", "demo", "--from-folder", str(folder), "--dry-run", "--json"
+        assert plan_fields.items() <= data.items()
+        assert data["import_status"] == "preview"
+        assert "nothing was imported" in data["message"].lower()
+        assert "operator" in data["message"] and "authorized" in data["message"]
+        confirm = data["next_call"]
+        assert confirm == {"name": "create_corpus", "arguments": {**request, "yes": True}}
+        assert confirm["arguments"]["yes"] is True
+        again = await client.call_tool("create_corpus", request)
+        assert not again.isError and again.structuredContent == data
+        assert not Path(data["path"]).exists()
+        for change, code in (
+            ({"from_folder": str(tmp_path)}, "folder_not_allowed"),
+            ({"corpus": "other"}, "corpus_not_allowed"),
+        ):
+            for yes in (False, True):
+                denied = await client.call_tool(
+                    confirm["name"], {**confirm["arguments"], **change, "yes": yes}
+                )
+                assert denied.isError and denied.structuredContent
+                assert denied.structuredContent["error"]["code"] == code
+                assert "next_call" not in denied.structuredContent
+        invalid = {**request, "yes": "true"}
+        assert (await client.call_tool("create_corpus", invalid)).isError
+        assert not schemas["create_corpus"].is_valid(
+            {**data, "next_call": {**confirm, "arguments": invalid}}
         )
         preview = await client.call_tool("create_corpus", {"corpus": "demo"})
         assert preview.structuredContent is not None
+        assert "next_call" not in preview.structuredContent
         assert (
             preview.structuredContent["dry_run"] and not cli("corpus", "list", "--json")["corpora"]
         )
         result = await client.call_tool("create_corpus", {"corpus": "demo", "yes": True})
         assert result.structuredContent is not None
         assert result.structuredContent["managed"]
+        assert "import_status" not in result.structuredContent
+        conflict = await client.call_tool("create_corpus", request)
+        assert conflict.isError and conflict.structuredContent
+        assert conflict.structuredContent["error"]["code"] == "already_exists"
+        assert "next_call" not in conflict.structuredContent
         plan = await client.call_tool("index_corpus", {"corpus": "demo"})
         assert not plan.isError and plan.structuredContent == cli(
             "corpus", "index", "demo", "--dry-run", "--json"
@@ -495,8 +537,15 @@ async def test_write_tools_preview_then_apply(tmp_path: Path) -> None:
             assert not schemas["create_corpus"].is_valid(deleted.structuredContent)
 
 
+@pytest.mark.parametrize(
+    ("status", "receipt"),
+    [
+        ("ready", {"modes": {"hybrid": {"state": "ready", "effective_mode": "hybrid"}}}),
+        ("submitted", {"executor": "slurm", "state": "submitted", "job_id": "142"}),
+    ],
+)
 async def test_confirmed_folder_import_uses_the_previewed_cli_path(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str, receipt: dict[str, Any]
 ) -> None:
     from mcp.server.fastmcp import FastMCP
     from mcp.types import CallToolResult
@@ -510,10 +559,23 @@ async def test_confirmed_folder_import_uses_the_previewed_cli_path(
 
     async def record(args: list[str], _seconds: int | None) -> CallToolResult:
         calls.append(args)
-        return mcp_server._result({})
+        if "--dry-run" in args:
+            return mcp_server._result(cli(*args))
+        return mcp_server._result(
+            {
+                "name": "demo",
+                "managed": True,
+                "schema_version": 1,
+                "path": str(tmp_path / "demo"),
+                "corpus": "demo",
+                "source": folder,
+                **receipt,
+            }
+        )
 
     monkeypatch.setattr(FastMCP, "run", lambda server, **_kw: servers.append(server))
     monkeypatch.setattr(mcp_server, "_cli", record)
+    (tmp_path / "notes.txt").write_text("Level the gauge.")
     folder = str(tmp_path.resolve())
     flags = ["mcp", "--allow-writes", "--corpus", "demo"]
     args = {"corpus": "demo", "from_folder": folder, "yes": True}
@@ -526,10 +588,46 @@ async def test_confirmed_folder_import_uses_the_previewed_cli_path(
     assert CliRunner().invoke(app, [*flags, "--allow-folder", folder]).exit_code == 0
     await servers[-1].call_tool("create_corpus", {**args, "corpus": "other"})
     assert not calls
-    await servers[-1].call_tool("create_corpus", args)
-    assert calls == [
-        ["corpus", "create", "--json", "--description", "", "--from-folder", folder, "--", "demo"]
-    ]
+    server = servers[-1]
+    preview = await server.call_tool("create_corpus", {"corpus": "demo", "from_folder": folder})
+    confirm = preview.structuredContent["next_call"]
+    assert confirm["arguments"] == {**args, "description": ""}
+    command = ["corpus", "create", "--json", "--description", "", "--from-folder", folder]
+    assert calls == [[*command, "--dry-run", "--", "demo"]]
+    schema = json.loads((files("chatty") / "response-v1.schema.json").read_bytes())
+    validator = Draft202012Validator(schema["$defs"]["create_corpus"])
+    result = await server.call_tool(confirm["name"], confirm["arguments"])
+    assert calls[-1] == [*command, "--", "demo"]
+    data = result.structuredContent
+    assert not result.isError and data["import_status"] == status
+    assert "next_call" not in data and receipt.items() <= data.items()
+    assert json.loads(result.content[0].text) == data
+    validator.validate(data)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Creating directory links can require privileges")
+async def test_folder_replaced_by_a_link_after_preview(tmp_path: Path) -> None:
+    folder = tmp_path / "manuals"
+    folder.mkdir()
+    (folder / "notes.txt").write_text("Level the gauge.")
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "chatty.cli", "mcp", "--allow-writes", "--allow-folder", str(folder)],
+        env=dict(os.environ),
+    )
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+        await client.initialize()
+        request = {"corpus": "demo", "from_folder": str(folder.resolve())}
+        assert not (await client.call_tool("create_corpus", request)).isError
+        other = tmp_path / "elsewhere"
+        folder.rename(other)
+        folder.symlink_to(other, target_is_directory=True)
+        for yes in (False, True):
+            denied = await client.call_tool("create_corpus", {**request, "yes": yes})
+            assert denied.isError and denied.structuredContent
+            assert denied.structuredContent["error"]["code"] == "folder_not_allowed"
+            assert "next_call" not in denied.structuredContent
+        assert not cli("corpus", "list", "--json")["corpora"]
 
 
 async def test_desktop_extension_starts_the_read_only_server(tmp_path: Path) -> None:
