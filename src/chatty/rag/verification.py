@@ -68,6 +68,7 @@ _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
 _UNIT_OPERATORS = "/·⋅*^⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹"
 _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
+_ENDS_IN_MEASUREMENT = re.compile(rf"{_UNSIGNED}\s*\S*$")
 
 
 def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
@@ -100,6 +101,8 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
         p for match in _NUMBER.finditer(text) for p in range(match.start() + 1, match.end())
     }
     core = quote.strip()
+    # Only a quote ending in a measurement can be cut short by /, *, ^ or a superscript.
+    measured = unit_only or bool(_ENDS_IN_MEASUREMENT.search(core))
     start = text.find(quote)
     while start >= 0:
         left = start + len(quote) - len(quote.lstrip())
@@ -114,7 +117,10 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
             or (unit_only and prefix and prefix[-1] in _UNIT_OPERATORS)
             or (
                 (core[-1].isalnum() or core[-1] in "°%‰Ω′″")
-                and (after.isalnum() or (suffix and suffix[0] in _UNIT_OPERATORS))
+                and (
+                    (after.isalnum() and after not in _UNIT_OPERATORS)
+                    or (measured and suffix and suffix[0] in _UNIT_OPERATORS)
+                )
             )
             or (after and unicodedata.combining(after))
             or (_PERCENT_AT_END.search(core) and re.match(r"(?:per\b|points?\b)", suffix, re.I))

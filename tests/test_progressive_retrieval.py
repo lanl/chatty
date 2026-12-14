@@ -278,6 +278,33 @@ def test_verify_quotes_and_measurements_against_a_saved_citation(tmp_path: Path)
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "quote", "supported"),
+    [
+        ("FOR THE COMMANDING GENERAL /s/ W. D. STYER", "FOR THE COMMANDING GENERAL", True),
+        ("* Level the base\n* Tighten the clamp", "Level the base", True),
+        ("The mechanism remains unknown¹² in vivo.", "The mechanism remains unknown", True),
+        ("The primary outcome* was survival.", "The primary outcome", True),
+        ("The mechanism remains unknown.", "The mechanism remains unk", False),
+        ("Speed was 15 m / s.", "Speed was 15 m", False),
+        ("Area was 15 m².", "Area was 15 m", False),
+        ("Speed was 15 m·s⁻¹.", "15 m", False),
+    ],
+)
+def test_verify_quote_ending_before_a_slash_bullet_or_footnote_marker(
+    text: str, quote: str, supported: bool
+) -> None:
+    workspace = _seed_corpus("markers")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (text,))
+        db.commit()
+    response = runner.invoke(
+        app, ["verify", "paper:3#chunk:0", "--quote", quote, "--corpus", "markers", "--json"]
+    )
+    assert response.exit_code == (0 if supported else 7), response.output
+    assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
 def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> None:
     workspace = _seed_corpus("units")
     source = (
