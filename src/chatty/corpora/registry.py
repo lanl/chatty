@@ -588,16 +588,21 @@ class CorpusRegistry:
             close_matches=close_names(name, (record.name for record in self.list_corpora())),
         )
 
-    def get(self, name: str) -> CorpusRecord:
-        """Resolve a corpus by name directly without failing on unrelated corrupt corpora."""
-        validated = validate_corpus_name(name)
-        candidate = self.corpora_dir / validated
-        if (
+    def _is_managed(self, name: str) -> bool:
+        candidate = self.corpora_dir / name
+        return (
             not candidate.is_symlink()
             and candidate.is_dir()
             and (candidate / CORPUS_MANIFEST_FILE).is_file()
-        ):
-            return self._managed_record_from_dir(candidate)
+            # A case-insensitive filesystem also opens the directory under another spelling.
+            and name in os.listdir(self.corpora_dir)
+        )
+
+    def get(self, name: str) -> CorpusRecord:
+        """Resolve a corpus by name directly without failing on unrelated corrupt corpora."""
+        validated = validate_corpus_name(name)
+        if self._is_managed(validated):
+            return self._managed_record_from_dir(self.corpora_dir / validated)
         attached = self._load_attached()
         if validated in attached:
             return self._attached_record(validated, attached[validated])
@@ -857,11 +862,7 @@ class CorpusRegistry:
         candidate = self.corpora_dir / validated
         with self.collection_lock(validated), _registry_lock(self.corpora_dir):
             attached = self._load_attached()
-            if not (
-                not candidate.is_symlink()
-                and candidate.is_dir()
-                and (candidate / CORPUS_MANIFEST_FILE).is_file()
-            ):
+            if not self._is_managed(validated):
                 if validated in attached:
                     raw_path = str(attached[validated].get("path") or "")
                     attached.pop(validated, None)

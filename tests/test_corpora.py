@@ -887,6 +887,23 @@ class TestReviewRegressions:
         assert json.loads(res.stderr)["error"]["code"] == "read_only"
         assert Path(created["path"]).is_dir()
 
+    def test_differently_cased_name_is_not_found_and_cannot_delete_a_read_only_corpus(
+        self,
+    ) -> None:
+        created = json.loads(runner.invoke(app, ["corpus", "create", "locked", "--json"]).stdout)
+        manifest_path = Path(created["path"]) / CORPUS_MANIFEST_FILE
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["read_only"] = True
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        for command in (["corpus", "status", "LOCKED"], ["corpus", "delete", "LOCKED", "--yes"]):
+            res = runner.invoke(app, [*command, "--json"])
+            assert res.exit_code == EXIT_NOT_FOUND, res.output
+            error = json.loads(res.stderr)["error"]
+            assert error["code"] == "not_found"
+            assert error["details"]["close_matches"] == ["locked"]
+        assert manifest_path.is_file()
+
     def test_zero_byte_sqlite_is_not_index_ready(self) -> None:
         created = json.loads(
             runner.invoke(app, ["corpus", "create", "corrupt-db", "--json"]).stdout
