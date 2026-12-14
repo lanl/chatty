@@ -498,7 +498,7 @@ With indices present but LitKit unavailable, hybrid `retrieve` and `search paper
 
 Pass a chunk or evidence handle directly to `context` to read its neighbors. A physical page handle such as `file:report.pdf#p:6` returns the indexed passages on that page. Include an ordinal to read a window centered on a passage from the page.
 
-Piped JSON output uses one compact line. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest. With `context --json`, request the paper abstract with `--abstract`.
+Piped JSON output uses one compact line. Add `--provenance` to `corpus status --json` or `corpus create --json` for the document manifest. For local folder imports, `provenance.documents` lists relative filenames and paper IDs from the index, including later additions. Check readiness separately in `modes`. For large manifests that exceed the MCP limit of 64 KiB, use `chatty corpus status NAME --json --provenance`. With `context --json`, request the paper abstract with `--abstract`.
 
 Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
 

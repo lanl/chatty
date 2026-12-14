@@ -79,6 +79,11 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
         ("list_corpora", {}, ["corpus", "list", "--only", name]),
         ("corpus_status", {"corpus": name}, ["corpus", "status", name]),
         (
+            "corpus_status",
+            {"corpus": name, "provenance": True},
+            ["corpus", "status", name, "--provenance"],
+        ),
+        (
             "search_papers",
             {"corpus": name, "query": "gauge", "mode": "exact"},
             [
@@ -198,6 +203,11 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
             assert not result.isError, result.content
             assert result.structuredContent == cli(*argv, "--json")
             schemas[tool].validate(result.structuredContent)
+            if args.get("provenance"):
+                data = result.structuredContent
+                assert data["provenance"]["documents"] == [{"file": "manual.pdf", "paper_id": 1}]
+                assert json.loads(result.content[0].text) == data
+                assert not schemas[tool].is_valid({**data, "provenance": {"documents": "none"}})
         assert not schemas["retrieve"].is_valid(cli("corpus", "list", "--json"))
         unsupported = await client.call_tool(
             "verify", {"corpus": name, "handle": "paper:1#chunk:0", "quote": "Tilt the base."}
@@ -415,6 +425,39 @@ async def test_mcp_cancel_returns_when_a_descendant_holds_an_exited_leaders_pipe
         if child_pid.exists() and leaders and leaders[0].stdout and not leaders[0].stdout.at_eof():
             os.kill(int(child_pid.read_text()), signal.SIGTERM)
             await asyncio.wait_for(leaders[0].communicate(), 3)
+
+
+async def test_large_manifest_points_to_cli_and_leaves_compact_status_available() -> None:
+    row = cli("corpus", "create", "manuals", "--json")
+    db = sqlite3.connect(Path(row["path"]) / "sqlite/litkit.sqlite3")
+    try:
+        db.executescript("""
+            CREATE TABLE papers (id INTEGER PRIMARY KEY, source_path TEXT);
+            CREATE TABLE chunks (id INTEGER PRIMARY KEY, paper_id INTEGER, ord INTEGER, text TEXT);
+        """)
+        db.executemany(
+            "INSERT INTO papers (source_path) VALUES (?)",
+            [(f"directory/manual-{i}.txt",) for i in range(2000)],
+        )
+        db.commit()
+    finally:
+        db.close()
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "chatty.cli", "mcp"], env=dict(os.environ)
+    )
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+        await client.initialize()
+        args = {"corpus": "manuals"}
+        oversized = await client.call_tool("corpus_status", {**args, "provenance": True})
+        assert oversized.isError and oversized.structuredContent
+        error = oversized.structuredContent["error"]
+        assert error["code"] == "output_too_large"
+        assert "chatty corpus status manuals --json --provenance" in error["message"]
+        summary = await client.call_tool("corpus_status", args)
+        assert not summary.isError and summary.structuredContent["papers_total"] == 2000
+        assert "documents" not in summary.structuredContent["provenance"]
+    report = cli("corpus", "status", "manuals", "--json", "--provenance")
+    assert len(report["provenance"]["documents"]) == 2000
 
 
 async def test_write_tools_preview_then_apply(tmp_path: Path) -> None:

@@ -17,13 +17,15 @@ chatty corpus status kras-signaling --json
 chatty doctor --retrieval --corpus kras-signaling --json
 ```
 
-Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest and page mappings. Add `--abstract` to `context --json` to include the paper abstract. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
+Status reports the corpus mode, workspace path, row counts, index readiness and metadata columns. Add `--abstract` to `context --json` to include the paper abstract. The retrieval diagnostic also checks the embedding models. Exact search needs only the corpus SQLite database, so it can still work when that diagnostic reports missing models or FAISS files.
 
 Build a named corpus from a folder of local PDFs, Markdown or text files. Indexing needs the suite's indexing tools and embedding models. A local build waits for completion. Check the returned `papers`, `chunks` and `modes.hybrid`. On SLURM, follow the returned job ID.
 
 ```bash
 chatty corpus create field-manuals --from-folder ./documents --json
 ```
+
+To check which files were imported, run `chatty corpus status field-manuals --json --provenance`. You can also add `--provenance` to local creation. For folder imports, `provenance.documents` gives each recorded relative filename (`file`) and its `paper_id`. Use `paper:ID` to distinguish duplicate names. The bundled example includes attribution and page mappings. For a submitted SLURM job, check status after indexing. In MCP request `corpus_status` with `provenance=true`. If the list exceeds 64 KiB, export it with the CLI command above.
 
 To append another folder to an existing corpus, use `chatty index ./more-documents --corpus field-manuals --json`.
 

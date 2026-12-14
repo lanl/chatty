@@ -138,7 +138,7 @@ def test_folder_build_uses_configured_scheduler(
     )
     monkeypatch.setattr(hpc, "profile", lambda: site)
     cli = CliRunner()
-    args = ["corpus", "create", "manuals", "--from-folder", str(folder), "--json"]
+    args = ["corpus", "create", "manuals", "--from-folder", str(folder), "--json", "--provenance"]
     preview = cli.invoke(app, [*args, "--dry-run"])
     assert preview.exit_code == 0, preview.output
     plan = json.loads(preview.stdout)
@@ -153,6 +153,7 @@ def test_folder_build_uses_configured_scheduler(
     assert submitted.exit_code == 0, submitted.output
     receipt = json.loads(submitted.stdout)
     assert receipt["job_id"] == "142" and receipt["state"] == "submitted"
+    assert "documents" not in receipt["provenance"]
     assert Path(receipt["path"]).is_dir() and "modes" not in receipt
 
 

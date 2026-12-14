@@ -621,7 +621,9 @@ def corpus_create(
     registry = CorpusRegistry(config.get_corpora_dir())
     try:
         if from_folder is not None:
-            _create_from_folder(registry, name, from_folder, description, mode, dry_run, as_json)
+            _create_from_folder(
+                registry, name, from_folder, description, mode, dry_run, as_json, provenance
+            )
             return
         if dry_run:
             plan = {
@@ -657,6 +659,7 @@ def _create_from_folder(
     mode: CorpusMode,
     dry_run: bool,
     as_json: bool,
+    provenance: bool,
 ) -> None:
     from chatty.hpc import profile, submit
 
@@ -704,7 +707,9 @@ def _create_from_folder(
                 update=False,
                 report=messages.append if as_json else typer.echo,
             )
-            status = registry.status_for_record(record, count_tars=False)
+            status = registry.status_for_record(
+                record, count_tars=False, include_documents=as_json and provenance
+            )
             hybrid = status.modes["hybrid"]
             if hybrid["state"] != "ready" or hybrid["effective_mode"] != "hybrid":
                 raise RuntimeError(
@@ -726,7 +731,7 @@ def _create_from_folder(
         if as_json:
             emit_json(
                 {
-                    **record.to_dict(),
+                    **status.corpus.to_dict(full_provenance=provenance),
                     **summary,
                     "corpus": record.name,
                     "source": str(source),
@@ -792,7 +797,7 @@ def corpus_status(
     config = _load_config_safe(as_json=as_json).config
     registry = CorpusRegistry(config.get_corpora_dir())
     try:
-        st = registry.status(name)
+        st = registry.status(name, include_documents=as_json and provenance)
     except (StructuredCLIError, sqlite3.Error, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)
 
