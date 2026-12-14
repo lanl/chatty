@@ -503,7 +503,9 @@ async def research(
         return
 
 
-async def run_job(record: Record, container: str, folder: Path, chunks: dict[int, str]) -> None:
+async def run_job(
+    record: Record, container: str, folder: Path, chunks: dict[int, str], *, shell_hint: str = ""
+) -> None:
     job = record
     base = [
         {"role": "system", "content": SYSTEM},
@@ -514,7 +516,14 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
             + ", ".join(Path(v["path"]).name for v in SOURCES.values()),
         },
     ]
-    tools = [NATIVE_TOOLS[0]]
+    shell_tool: Record = dict(NATIVE_TOOLS[0])
+    if shell_hint:
+        function = shell_tool["function"]
+        shell_tool = {
+            **shell_tool,
+            "function": {**function, "description": function["description"] + shell_hint},
+        }
+    tools = [shell_tool]
     provider = Provider("choice", job["model"], folder / "provider.jsonl")
     provider.deadline = record["start_monotonic"] + SPEC["choice"]["seconds"]
     record.update(choice_protocol=PROTOCOL, actions=[], first_choice=None, phase="setup")
@@ -546,11 +555,13 @@ async def run_job(record: Record, container: str, folder: Path, chunks: dict[int
         await research(record, provider, base, tools, session, container, chunks)
 
 
-async def bounded_job(record: Record, container: str, folder: Path, chunks: dict[int, str]) -> None:
+async def bounded_job(
+    record: Record, container: str, folder: Path, chunks: dict[int, str], *, shell_hint: str = ""
+) -> None:
     remaining = record["start_monotonic"] + SPEC["choice"]["seconds"] - time.monotonic()
     try:
         async with asyncio.timeout(max(0.0, remaining)):
-            await run_job(record, container, folder, chunks)
+            await run_job(record, container, folder, chunks, shell_hint=shell_hint)
     except TimeoutError:
         record.setdefault("terminal_reason", "deadline")
         raise

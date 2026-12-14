@@ -112,8 +112,10 @@ def summarize_arm(
             "http_or_transport_errors",
         ):
             counts[field] += r.get(field, 0)
-        timeout = "timeout" in str(r.get("error", "")).lower() or any(
-            "timeout" in e.get("transport_error", "").lower() for e in events
+        timeout = (
+            r["status"] == "timeout"
+            or "timeout" in str(r.get("error", "")).lower()
+            or any("timeout" in e.get("transport_error", "").lower() for e in events)
         )
         counts["jobs_with_timeout"] += timeout
         if study == "fixed":

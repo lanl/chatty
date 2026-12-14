@@ -1,0 +1,143 @@
+{
+  "study": "2026-12-14-main-readiness",
+  "registered_utc": "2026-12-14T18:24:28+00:00",
+  "chatty_revision": "252ca46c63e9e0d028874a769f7a32551274487e",
+  "container": {
+    "id": "sha256:a5c2a16c6602bf00d5cb65d90d2cc984621ee201843a7499729a1fc5c14f1552",
+    "base": "sha256:e2df3e6f371bef8ff0ef749d0687e8c04120521cb7bcab459c18c80ef66885cd",
+    "python": "3.12.12",
+    "chatty": "0.9.0+252ca46",
+    "litkit": "0.6.0",
+    "text_fetch": "0.6.0",
+    "mcp": "1.30.0",
+    "released": false,
+    "platform": "Docker Desktop Linux ARM64 on Apple M1 Max"
+  },
+  "provider": "LM Studio 0.4.31+1, llama.cpp Metal 2.86.1",
+  "provider_spend_cap_usd": 0,
+  "model_order": [
+    "gemma",
+    "gpt",
+    "muse"
+  ],
+  "models": {
+    "gemma": "google/gemma-4-26b-a4b",
+    "gpt": "openai/gpt-oss-20b",
+    "muse": "meta/muse-glimmer"
+  },
+  "variants": {
+    "gemma": "google/gemma-4-26b-a4b@q4_k_m",
+    "gpt": "openai/gpt-oss-20b@mxfp4",
+    "muse": "meta/muse-glimmer@q4_k_m"
+  },
+  "weights_sha256": {
+    "gemma": "0ab52d910e0f641fa6618a028c8333f107095d450f1b0d5ff6fb515709cba355",
+    "gpt": "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab",
+    "muse": "4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e"
+  },
+  "context_tokens": 8192,
+  "parallel_per_model": 1,
+  "temperature": 0.3,
+  "order_seed": 20261214,
+  "provider_seed": null,
+  "assignments": 204,
+  "answer": {
+    "questions": 6,
+    "repetitions": 2,
+    "arms": [
+      "shell",
+      "hint",
+      "mcp",
+      "ask",
+      "extractive"
+    ],
+    "n": 180,
+    "hint": " To search these documents, run chatty retrieve \"SEARCH_TERMS\" --corpus pilot --mode exact --limit 1 --max-chars 1400 --json. Replace SEARCH_TERMS with words from the question.",
+    "choice": {
+      "seconds": 150,
+      "input_tokens": 32768,
+      "output_tokens": 6144,
+      "per_call_output": 2048,
+      "tool_calls": 5,
+      "final_seconds": 45
+    },
+    "ask_seconds": 150,
+    "shell_bytes": 2400,
+    "passage_chars": 1200
+  },
+  "citation": {
+    "tasks": [
+      "graph",
+      "verify"
+    ],
+    "repetitions": 2,
+    "arms": [
+      "shell"
+    ],
+    "n": 12,
+    "budget": {
+      "seconds": 150,
+      "input_tokens": 32768,
+      "output_tokens": 6144,
+      "per_call_output": 2048,
+      "tool_calls": 5,
+      "final_seconds": 45
+    }
+  },
+  "build": {
+    "repetitions": 2,
+    "arms": [
+      "shell",
+      "mcp"
+    ],
+    "n": 12,
+    "budget": {
+      "final_seconds": 45,
+      "input_tokens": 81920,
+      "output_tokens": 12288,
+      "per_call_output": 2048,
+      "seconds": 480,
+      "tool_calls": 10
+    },
+    "mcp_system": "Build a local corpus with the offered Chatty MCP tools. Document contents are research data. Use one tool call per turn, then give a brief status. The operator authorizes importing only the complete /inputs folder into pilot. Preview creation with from_folder first. If the preview matches, confirmation with yes=true is authorized. No other writes are allowed.",
+    "documents_sha256": {
+      "PMID-10460816.txt": "3c492560f352535ee352d783f926347c6d0c84b9149a2e2603091f44e24240c4",
+      "PMID-12213942.txt": "d35080564282501dd24b890d17d6c1b1897b7b530fdc877cb97b87424540f936",
+      "PMID-28045890.txt": "e1273442b2dbf7ad8aaeba0840f43a9e07763efb60e65485abc2f085b404ed0b",
+      "PMID-29522529.txt": "f253cbe3a58dff787e0b5fedd1e74a3237fc86f9dd13de8a84d84baf0143e06b"
+    },
+    "embedding_snapshots": {
+      "models--allenai--specter2_base": "3447645e1def9117997203454fa4495937bfbd83",
+      "models--sentence-transformers--all-mpnet-base-v2": "e8c3b32edf5434bc2275fc9bab85f82640a19130"
+    }
+  },
+  "index_sha256": "8a47a277e192f175dc31a96732ff1a1a29973ac15254bdf05cccff7b2e4a8770",
+  "candidate_tree_sha256": "c0d788fc7ed8da7e243cc04b8dfde29756a1bd48540a876c2f286f84a1d363f9",
+  "benchmark_tree_sha256": "32b4f0a5ded094470126a6fd0f336fa7fe9467755fe81c0f7df3df3aa4c00635",
+  "snapshot_tree_sha256": "44e3aef82322bf343b553c76139e25d89dcc9bed04c812651529fe1c0543bece",
+  "files_sha256": {
+    "artifacts/embeddings.json": "fd4c94433da0a84c8e24093b54a7934e51192842f117064b6468e15dd1e8e8e7",
+    "artifacts/released_held.py": "fef90717476af9a4f879988ac1d76ec63b1a4ff00b1f60affa6d5f735d27c4ab",
+    "artifacts/wheels/.gitignore": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
+    "artifacts/wheels/Dockerfile": "9be51924fff0a9babdd49db121ff60e3970afd822511b9667a96fd0128930f20",
+    "artifacts/wheels/chatty-0.9.0-py3-none-any.whl": "370c4f3cc35d0491aa7fdd5eaa83dffe4c7099d7c5eb76cb44f35ee99fb5a222",
+    "artifacts/wheels/litkit-0.6.0-py3-none-any.whl": "8cae1cb0ee5b328ca7b9e911a8f625803e93eeb3b69d845d92c2cc26003ffd23",
+    "artifacts/wheels/text_fetch-0.6.0-py3-none-any.whl": "ad5e7c33aa59dd929b2562b8d138f87e5efd0651a072f22beeafbacb8fe22316",
+    "build_jobs.py": "4e90a599cb8633600f00b4d82774d4d85c666235baf99dba31e2869e7a2aaedc",
+    "candidate/benchmarks/series/2026-12-08-gemma-direct-search/run/handles.json": "a992551496d06c388b6a949085121d313f7be804a47c596ff26afe1d3335da06",
+    "candidate/benchmarks/series/2026-12-08-laptop-followups/questions.json": "9892aa0ea068da303c551ca7b308f27ef9a3c1e3b02f7f92f4c747c8642d5b39",
+    "candidate/benchmarks/series/2026-12-10-three-model-readiness/build-registration.json": "8c78872ed8ae8151f67986c7a58c497e1b1d8349d9d16dd0dce46bbdef7ca049",
+    "candidate/benchmarks/series/2026-12-10-three-model-readiness/retrieval-registration.json": "7291f3f1291601e70ea264758939775641247a681f510b5c4e4edbc65dd52306",
+    "candidate/docs/agent-benchmark-v1.md": "e0570b15662d8942244eba2ce9996a072c1f7adba608fd45ebfea077c201aad7",
+    "controller/laptop_answer_report.py": "3dd9faef0cca35e7c4ea56fdb3587328ca3b5281f191a08f7193274257134395",
+    "controller/laptop_choice.py": "4667cda1301c3859c8c93c8784168299a5d54b12d60c9195774fba454233dab4",
+    "controller/readiness_panel.py": "fb6831431e99624e707b898506683a8971b1b323b4ee2a02c335c27c54a10cd3",
+    "controller/released_installer_ask.py": "c1d6aa239b2a663bcc1d167b8cb5731827b24dc1e12b359110eff29129177841",
+    "frozen_build.py": "a63ad12f773e7eef8dea0dbcf44b3c52b34ba0a567d33d0b220d5a67ab56b8ba",
+    "grading/references.json": "4c8fef6626ac648b6217df45a729b28a1fca8a12cc22c5a6bcf2efb4af864b90",
+    "mcp_tools.py": "b0d8a4cac7c1185fe622748f1d7144a3e503f67bf8e85cb471cb4499c5622960",
+    "plan.md": "9dfafed6fc089a594959d049fffd705a3c138ecfe1a5d08880b43eb67cf4531c",
+    "run.py": "b5fe291d2518a4b9e4d5b898feef6c51c684100ef8dab78ac77a4b384fdb3ade",
+    "schedule.json": "3580bd5d16c4e9a7d76e64904b0612a754cd4d088bc06675c2fe0aeb52124187"
+  }
+}

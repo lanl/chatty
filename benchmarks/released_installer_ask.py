@@ -81,7 +81,16 @@ def observe(model: str, log: Path, deadline: float) -> Iterator[tuple[int, str]]
             thread.join()
 
 
-def run_ask(job: Record, folder: Path, index: Path, models: Path, image: str, seconds: int) -> None:
+def run_ask(
+    job: Record,
+    folder: Path,
+    index: Path,
+    models: Path,
+    image: str,
+    seconds: int,
+    *,
+    extractive: bool = False,
+) -> None:
     name = "chatty-ask-" + uuid.uuid4().hex
     deadline = job["start_monotonic"] + seconds
     model = SPEC["models"][job["model"]]
@@ -127,8 +136,11 @@ def run_ask(job: Record, folder: Path, index: Path, models: Path, image: str, se
         for key in env:
             options.extend(["-e", key])
         try:
+            command = ["chatty", "ask", job["question"], "--json"]
+            if extractive:
+                command.append("--extractive")
             proc = subprocess.run(
-                ["docker", "run", *options, image, "chatty", "ask", job["question"], "--json"],
+                ["docker", "run", *options, image, *command],
                 env={**os.environ, **env},
                 capture_output=True,
                 timeout=max(0.1, deadline - time.monotonic()),
