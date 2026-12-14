@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -635,13 +636,15 @@ class CorpusRegistry:
                     "provenance": prov,
                 }
                 _write_json_atomic(staged / CORPUS_MANIFEST_FILE, manifest)
+                registry = str(self.corpora_dir)
+                powershell_registry = registry.replace("'", "''")
                 (staged / "AGENTS.md").write_text(
                     f"# Searching the {validated} corpus\n\n"
                     "For questions about these documents, search the indexed passages before "
-                    "opening source files. Run Chatty from the directory containing this file. "
-                    "Select its parent registry for commands in this shell.\n\n"
-                    "- Bash or zsh: `export CHATTY_CORPORA_DIR=..`\n"
-                    "- PowerShell: `$env:CHATTY_CORPORA_DIR = '..'`\n\n"
+                    "opening source files. Select this registry once per shell, even if "
+                    "you change directories.\n\n"
+                    f"- Bash or zsh: `export CHATTY_CORPORA_DIR={shlex.quote(registry)}`\n"
+                    f"- PowerShell: `$env:CHATTY_CORPORA_DIR = '{powershell_registry}'`\n\n"
                     "Replace SEARCH_TERMS with words from the question.\n\n"
                     f'`chatty retrieve "SEARCH_TERMS" --corpus {validated} --mode exact --json`\n\n'
                     "Use the returned evidence_handle to cite a passage. Run `chatty skill` "

@@ -20,6 +20,8 @@ pytest.importorskip("mcp")
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
+from chatty import __version__  # noqa: E402
+
 
 def cli(*args: str) -> dict[str, Any]:
     output = subprocess.check_output([sys.executable, "-m", "chatty.cli", *args])
@@ -159,6 +161,7 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
     ]
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         info = await client.initialize()
+        assert info.serverInfo.version == __version__
         assert info.instructions and "chatty retrieve" in info.instructions
         tools = await client.list_tools()
         assert {t.name for t in tools.tools} == {c[0] for c in cases}
@@ -380,14 +383,38 @@ async def test_mcp_cancel_returns_when_a_descendant_holds_an_exited_leaders_pipe
             await asyncio.wait_for(leaders[0].communicate(), 3)
 
 
-async def test_write_tools_preview_then_apply() -> None:
+async def test_write_tools_preview_then_apply(tmp_path: Path) -> None:
+    folder = tmp_path / "my documents"
+    folder.mkdir()
+    (folder / "manual.txt").write_text("Check the gauge.")
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "chatty.cli", "mcp", "--allow-writes", "--corpus", "demo"],
+        args=[
+            "-m",
+            "chatty.cli",
+            "mcp",
+            "--allow-writes",
+            "--corpus",
+            "demo",
+            "--allow-folder",
+            str(folder),
+        ],
         env=dict(os.environ),
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         await client.initialize()
+        for source in (str(tmp_path), "", str(folder / "..")):
+            denied = await client.call_tool(
+                "create_corpus", {"corpus": "demo", "from_folder": source, "yes": True}
+            )
+            assert denied.isError and denied.structuredContent
+            assert denied.structuredContent["error"]["code"] == "folder_not_allowed"
+        folder_plan = await client.call_tool(
+            "create_corpus", {"corpus": "demo", "from_folder": str(folder)}
+        )
+        assert not folder_plan.isError and folder_plan.structuredContent == cli(
+            "corpus", "create", "demo", "--from-folder", str(folder), "--dry-run", "--json"
+        )
         preview = await client.call_tool("create_corpus", {"corpus": "demo"})
         assert preview.structuredContent is not None
         assert (
@@ -421,6 +448,40 @@ async def test_write_tools_preview_then_apply() -> None:
         assert plan.structuredContent["dry_run"] and cli("corpus", "list", "--json")["corpora"]
         removed = await client.call_tool("delete_corpus", {"corpus": "demo", "yes": True})
         assert not removed.isError and not cli("corpus", "list", "--json")["corpora"]
+
+
+async def test_confirmed_folder_import_uses_the_previewed_cli_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from mcp.server.fastmcp import FastMCP
+    from mcp.types import CallToolResult
+    from typer.testing import CliRunner
+
+    from chatty import mcp_server
+    from chatty.cli import app
+
+    servers = []
+    calls = []
+
+    async def record(args: list[str], _seconds: int | None) -> CallToolResult:
+        calls.append(args)
+        return mcp_server._result({})
+
+    monkeypatch.setattr(FastMCP, "run", lambda server, **_kw: servers.append(server))
+    monkeypatch.setattr(mcp_server, "_cli", record)
+    folder = str(tmp_path.resolve())
+    flags = ["mcp", "--allow-writes", "--corpus", "demo"]
+    args = {"corpus": "demo", "from_folder": folder, "yes": True}
+    assert CliRunner().invoke(app, flags).exit_code == 0
+    await servers[-1].call_tool("create_corpus", args)
+    assert not calls
+    assert CliRunner().invoke(app, [*flags, "--allow-folder", folder]).exit_code == 0
+    await servers[-1].call_tool("create_corpus", {**args, "corpus": "other"})
+    assert not calls
+    await servers[-1].call_tool("create_corpus", args)
+    assert calls == [
+        ["corpus", "create", "--json", "--description", "", "--from-folder", folder, "--", "demo"]
+    ]
 
 
 async def test_desktop_extension_starts_the_read_only_server(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ import sys
 from contextlib import suppress
 from importlib.metadata import distribution
 from importlib.resources.abc import Traversable
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
 from anyio import CancelScope
@@ -18,6 +19,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, StrictBool
 
+from chatty import __version__
 from chatty.corpora.registry import validate_corpus_name
 
 Mode = Literal["exact", "hybrid", "semantic"]
@@ -133,12 +135,19 @@ async def _cli(args: list[str], timeout: int | None) -> CallToolResult:
 
 
 def serve(
-    allowed: list[str], timeout: int | None, allow_writes: bool, allow_ask: bool = False
+    allowed: list[str],
+    timeout: int | None,
+    allow_writes: bool,
+    allow_ask: bool = False,
+    folders: list[Path] | None = None,
 ) -> None:
     names = {validate_corpus_name(name) for name in allowed}
+    sources = {str(folder) for folder in folders or []}
     resource = distribution("chatty").locate_file("chatty/agent_skill/SKILL.md")
     guide = cast(Traversable, resource).read_text(encoding="utf-8")
     server = FastMCP("Chatty", instructions=guide)
+    # FastMCP 1.x otherwise advertises the SDK version during initialization.
+    server._mcp_server.version = __version__
     readonly = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
     operation_timeout = timeout or 120
@@ -363,10 +372,21 @@ def serve(
     if allow_writes:
 
         async def create_corpus(
-            corpus: str, description: str = "", yes: StrictBool = False
+            corpus: str,
+            description: str = "",
+            yes: StrictBool = False,
+            from_folder: str | None = None,
         ) -> CallToolResult:
-            """Preview creation of an empty corpus. Set yes after confirming the preview."""
+            """Preview an empty corpus or import an entire folder authorized by --allow-folder.
+
+            Use its absolute path as from_folder. Set yes after confirming the preview.
+            """
             opts = ["--description", description]
+            if from_folder is not None:
+                # Match the operator's exact path before doing any filesystem access.
+                if from_folder not in sources:
+                    return _error("folder_not_allowed", "This folder is not enabled on the server.")
+                opts.extend(["--from-folder", from_folder])
             if not yes:
                 opts.append("--dry-run")
             return await run(corpus, ["corpus", "create"], opts, corpus)

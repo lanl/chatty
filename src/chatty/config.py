@@ -102,6 +102,13 @@ def load_toml_config() -> tuple[dict[str, Any], str]:
     return config, source
 
 
+def _display_url(value: str | None) -> str:
+    """Hide URLs containing user information, query parameters or fragments."""
+    if not value:
+        return "(not set)"
+    return "********" if any(char in value for char in "@?#") else value
+
+
 class Config(BaseSettings):
     """Chatty configuration with environment variable and TOML file support.
 
@@ -285,13 +292,13 @@ class Config(BaseSettings):
     def display(self) -> dict[str, str]:
         """Return config dict with secrets redacted for display."""
         return {
-            "base_url": self.base_url or "(not set)",
+            "base_url": _display_url(self.base_url),
             "model": self.model,
             "api_key": "********" if (self.api_key or self.api_key_file) else "(not set)",
             "api_key_file": str(self.api_key_file) if self.api_key_file else "(not set)",
             "ca_bundle": self.ca_bundle or "system",
             "verify_tls": str(self.verify_tls),
-            "http_proxy": self.http_proxy or "(not set)",
+            "http_proxy": _display_url(self.http_proxy),
             "context_window": str(self.context_window),
             "temperature": str(self.temperature),
             "reasoning_effort": self.reasoning_effort or "(endpoint default)",
@@ -433,38 +440,12 @@ def format_config_with_sources(config_with_sources: ConfigWithSources) -> str:
         lines.append("Config file: (none found)")
     lines.append("")
 
-    display_values = {
-        "base_url": config.base_url or "(not set)",
-        "model": config.model,
-        "api_key": "********" if (config.api_key or config.api_key_file) else "(not set)",
-        "api_key_file": str(config.api_key_file) if config.api_key_file else "(not set)",
-        "ca_bundle": config.ca_bundle or "system",
-        "verify_tls": str(config.verify_tls),
-        "http_proxy": config.http_proxy or "(not set)",
-        "context_window": str(config.context_window),
-        "temperature": str(config.temperature),
-        "reasoning_effort": config.reasoning_effort or "(endpoint default)",
-        "stream": str(config.stream),
-        "system_prompt": (
-            config.system_prompt[:40] + "..."
-            if len(config.system_prompt) > 40
-            else config.system_prompt
-        ),
-        "timeout_s": str(config.timeout_s)
-        if config.timeout_s is not None
-        else "(no generation deadline)",
-        "show_timestamps": str(config.show_timestamps),
-        "transcript_enabled": str(config.transcript_enabled),
-        "transcript_path": config.transcript_path,
-        "rag_provider": config.rag_provider,
-        "rag_workspace": config.rag_workspace or "(not set)",
-        "corpora_dir": config.corpora_dir,
-        "rag_top_papers": str(config.rag_top_papers),
-        "rag_top_chunks": str(config.rag_top_chunks),
-        "session_path": config.session_path,
-        "copy_fallback_path": config.copy_fallback_path,
-        "export_path": config.export_path,
-    }
+    display_values = config.display()
+    display_values["system_prompt"] = (
+        config.system_prompt[:40] + "..."
+        if len(config.system_prompt) > 40
+        else config.system_prompt
+    )
 
     for key, value in display_values.items():
         source = sources.get(key, "unknown")
@@ -479,8 +460,8 @@ def format_config_with_sources(config_with_sources: ConfigWithSources) -> str:
     if https_proxy or http_proxy_env or no_proxy:
         lines.append("")
         lines.append("Environment proxy settings (used by httpx):")
-        lines.append(f"  HTTPS_PROXY: {https_proxy or '(not set)'}")
-        lines.append(f"  HTTP_PROXY: {http_proxy_env or '(not set)'}")
+        lines.append(f"  HTTPS_PROXY: {_display_url(https_proxy)}")
+        lines.append(f"  HTTP_PROXY: {_display_url(http_proxy_env)}")
         lines.append(f"  NO_PROXY: {no_proxy or '(not set)'}")
 
     return "\n".join(lines)

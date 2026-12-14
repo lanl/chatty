@@ -123,10 +123,15 @@ class IndexNotBuiltError(RetrievalError):
 
 
 class DependencyMissingError(RetrievalError):
-    """Raised when an optional retrieval dependency (e.g. litkit) is not installed."""
+    """A semantic search cannot run without LitKit."""
 
-    def __init__(self, message: str) -> None:
-        super().__init__("dependency_missing", message, exit_code=EXIT_ERROR)
+    def __init__(self) -> None:
+        super().__init__(
+            "dependency_missing",
+            "Semantic search requires LitKit. Install the laptop suite or use --mode exact.",
+            exit_code=EXIT_ERROR,
+            remedies=[{"kind": "use_value", "option": "--mode", "value": "exact"}],
+        )
 
 
 class ResourceNotFoundError(RetrievalError):
@@ -551,19 +556,21 @@ def _apply_paper_char_budget(
             truncated = True
             break
         if not bounded and cost > max_chars:
+            truncated = True
+            if len(item["title"]) > max_chars:
+                item["title"] = (
+                    item["title"][: max_chars - 3].rstrip() + "..."
+                    if max_chars >= 4
+                    else item["title"][:max_chars]
+                )
             remaining = max(0, max_chars - len(item["title"]))
             if item["abstract"]:
-                new_abstract = (
+                item["abstract"] = (
                     item["abstract"][: max(0, remaining - 3)].rstrip() + "..."
                     if remaining >= 4
                     else ""
                 )
-                if new_abstract != item["abstract"]:
-                    item["abstract"] = new_abstract
-                    truncated = True
             bounded.append(item)
-            if len(papers) > 1:
-                truncated = True
             break
         bounded.append(item)
         used += cost
@@ -626,9 +633,7 @@ def search_papers(
             semantic_ids = _stage1_semantic_paper_ids(workspace, query, stage1_k)
             if semantic_ids is None:
                 if mode == "semantic":
-                    raise DependencyMissingError(
-                        "litkit package not installed. Install `chatty[rag,litkit]` or use `--mode exact`."
-                    )
+                    raise DependencyMissingError()
                 warnings.append("litkit not installed; falling back to exact metadata search.")
                 effective_mode = "exact"
 
@@ -1299,7 +1304,8 @@ def retrieve_passage_batch(
         raise IndexNotBuiltError(
             "Vector indexing has not finished. Use --mode exact.", workspace=workspace
         )
-    if mode == "exact" or vectors_pending:
+
+    def exact_results(fallback: str | None = None) -> list[dict[str, Any]]:
         with closing(open_readonly_db(db_path)) as conn:
             payloads = []
             for query in queries:
@@ -1308,9 +1314,9 @@ def retrieve_passage_batch(
                     hits, warnings = _exact_search_chunks(conn, query, section=section, limit=limit)
                 else:
                     hits, warnings, total = _exact_page(conn, query, section, limit, offset)
-                if vectors_pending:
+                if fallback:
                     warnings.append(
-                        "Vector indexing has not finished; returning exact passage matches. Use --mode exact to continue paging."
+                        f"{fallback} Returning exact passage matches. Use --mode exact to continue paging."
                     )
                 payload = _passage_payload(
                     conn,
@@ -1326,10 +1332,15 @@ def retrieve_passage_batch(
                     total=total,
                     offset=offset,
                 )
-                if vectors_pending:
+                if fallback:
                     payload["effective_mode"] = "exact"
                 payloads.append(payload)
             return payloads
+
+    if mode == "exact":
+        return exact_results()
+    if vectors_pending:
+        return exact_results("Vector indexing has not finished.")
 
     # Semantic and hybrid modes require FAISS indices + LitKitProvider.
     missing = missing_indices(workspace)
@@ -1350,9 +1361,9 @@ def retrieve_passage_batch(
             else provider.retrieve_batch_with_shortlists(queries)
         )
     except LitkitNotInstalledError as exc:
-        raise DependencyMissingError(
-            f"{exc} Use `--mode exact` for SQLite-only lexical search."
-        ) from exc
+        if mode == "hybrid" and not for_prompt:
+            return exact_results("LitKit is not installed.")
+        raise DependencyMissingError() from exc
     except (WorkspaceNotFoundError, FAISSIndexNotFoundError, DatabaseNotFoundError) as exc:
         raise IndexNotBuiltError(str(exc), workspace=workspace) from exc
     except LitkitError as exc:
@@ -2155,6 +2166,15 @@ def get_paper(
             for c in all_chunks
             if _section_matches(section, c["section"], c["text"], has_section_col=has_section_col)
         ]
+        if not filtered_chunks:
+            warnings.append(
+                f"No passages matched section {section!r}. "
+                + (
+                    "Available sections include " + ", ".join(available_sections[:5]) + "."
+                    if available_sections
+                    else "Try omitting --section."
+                )
+            )
     elif tables_only:
         filtered_chunks = list(table_chunks)
     else:
