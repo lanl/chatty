@@ -364,6 +364,33 @@ def test_verify_measurements_require_complete_tokens(
     assert json.loads(response.stdout)["claims"][0]["supported"] is supported
 
 
+@pytest.mark.parametrize(
+    ("text", "value", "unit", "supported"),
+    [
+        ("About 55-60 beds will be required.", "60", "beds", True),
+        ("About 55-60 beds will be required.", "-60", "beds", False),
+        ("Participants were aged 18-65 years.", "65", "years", True),
+        ("The interval was 90.3-97.6.", "-97.6", None, False),
+        ("The offset was -60 mV.", "-60", "mV", True),
+        ("The offset was -60 mV.", "60", "mV", False),
+    ],
+)
+def test_verify_reads_the_upper_bound_of_a_hyphenated_range_as_written(
+    text: str, value: str, unit: str | None, supported: bool
+) -> None:
+    workspace = _seed_corpus("ranges")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (text,))
+        db.commit()
+    options = [f"--value={value}", *(["--unit", unit] if unit else [])]
+    response = runner.invoke(
+        app,
+        ["verify", "paper:3#chunk:0", "--quote", text, *options, "--corpus", "ranges", "--json"],
+    )
+    assert response.exit_code == (0 if supported else 7), response.output
+    assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
 def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> None:
     _seed_corpus("gauges", with_faiss=False)
     path = tmp_path / "bad.jsonl"

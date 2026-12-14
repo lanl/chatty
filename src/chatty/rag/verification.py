@@ -60,8 +60,9 @@ def read_claims(path: Path) -> Iterator[Claim]:
 _UNSIGNED = (
     r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?: \d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[.,]\d+)"
 )
+# A hyphen that follows a digit joins a range such as 55-60; it is not a sign.
 _NUMBER = re.compile(
-    rf"(?:[+-] *)?{_UNSIGNED}(?: */ *{_UNSIGNED})?"
+    rf"(?:(?<!\d)[+-] *)?{_UNSIGNED}(?: */ *{_UNSIGNED})?"
     r"(?:(?:[eE][+-]?\d+)|(?: *[×·*] *10 *(?:\^ *[+-]?\d+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)))?"
 )
 _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
