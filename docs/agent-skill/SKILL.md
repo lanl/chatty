@@ -77,6 +77,8 @@ Check a quoted claim with `chatty verify HANDLE --quote TEXT --corpus NAME --jso
 
 `chatty ask QUESTION --corpus NAME --json` retrieves passages, has Chatty's configured chat model answer from them, and checks every quotation locally. It needs the endpoint that `chatty doctor` checks, and it sends the retrieved passage text to that endpoint. Each entry in `citations` gives the `quote` and the `handle` it rests on, normally an `evidence:v1:` handle, and `verification.claims` gives its verdict in the same order. Add `--extractive` to answer with source sentences or labeled table cells instead of model prose. A multipart question then reports the parts without evidence in `missing_parts`. `--mode` and `--max-chars` (default 16000) bound the passages sent to the model. For a named local file, `coverage` reports how many of its indexed passages reached the model in full and whether the index holds only an abstract. An empty answer still means insufficient evidence.
 
+For `--extractive` or MCP `ask` with `extractive=true`, check `coverage.status` even on exit 7. For one named file, `full` means selectable excerpts covered all indexed text and `partial` means some was missing. `unknown` means coverage could not be established. Check `abstract_only` and `passages_shown_in_full`. Full indexed coverage cannot establish that a fact is absent from the original document.
+
 Exit 7 means a claim failed verification or the passages could not answer. The complete report is still on stdout. Treat the answer as a draft. Before citing it, open each handle with `context` or `paper` and confirm the conditions, units and attribution yourself.
 
 ## Handle JSON results and errors

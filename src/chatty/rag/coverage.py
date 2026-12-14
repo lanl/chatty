@@ -138,9 +138,14 @@ def _document_passages(db: sqlite3.Connection, pid: int, limit: int) -> list[Pas
     return [_exact_hit(item, 0) for item in rows]
 
 
-def compact_file(
-    workspace: Path, name: str, max_chars: int
-) -> tuple[dict[str, Any], list[dict[str, Any]] | None] | None:
+@dataclass
+class NamedFile:
+    record: dict[str, Any]
+    passages: list[dict[str, Any]] | None
+    coverage: DocumentCoverage
+
+
+def compact_file(workspace: Path, name: str, max_chars: int) -> NamedFile | None:
     """Resolve against the entire index, reading all passages only for a small file."""
     with closing(open_readonly_db(_require_db(workspace))) as db:
         db.execute("BEGIN")
@@ -176,11 +181,14 @@ def compact_file(
             return None
         pid = owners[0]["id"]
         record = _row_to_paper_dict(_resolve_paper_row(db, f"paper:{pid}"))
-        count, chars, _ = _document_size(db, pid)
+        count, chars, abstracts = _document_size(db, pid)
+        coverage = DocumentCoverage(
+            record["source_path"], count, bool(count and abstracts == count), {}
+        )
         if chars > max_chars or count > max_chars:
-            return record, None
+            return NamedFile(record, None, coverage)
         passages, clipped = _budgeted_passages(db, _document_passages(db, pid, count), max_chars)
-        return record, None if clipped else passages
+        return NamedFile(record, None if clipped else passages, coverage)
 
 
 def expand_named_file(

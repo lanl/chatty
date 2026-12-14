@@ -23,7 +23,13 @@ from chatty.rag.answer import (
     answer_client,
     answer_window,
 )
-from chatty.rag.coverage import SOURCE_ONLY, compact_file, file_mentions, included_sources
+from chatty.rag.coverage import (
+    SOURCE_ONLY,
+    DocumentCoverage,
+    compact_file,
+    file_mentions,
+    included_sources,
+)
 from chatty.rag.retrieval import (
     _parse_query,
     _score_text_match,
@@ -88,6 +94,7 @@ class _Paper:
     passages: list[dict[str, Any]] = field(default_factory=list)
     aliases: set[str] = field(default_factory=set)
     complete: bool = False
+    coverage: DocumentCoverage | None = None
 
     @classmethod
     def from_record(cls, record: dict[str, Any], handle: str) -> _Paper:
@@ -321,10 +328,11 @@ def _catalog(
         if resolved is None:
             unresolved.update(aliases)
             continue
-        record, whole = resolved
+        record, whole = resolved.record, resolved.passages
         pid = record["paper_id"]
         paper = named.get(pid) or ordered.get(pid) or _Paper.from_record(record, record["handle"])
         paper.aliases.update(aliases)
+        paper.coverage = resolved.coverage
         if whole is not None:
             paper.passages = whole
             paper.complete = True
@@ -375,7 +383,16 @@ def _excerpts(workspace: Path, paper: _Paper, query: str, limit: int | None) -> 
     for hit in [*scoped, *paper.passages]:
         if not (handle := hit.get("evidence_handle")):
             continue
-        for claim in _units(handle, hit["text"]):
+        units = list(_units(handle, hit["text"]))
+        if paper.coverage:
+            # Count the quote text needed to cover this passage before ranking
+            # or deduplication. A repeated sentence cannot stand for two copies.
+            # Table cells omit some markup and labels, so stay conservative.
+            content = "".join(hit["text"].split())
+            quotes = "".join(c.quote for c in units)
+            complete = not hit.get("text_truncated") and "".join(quotes.split()) == content
+            paper.coverage.lengths[handle] = len(quotes) if complete else -1
+        for claim in units:
             key = (claim.quote, claim.table_row, claim.table_column)
             identity = (handle if paper.complete else None, key)
             if identity in seen:
@@ -556,8 +573,29 @@ def _choices(
     return request, options
 
 
+def _coverage(
+    document: DocumentCoverage | None, options: dict[int, tuple[int, Claim]]
+) -> dict[str, Any]:
+    if document is None:
+        return {"status": "unknown"}
+    # Options contains only the numbered excerpts in the accepted selection
+    # request. A preview, a rejected candidate or a repeated part adds nothing.
+    visible: Counter[str] = Counter()
+    for _, claim in options.values():
+        visible[claim.handle] += len(claim.quote)
+    report = document.report(visible)
+    status = "full" if report["all_indexed_text_shown"] else "partial"
+    report["status"] = status if document.indexed else "unknown"
+    return report
+
+
 def _result(
-    config: Config, corpus: str | None, workspace: Path, parts: list[str], chosen: list[list[Claim]]
+    config: Config,
+    corpus: str | None,
+    workspace: Path,
+    parts: list[str],
+    chosen: list[list[Claim]],
+    coverage: dict[str, Any],
 ) -> dict[str, Any]:
     claims = [claim for group in chosen for claim in group]
     checks = iter(verify_claims(workspace, claims)["claims"] if claims else [])
@@ -579,12 +617,22 @@ def _result(
         rows.append({"part": part, "citations": numbers})
     if missing:
         lines[:0] = [f"Insufficient evidence for: {part}" for part in missing]
+        if coverage["status"] == "unknown":
+            lines.append("Indexed document coverage is unknown.")
+        else:
+            scope = " (abstract only)" if coverage["abstract_only"] else ""
+            lines.append(
+                f"Selectable excerpts covered {coverage['passages_shown_in_full']} of "
+                f"{coverage['indexed_passages']} indexed passages in full for "
+                f"{coverage['document']}{scope}."
+            )
     return {
         "corpus": corpus,
         "model": config.model,
         "ok": not missing,
         "answer": "\n".join(lines),
         "parts": rows,
+        "coverage": coverage,
         "missing_parts": missing,
         "citations": citations,
         "verification": {
@@ -607,8 +655,10 @@ async def ask_extractive(
     parts = _question_parts(question)
     chosen: list[list[Claim]] = [[] for _ in parts]
     papers, unresolved = _catalog(config, workspace, question, mode, max_chars)
+    documents = [p.coverage for p in papers if p.coverage is not None]
+    document = documents[0] if len(documents) == 1 and not unresolved else None
     if not papers:
-        return _result(config, corpus, workspace, parts, chosen)
+        return _result(config, corpus, workspace, parts, chosen, _coverage(document, {}))
     async with answer_client(config) as client:
         window = await answer_window(client, config)
         requirements = _source_scopes(papers, question, parts, unresolved)
@@ -627,7 +677,7 @@ async def ask_extractive(
             prompt, workspace, papers, scopes, question, parts, max_chars, config.rag_top_chunks
         )
         if not options:
-            return _result(config, corpus, workspace, parts, chosen)
+            return _result(config, corpus, workspace, parts, chosen, _coverage(document, {}))
         selected = (await prompt.read(client, request, _Selection)).selections
         if len(selected) != len(parts) or any(
             len(ids) != len(set(ids))
@@ -669,4 +719,4 @@ async def ask_extractive(
                 ):
                     parts.append(label)
                     chosen.append([])
-        return _result(config, corpus, workspace, parts, chosen)
+        return _result(config, corpus, workspace, parts, chosen, _coverage(document, options))

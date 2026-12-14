@@ -662,6 +662,7 @@ def test_short_manual_offers_last_page_even_without_matching_terms(
     rc, result = invoke(
         f"Using only {source}, which {requested} does the Valley compass specify?", respond
     )
+    assert result["coverage"]["status"] == "full"
     if requested == "setting":
         assert rc == 0 and result["citations"][0]["quote"] == "Choose cobalt."
         assert "file:manuals/valley-compass.pdf#chunk:2~" in result["citations"][0]["handle"]
@@ -722,6 +723,7 @@ def test_ambiguous_file_cannot_expand_an_exclusive_source(
 
     rc, result = invoke(f"Using only {reference}, what was South's setting?", respond)
     assert rc == 7 and not result["citations"]
+    assert result["coverage"] == {"status": "unknown"}
 
 
 @pytest.mark.parametrize("bound", ["characters", "context"])
@@ -759,6 +761,8 @@ def test_named_file_respects_selection_budget_and_scope(
     )
     assert rc == 7 and not result["citations"]
     assert offered and all("Rotate" not in q and q != SOUTH for q in offered)
+    assert result["coverage"]["status"] == "partial"
+    assert result["coverage"]["passages_shown_in_full"] < 3
 
 
 def test_title_inside_file_reference_cannot_add_an_unrelated_source(manual: Path) -> None:
@@ -817,3 +821,85 @@ def test_exclusive_file_matching_uses_unicode_case_rules(manual: Path) -> None:
         respond,
     )
     assert rc == 7 and not result["citations"]
+
+
+@pytest.mark.parametrize(
+    "case,shown,whole",
+    [
+        ("all", 3, 3),
+        ("first", 1, 1),
+        ("cutoff", 1, 0),
+        ("catalog", 0, 0),
+        ("duplicate", 3, 2),
+        ("abstract", 1, 1),
+        ("table", 3, 2),
+        ("clipped", 3, 2),
+    ],
+)
+def test_extractive_coverage_only_counts_offered_evidence(
+    manual: Path, case: str, shown: int, whole: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatty.rag import extractive
+    from chatty.rag.coverage import NamedFile, compact_file
+
+    if case == "clipped":
+
+        def clipped(workspace: Path, name: str, max_chars: int) -> NamedFile:
+            doc = compact_file(workspace, name, max_chars)
+            assert doc and doc.passages
+            doc.passages[1].update(text="Rotate", text_truncated=True)
+            return doc
+
+        monkeypatch.setattr(extractive, "compact_file", clipped)
+    budget = {"first": 85, "cutoff": 66, "catalog": 32}.get(case, 4000)
+    with closing(sqlite3.connect(manual)) as db:
+        if case == "first":
+            db.execute("UPDATE chunks SET text='Valley compass. Unpack.' WHERE id=11")
+            db.execute("UPDATE chunks SET text=? WHERE id IN (12,13)", ("Long page " * 20,))
+        elif case == "duplicate":
+            db.execute("UPDATE chunks SET text='Repeat. Repeat.' WHERE id=12")
+        elif case == "abstract":
+            db.execute("DELETE FROM chunks WHERE paper_id=1 AND id<>11")
+            db.execute("UPDATE chunks SET ord=-1 WHERE id=11")
+        elif case == "table":
+            db.execute(
+                "UPDATE chunks SET text='| Arm | Value |\n| --- | --- |\n| Dry | 45 |' WHERE id=12"
+            )
+        db.commit()
+    offers: list[str] = []
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {"selections": [[]]}
+        (source,) = payload["sources"]
+        offers.extend(e["quote"] for e in source["excerpts"])
+        return {"selections": [[]]}
+
+    rc, result = invoke(
+        "Which voltage does the valley compass manual specify?", respond, "--max-chars", str(budget)
+    )
+    assert rc == 7 and result["verification"]["code"] == "insufficient_evidence"
+    report = result["coverage"]
+    count = 1 if case == "abstract" else 3
+    assert report["document"] == "manuals/valley-compass.pdf"
+    assert report["passages_shown"] == len(report["visible_passages"]) == shown
+    assert report["passages_shown_in_full"] == whole
+    assert report["indexed_passages"] == count
+    assert report["status"] == ("full" if whole == count else "partial")
+    assert report["all_indexed_text_shown"] is (whole == count)
+    assert report["abstract_only"] is (case == "abstract")
+    assert sum(p["characters"] for p in report["visible_passages"]) == sum(map(len, offers))
+    assert f"{whole} of {count} indexed passages" in result["answer"]
+    assert ("abstract only" in result["answer"]) is (case == "abstract")
+    if case == "first":
+        assert len(offers) == 2
+
+
+@pytest.mark.usefixtures("manual")
+def test_extractive_coverage_is_unknown_without_one_named_source() -> None:
+    def respond(_payload: dict[str, Any]) -> dict[str, Any]:
+        return {"selections": [[]]}
+
+    rc, result = invoke("What voltage did South specify?", respond)
+    assert rc == 7 and result["coverage"] == {"status": "unknown"}
+    assert "coverage is unknown" in result["answer"]
