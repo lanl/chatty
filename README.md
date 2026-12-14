@@ -55,7 +55,8 @@ If the installer detects Claude Code, Codex, or Gemini CLI, it offers the Chatty
 Append `--install-agent-guides` to the install command on macOS or Linux, or `-InstallAgentGuides` on Windows, to accept.
 Claude Code uses its configuration directory's `skills/chatty-corpus/SKILL.md`. Codex and Gemini CLI share
 `~/.agents/skills/chatty-corpus/SKILL.md`. The installer preserves existing copies, including your edits.
-New guide exports identify the Chatty version. After an upgrade, run
+The 2026.12.6 suite exports an unversioned guide. On newer builds that list `--check` in
+`chatty skill --help`, exported guides identify the Chatty version. After an upgrade, run
 `chatty skill --check PATH` with the displayed filename. It exits 1 for a missing or different copy.
 Compare any edits before replacing a saved copy with `chatty skill --out PATH`.
 
