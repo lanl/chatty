@@ -383,6 +383,32 @@ def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> No
         assert result.exit_code == 7 and not json.loads(result.stdout)["ok"]
 
 
+@pytest.mark.parametrize(
+    ("query", "literal"),
+    [
+        ("7.4", '"7.4"'),
+        ("0.015", '"0.015"'),
+        ("SOS1's", "SOS1"),
+        ("SOS1’s", "SOS1"),
+        ("What's the k_off?", "k_off"),
+        ("U.S. KRAS", "KRAS"),
+    ],
+)
+def test_exact_search_keeps_decimals_and_possessives_whole(query: str, literal: str) -> None:
+    _seed_corpus("tokens")
+
+    def matches(text: str) -> tuple[int, list[int]]:
+        response = runner.invoke(
+            app, ["retrieve", text, "--corpus", "tokens", "--mode", "exact", "--json"]
+        )
+        assert response.exit_code == 0, response.output
+        data = json.loads(response.stdout)
+        return data["total_matches"], sorted(r["chunk_id"] for r in data["results"])
+
+    assert matches(query) == matches(literal)
+    assert matches(query)[0] > 0
+
+
 def test_batch_exact_keeps_independent_results_order_and_budgets(tmp_path: Path) -> None:
     _seed_corpus("batch")
     queries = ["SH2", "nonexistent-token", "SH2", "Calibrate"]

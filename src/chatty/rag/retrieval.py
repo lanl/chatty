@@ -85,7 +85,9 @@ _STOPWORDS = frozenset(
 _PHRASE_RE = re.compile(r'"([^"]+)"')
 # Unicode-aware scientific token matcher preserving Greek letters, subscripts,
 # hyphens, underscores, slashes, and dots (e.g., TNF-α, IL-1β, μM, ΔG, k_off, G12C).
-_TOKEN_RE = re.compile(r"[^\s.,;:!?()\[\]{}\"']+", re.UNICODE)
+# Decimals and dotted initialisms stay whole so their pieces don't match every passage.
+_TOKEN_RE = re.compile(r"\d+(?:\.\d+)+|(?:[^\W\d_]\.){2,}|[^\s.,;:!?()\[\]{}\"']+", re.UNICODE)
+_POSSESSIVE_RE = re.compile(r"(?<=\w)['’]s\b", re.IGNORECASE)
 _HANDLE_FRAGMENT_RE = re.compile(r"#(?:chunk:-?\d+|(?:chunk_id|p):\d+)$")
 _TABLE_LABEL_RE = re.compile(r"^\s*table\s+[A-Za-z0-9]+(?:\b|[:.\s])", re.IGNORECASE)
 _PIPE_ROW_RE = re.compile(r"^\s*\|.+\|\s*$")
@@ -300,7 +302,7 @@ def _escape_like(term: str) -> str:
 def _parse_query(query: str) -> tuple[list[str], list[str]]:
     """Extract quoted phrases and search tokens while preserving Unicode scientific tokens."""
     phrases = [m.strip() for m in _PHRASE_RE.findall(query) if m.strip()]
-    remainder = _PHRASE_RE.sub(" ", query)
+    remainder = _POSSESSIVE_RE.sub("", _PHRASE_RE.sub(" ", query))
     raw_tokens = [tok.strip(".,;:!?()[]{}\"'") for tok in _TOKEN_RE.findall(remainder)]
     raw_tokens = [tok for tok in raw_tokens if tok]
 
