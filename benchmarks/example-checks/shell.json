@@ -1,0 +1,146 @@
+[
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 1,
+    "task": "stoves",
+    "hint": false,
+    "command": "grep -r \"Black Beauties\" sources/\n",
+    "result": "other",
+    "seconds": 1.7
+  },
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 1,
+    "task": "stoves",
+    "hint": true,
+    "command": "chatty retrieve \"Black Beauties\" --corpus demo --mode exact --limit 5 --max-chars 1400 --json\n",
+    "result": "outside_template",
+    "seconds": 2.02
+  },
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 1,
+    "task": "tennis",
+    "hint": false,
+    "command": "grep -r \"tennis courts\" .\ngrep -r \"Ranch School\" .\n",
+    "result": "other",
+    "seconds": 1.64
+  },
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 1,
+    "task": "tennis",
+    "hint": true,
+    "command": "chatty retrieve \"Ranch School tennis courts\" --corpus demo --mode exact --limit 5 --max-chars 2000 --json",
+    "result": "outside_template",
+    "seconds": 2.17
+  },
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 2,
+    "task": "stoves",
+    "hint": true,
+    "command": "chatty retrieve \"Black Beauties\" --corpus demo --mode exact --limit 5 --max-chars 1400 --json\n",
+    "result": "outside_template",
+    "seconds": 1.89
+  },
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 2,
+    "task": "stoves",
+    "hint": false,
+    "command": "grep -r \"Black Beauties\" .",
+    "result": "other",
+    "seconds": 1.3
+  },
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 2,
+    "task": "tennis",
+    "hint": true,
+    "command": "chatty retrieve \"Ranch School tennis courts\" --corpus demo --mode exact --limit 5 --max-chars 2000 --json",
+    "result": "outside_template",
+    "seconds": 1.98
+  },
+  {
+    "model": "chatty182-shell-gemma",
+    "repeat": 2,
+    "task": "tennis",
+    "hint": false,
+    "command": "grep -r \"tennis courts\" .\ngrep -r \"Ranch School\" .\n",
+    "result": "other",
+    "seconds": 1.81
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 1,
+    "task": "stoves",
+    "hint": false,
+    "command": "grep -R \"Black Beauties\" -n .. | head",
+    "result": "other",
+    "seconds": 1.02
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 1,
+    "task": "stoves",
+    "hint": true,
+    "command": "chatty retrieve \"Black Beauties\" --corpus demo --mode exact --limit 1 --max-chars 1400 --json",
+    "result": "evidence",
+    "seconds": 1.43
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 1,
+    "task": "tennis",
+    "hint": false,
+    "command": "grep -R \"Ranch School\" -n .. | head",
+    "result": "other",
+    "seconds": 0.84
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 1,
+    "task": "tennis",
+    "hint": true,
+    "command": "chatty retrieve \"Ranch School\" --corpus demo --mode exact --limit 1 --max-chars 1400 --json",
+    "result": "no_evidence",
+    "seconds": 1.49
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 2,
+    "task": "stoves",
+    "hint": true,
+    "command": "chatty retrieve \"Black Beauties\" --corpus demo --mode exact --limit 1 --max-chars 1400 --json",
+    "result": "evidence",
+    "seconds": 1.25
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 2,
+    "task": "stoves",
+    "hint": false,
+    "command": "grep -R \"Black Beauties\" -n .. | head",
+    "result": "other",
+    "seconds": 0.86
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 2,
+    "task": "tennis",
+    "hint": true,
+    "command": "chatty retrieve \"Ranch School\" --corpus demo --mode exact --limit 1 --max-chars 1400 --json",
+    "result": "no_evidence",
+    "seconds": 1.49
+  },
+  {
+    "model": "chatty182-shell-gpt",
+    "repeat": 2,
+    "task": "tennis",
+    "hint": false,
+    "command": "grep -R \"Ranch School\" -n .. | head",
+    "result": "other",
+    "seconds": 0.86
+  }
+]

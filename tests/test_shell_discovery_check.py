@@ -21,7 +21,7 @@ def test_first_command_classification_and_order(
     command = 'chatty retrieve "Black Beauties" --corpus demo --mode exact --limit 1 --max-chars 1400 --json'
     assert study.dispatch(command, "antiquated stoves") == "evidence"
     assert study.dispatch(command, "five tennis courts") == "no_evidence"
-    with patch.object(study.subprocess, "run") as child:
+    with patch("shell_discovery_check.subprocess.run") as child:
         assert study.dispatch("ls sources/", "") == "other"
         for suffix in (" --queries /tmp/data", " && echo extra", " --corpus other"):
             assert study.dispatch(command + suffix, "") == "outside_template"

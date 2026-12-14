@@ -2,6 +2,8 @@
 
 Subsequent development checks exercised fixes for the model and interface failures below, including cited answers, multi-source retrieval, corpus builds and census screening. [Development checks and their scope](development-checks.md)
 
+On the public two-document example, we checked how a shell tool description affects the first command a model requests. A separate check covered extractive answers and quotations. [December 14 example checks](example-checks/)
+
 ## Results by workflow
 
 The latest agent-readiness benchmark ran **108 trials on the released laptop suite 2026.12.5** (Chatty 0.7.0, Linux ARM64). Each model received the same six familiar questions twice per interface using an operator-built index of seven documents. A verified final required a complete source-supported answer or a justified abstention. [Three-model study and per-task results](series/2026-12-10-three-model-readiness/)
