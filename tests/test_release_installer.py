@@ -35,6 +35,13 @@ def _write_executable(path: Path, content: str) -> None:
     path.chmod(0o755)
 
 
+# A shebang cannot quote a Python path containing spaces. The shell executes
+# the quoted interpreter, which reads the same two lines as a docstring.
+_PYTHON_STUB = '''#!/bin/sh
+"""exec" "$FAKE_PYTHON" "$0" "$@"
+" """'''
+
+
 class FakeInstallerHarness:
     """Offline test harness exercising release/install.sh with stubbed platform & network tools."""
 
@@ -79,7 +86,7 @@ class FakeInstallerHarness:
             "linux-arm64": "uv-aarch64-unknown-linux-gnu",
         }[target]
         uv_tar = self.assets / f"{uv_archive}.tar.gz"
-        uv_script = f"""#!{sys.executable}
+        uv_script = f"""{_PYTHON_STUB}
 import os, pathlib, sys
 
 args = sys.argv[1:]
@@ -91,7 +98,7 @@ python_dir.mkdir(parents=True, exist_ok=True)
 bin_dir = candidate / "bin"
 bin_dir.mkdir(parents=True, exist_ok=True)
 
-py_script = '''#!{sys.executable}
+py_script = '''{_PYTHON_STUB}
 import os, pathlib, sys
 
 args = sys.argv[1:]
@@ -217,7 +224,7 @@ echo "/dev/disk1 20971520 10485760 $kb 50% /"
         # Each synthetic platform exposes only its own checksum command.
         _write_executable(
             self.tools / ("shasum" if target == "macos-arm64" else "sha256sum"),
-            f"""#!{sys.executable}
+            f"""{_PYTHON_STUB}
 import hashlib, sys
 
 # Supports: shasum -a 256 -c -
@@ -244,7 +251,7 @@ sys.exit(2)
         )
         _write_executable(
             self.tools / "curl",
-            f"""#!{sys.executable}
+            f"""{_PYTHON_STUB}
 import os, pathlib, shutil, sys, time
 
 if gate := os.environ.get("FAKE_CURL_GATE"):
@@ -277,6 +284,7 @@ shutil.copyfile(src, out)
             "HOME": str(self.home),
             "SHELL": "/bin/zsh",
             "PATH": str(self.tools),
+            "FAKE_PYTHON": sys.executable,
             "TMPDIR": str(self.tmp_path),
         }
         base.update(extra)
@@ -306,6 +314,17 @@ shutil.copyfile(src, out)
 @pytest.fixture
 def harness(tmp_path: Path) -> FakeInstallerHarness:
     return FakeInstallerHarness(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_installer_harness_with_spaces_in_python_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interpreter = tmp_path / "test python"
+    interpreter.symlink_to(sys.executable)
+    monkeypatch.setattr(sys, "executable", str(interpreter))
+    result = FakeInstallerHarness(tmp_path).run()
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
