@@ -109,6 +109,8 @@ The preview imports nothing and grants no permission. Check the folder and corpu
 {"name":"create_corpus","arguments":{"corpus":"manuals","from_folder":"/absolute/path/to/manuals","description":"Equipment manuals","yes":true}}
 ```
 
+For updates while a confirmed local build runs, supply an MCP progress token on that call. Chatty reports when it starts preparing the import, converting documents and building search indexes. These are phase numbers with no estimated percentage. The timeout still covers the whole call.
+
 A completed local build returns `import_status: "ready"`. On SLURM, `import_status: "submitted"` and a `job_id` mean the scheduler accepted the job. Check `corpus_status` for index readiness before searching.
 
 Add `--allow-ask` to expose an `ask` tool that answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint. Clients may run it without asking, because it changes no files, so enable it only for corpora whose text may go to that endpoint. By default, Chatty lets `ask` run until the model finishes or the client cancels. You can set `timeout_s` in `config.toml` to limit inference, and `--timeout` on the server to limit the entire call including retrieval.

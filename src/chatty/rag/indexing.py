@@ -13,6 +13,7 @@ import sysconfig
 import tarfile
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, closing, nullcontext
+from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from typing import TYPE_CHECKING
@@ -32,6 +33,17 @@ from chatty.rag.models import (
 
 HISTORY_EXAMPLE = Path("example/los-alamos")
 EXAMPLE_SCAN = "truslow-project-y-excerpt.pdf"
+
+
+class ImportPhase(Enum):
+    PREPARE = "Preparing local import"
+    IMPORT = "Importing documents"
+    INDEX = "Building search indexes"
+
+    @property
+    def marker(self) -> str:
+        """Private stderr marker for the MCP server's CLI subprocess."""
+        return f"[chatty-import:{self.name}]"
 
 
 class PartialImportError(RuntimeError):
@@ -333,7 +345,10 @@ def index_documents(
     report: Callable[[str], None],
     job: BackgroundJob | None = None,
     jats: bool = False,
+    on_phase: Callable[[ImportPhase], None] | None = None,
 ) -> dict[str, int]:
+    if on_phase:
+        on_phase(ImportPhase.PREPARE)
     importer, litkit = _command("text-fetch"), _command("litkit")
     from filelock import FileLock, Timeout
 
@@ -436,6 +451,8 @@ def index_documents(
                 if rich and (job is None or needs_pdf_model):
                     env["TEXT_FETCH_DOCLING_RUNTIME"] = "transformers"
                     options.extend(("--docling-model", str(PDF_MODEL.snapshot(cache))))
+                if on_phase:
+                    on_phase(ImportPhase.IMPORT)
                 report(f"Importing documents from {source}...")
                 if (
                     history_example
@@ -509,6 +526,8 @@ def index_documents(
                     report(message)
                 if "--update" not in build:
                     build.append("--update")
+            if on_phase:
+                on_phase(ImportPhase.INDEX)
             _build(build, env, report)
         elif job is not None:
             job.ready(added)

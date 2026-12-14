@@ -8,7 +8,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from importlib.resources import files
 from pathlib import Path
@@ -23,10 +23,12 @@ from chatty import __version__
 from chatty.cli_json import versioned
 from chatty.corpora.registry import validate_corpus_name
 from chatty.guides import installed_guides
+from chatty.rag.indexing import ImportPhase
 
 Mode = Literal["exact", "hybrid", "semantic"]
 Limit = Annotated[int, Field(ge=1, le=100)]
 Budget = Annotated[int, Field(ge=1, le=64000)]
+Progress = Callable[[float, float | None, str], Awaitable[None]]
 
 
 def _result(payload: dict[str, Any], *, failed: bool = False) -> CallToolResult:
@@ -53,10 +55,21 @@ class _OutputTooLarge(Exception):
     pass
 
 
-async def _read_output(stream: asyncio.StreamReader, *, tail: bool) -> bytes:
+async def _read_output(
+    stream: asyncio.StreamReader, *, tail: bool, progress: Progress | None = None
+) -> bytes:
     buffer = bytearray()
+    reported = 0
     while block := await stream.read(16384):
         buffer.extend(block)
+        if progress and b"\n" in block:
+            # A marker can straddle reads. Match only complete lines, never
+            # filenames or diagnostics that happen to contain the same text.
+            lines = buffer[: buffer.rfind(b"\n") + 1].splitlines()
+            for step, phase in enumerate(ImportPhase, start=1):
+                if step > reported and phase.marker.encode() in lines:
+                    await progress(step, None, phase.value)
+                    reported = step
         if len(buffer) > _MAX_BYTES:
             if not tail:
                 raise _OutputTooLarge
@@ -64,7 +77,11 @@ async def _read_output(stream: asyncio.StreamReader, *, tail: bool) -> bytes:
     return bytes(buffer)
 
 
-async def _cli(args: list[str], timeout: int | None) -> CallToolResult:
+async def _cli(
+    args: list[str], timeout: int | None, progress: Progress | None = None
+) -> CallToolResult:
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    env["CHATTY_MCP_PROGRESS"] = "1" if progress else ""
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -73,19 +90,20 @@ async def _cli(args: list[str], timeout: int | None) -> CallToolResult:
         stdin=subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        env=env,
         start_new_session=os.name != "nt",
     )
     assert process.stdout is not None and process.stderr is not None
     readers = [
         asyncio.create_task(_read_output(process.stdout, tail=False)),
-        asyncio.create_task(_read_output(process.stderr, tail=True)),
+        asyncio.create_task(_read_output(process.stderr, tail=True, progress=progress)),
     ]
     try:
         async with asyncio.timeout(timeout):
             stdout, stderr = await asyncio.gather(*readers)
             await process.wait()
-    except (TimeoutError, asyncio.CancelledError, _OutputTooLarge) as exc:
+    except (Exception, asyncio.CancelledError) as exc:
+        # A failed progress notification must also release the subprocess.
         # MCP cancels calls through AnyIO, which keeps cancelling at each await.
         with CancelScope(shield=True):
             for reader in readers:
@@ -118,9 +136,9 @@ async def _cli(args: list[str], timeout: int | None) -> CallToolResult:
                 "output_too_large",
                 "The result exceeds 64 KiB. Reduce the page size or use the CLI to export the full record.",
             )
-        if isinstance(exc, asyncio.CancelledError):
-            raise
-        return _error("timeout", f"The command exceeded {timeout} seconds.")
+        if isinstance(exc, TimeoutError):
+            return _error("timeout", f"The command exceeded {timeout} seconds.")
+        raise
     failed = process.returncode != 0
     # Verification returns its full claim report on stdout even with exit 7.
     # Collection may write progress to stderr before a terminal JSON error.
@@ -177,12 +195,16 @@ def serve(
         return not names or corpus in names
 
     async def run(
-        corpus: str, cmd: list[str], options: list[str], *positional: str
+        corpus: str,
+        cmd: list[str],
+        options: list[str],
+        *positional: str,
+        progress: Progress | None = None,
     ) -> CallToolResult:
         if not permitted(corpus):
             return _error("corpus_not_allowed", "This corpus is outside the server's allow-list.")
         deadline = timeout if cmd == ["ask"] else operation_timeout
-        return await _cli([*cmd, "--json", *options, "--", *positional], deadline)
+        return await _cli([*cmd, "--json", *options, "--", *positional], deadline, progress)
 
     async def list_corpora() -> CallToolResult:
         """List named corpora available to this client."""
@@ -431,7 +453,15 @@ def serve(
                 opts.extend(["--from-folder", from_folder])
             if not yes:
                 opts.append("--dry-run")
-            result = await run(corpus, ["corpus", "create"], opts, corpus)
+            progress = None
+            if yes and from_folder is not None:
+                # In-process tool calls may have no transport request context.
+                context = server.get_context()
+                with suppress(ValueError):
+                    meta = context.request_context.meta
+                    if meta and meta.progressToken is not None:
+                        progress = context.report_progress
+            result = await run(corpus, ["corpus", "create"], opts, corpus, progress=progress)
             if from_folder is None or result.isError:
                 return result
             data = result.structuredContent

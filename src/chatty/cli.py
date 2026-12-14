@@ -41,6 +41,7 @@ from chatty.diagnostics import (
 )
 from chatty.guides import installed_guides
 from chatty.rag.indexing import (
+    ImportPhase,
     PartialImportError,
     index_documents,
     install_example,
@@ -698,10 +699,15 @@ def _create_from_folder(
                     typer.echo(f"Submitted index job {job['job_id']} for corpus '{record.name}'.")
                 return
 
+            def report_phase(phase: ImportPhase) -> None:
+                print(f"\n{phase.marker}", file=sys.stderr, flush=True)
+
             messages: list[str] = []
+            progress = as_json and os.environ.get("CHATTY_MCP_PROGRESS") == "1"
             summary = index_documents(
                 source,
                 record.path,
+                on_phase=report_phase if progress else None,
                 pdf_backend=None,
                 ocr_engine=None,
                 update=False,
