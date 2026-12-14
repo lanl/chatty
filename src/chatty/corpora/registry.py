@@ -449,7 +449,7 @@ def _with_local_documents(record: CorpusRecord, db_path: Path) -> CorpusRecord:
                 continue
             # Never resolve a link or expose an absolute path from an older index.
             path = PureWindowsPath(name)
-            if path.anchor or ".." in path.parts:
+            if path.root or ".." in path.parts or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:[/\\]", name):
                 continue
             documents.append({"file": name, "paper_id": paper_id})
     if not documents:

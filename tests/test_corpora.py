@@ -357,10 +357,18 @@ def test_folder_provenance_uses_committed_documents_after_removal_and_update(
                 (5, "../other.txt"),
                 (6, r"C:\private\target.txt"),
                 (7, None),
+                (8, "file:///private/document.pdf"),
+                (9, "tar:///private/data.tar!/old.xml"),
+                (10, "file:/private/target.txt"),
+                (11, "A:notes.pdf"),
             ],
         )
     updated = json.loads(runner.invoke(app, full).stdout)["provenance"]
-    assert updated["documents"] == [*expected, {"file": "notes.txt", "paper_id": 3}]
+    assert updated["documents"] == [
+        *expected,
+        {"file": "notes.txt", "paper_id": 3},
+        {"file": "A:notes.pdf", "paper_id": 11},
+    ]
 
 
 def test_create_from_folder_rejects_bad_sources_and_conflicts_without_creation(
