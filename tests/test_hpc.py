@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,13 @@ def test_submit_preview_status_and_scratch_cleanup(
     preview = cli.invoke(app, [*command, "--dry-run"])
     assert preview.exit_code == 0, preview.output
     plan = json.loads(preview.stdout)
+    # An MCP client previews and confirms in separate CLI processes.
+    for seed in ("1", "2"):
+        repeated = subprocess.check_output(
+            [sys.executable, "-m", "chatty.cli", *command, "--dry-run"],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+        )
+        assert json.loads(repeated)["script"] == plan["script"]
     assert not (tmp_path / "state").exists() and not (tmp_path / "CAPTURE").exists()
     assert plan["resources"] == {
         "nodes": 1,
