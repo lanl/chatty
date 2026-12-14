@@ -719,7 +719,7 @@ def test_named_file_respects_selection_budget_and_scope(
         db.execute("UPDATE chunks SET text=? WHERE id=12", ("Rotate " * 400 + "both stops.",))
         db.commit()
     budget = 100 if bound == "characters" else 4000
-    offered = []
+    offered: list[str] = []
 
     def respond(payload: dict[str, Any]) -> dict[str, Any]:
         if "papers" in payload:
@@ -727,12 +727,13 @@ def test_named_file_respects_selection_budget_and_scope(
         (source,) = payload["sources"]
         assert source["identifiers"] == ["manuals/valley-compass.pdf"]
         offered.extend(e["quote"] for e in source["excerpts"])
-        assert (
-            sum(
-                map(len, [*offered, *source["identifiers"], source["title"], source["description"]])
-            )
-            <= budget
-        )
+        fields: list[str] = [
+            *offered,
+            *source["identifiers"],
+            source["title"],
+            source["description"],
+        ]
+        assert sum(len(value) for value in fields) <= budget
         return {"selections": [[]]}
 
     rc, result = invoke(
