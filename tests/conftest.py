@@ -14,14 +14,16 @@ from chatty.config import Config
 
 
 @pytest.fixture(autouse=True)
-def isolate_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def isolate_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
     """Isolate tests from user config files.
 
-    Redirects the home and config directories on POSIX and Windows so tests
-    don't pick up ~/.config/chatty/config.toml or other user settings.
-
-    This fixture runs automatically for all tests.
+    Start tests and their subprocesses outside the checkout so neither
+    chatty.toml nor .env supplies developer settings. Keep the working
+    directory separate from home and from each test's own tmp_path.
     """
+    monkeypatch.chdir(tmp_path_factory.mktemp("work"))
     with tempfile.TemporaryDirectory() as tmpdir:
         monkeypatch.setenv("HOME", tmpdir)
         monkeypatch.setenv("USERPROFILE", tmpdir)
