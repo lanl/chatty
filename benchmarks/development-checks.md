@@ -1,5 +1,7 @@
 # Agent-readiness development checks, December 10
 
+The December 14 follow-ups repeat two of the earlier failure cases with two trials per model. See [missing-specification coverage](manual-coverage.md) and [unaided folder builds](folder-build-check.md) for the tested configurations, procedures and outcomes.
+
 These checks exercised fixes made after the [108-assignment released-installer study](series/2026-12-10-three-model-readiness/). We selected earlier failures and added fresh passages and negative controls. Each row uses its own task, model and acceptance condition.
 
 | Workflow | Development result |
