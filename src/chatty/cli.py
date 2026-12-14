@@ -227,6 +227,13 @@ def mcp(
             )
         ),
     ] = False,
+    allow_folder: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--allow-folder",
+            help="With --allow-writes, allow importing this entire trusted folder. Repeat for more.",
+        ),
+    ] = None,
     allow_ask: Annotated[
         bool,
         typer.Option(
@@ -246,7 +253,15 @@ def mcp(
         typer.echo("Install the optional SDK with pip install 'chatty[mcp]'.", err=True)
         raise typer.Exit(1) from exc
     try:
-        serve(corpus or [], timeout, allow_writes, allow_ask)
+        if allow_folder and not allow_writes:
+            raise typer.BadParameter("--allow-folder requires --allow-writes")
+        folders = []
+        for raw in allow_folder or []:
+            # Resolving an empty option would authorize the working directory.
+            if not raw.strip() or not Path(raw).is_dir():
+                raise typer.BadParameter("--allow-folder requires an existing directory")
+            folders.append(Path(raw).resolve(strict=True))
+        serve(corpus or [], timeout, allow_writes, allow_ask, folders)
     except (StructuredCLIError, OSError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -848,6 +863,16 @@ def corpus_delete(
 # ---------------------------------------------------------------------------
 
 
+def _print_retrieval_warnings(result: dict[str, Any]) -> None:
+    for warning in result.get("warnings", []):
+        typer.echo(f"Warning: {warning}", err=True)
+    if result.get("truncated"):
+        hint = "Increase --max-chars for longer excerpts."
+        if result.get("next_offset") is not None:
+            hint += f" Continue with --mode exact --offset {result['next_offset']}."
+        typer.echo(f"Output truncated. {hint}", err=True)
+
+
 @search_app.command(name="papers")
 def search_papers_cmd(
     query: Annotated[str, typer.Argument(help="Search query for titles, abstracts, and metadata.")],
@@ -872,11 +897,11 @@ def search_papers_cmd(
         typer.Option("--mode", help="Search strategy: hybrid, semantic, or exact."),
     ] = RetrievalMode.hybrid,
     max_chars: Annotated[
-        int | None,
+        int,
         typer.Option(
             "--max-chars", help="Maximum character budget across returned titles/abstracts."
         ),
-    ] = None,
+    ] = 8000,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -903,6 +928,7 @@ def search_papers_cmd(
         emit_json(result)
         return
 
+    _print_retrieval_warnings(result)
     papers: list[dict[str, Any]] = result["papers"]
     if not papers:
         typer.echo("No papers found.", err=True)
@@ -1138,9 +1164,9 @@ def retrieve(
     ] = None,
     offset: Annotated[int, typer.Option(help="Skip this many matches in exact mode.")] = 0,
     max_chars: Annotated[
-        int | None,
+        int,
         typer.Option("--max-chars", help="Maximum character budget across returned passage text."),
-    ] = None,
+    ] = 8000,
     as_json: Annotated[
         bool,
         typer.Option(
@@ -1185,6 +1211,7 @@ def retrieve(
             mode=mode.value,
             section=section,
             limit=effective_limit,
+            fallback_if_missing=True,
             offset=offset,
             top_papers=config.rag_top_papers,
             max_chars=max_chars,
@@ -1200,6 +1227,7 @@ def retrieve(
         emit_json(result)
         return
 
+    _print_retrieval_warnings(result)
     hits: list[dict[str, Any]] = result["results"]
     if not hits:
         typer.echo("No passages found.", err=True)
@@ -1532,9 +1560,9 @@ def context(
         typer.Option("--corpus", help="Named corpus to query.", envvar="CHATTY_CORPUS"),
     ] = None,
     max_chars: Annotated[
-        int | None,
+        int,
         typer.Option("--max-chars", help="Maximum character budget across returned chunk text."),
-    ] = None,
+    ] = 8000,
     abstract: Annotated[bool, typer.Option(help="Include the paper abstract in JSON.")] = False,
     as_json: Annotated[
         bool,
@@ -1561,6 +1589,7 @@ def context(
         emit_json(result)
         return
 
+    _print_retrieval_warnings(result)
     paper_info = result["paper"]
     typer.echo(f"{paper_info['title'] or 'Untitled'} [{paper_info['handle']}]")
     for ch in result["chunks"]:
@@ -1588,9 +1617,9 @@ def paper(
         typer.Option("--tables", help="Include extracted table chunks from the paper."),
     ] = False,
     max_chars: Annotated[
-        int | None,
+        int,
         typer.Option("--max-chars", help="Maximum character budget across returned chunk text."),
-    ] = None,
+    ] = 16000,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON output."),
@@ -1615,6 +1644,7 @@ def paper(
         emit_json(result)
         return
 
+    _print_retrieval_warnings(result)
     info = result["paper"]
     typer.echo(f"{info['title'] or 'Untitled'} [{info['handle']}]")
     meta_parts = [
@@ -1751,20 +1781,20 @@ def workspace(
         str | None,
         typer.Option("--corpus", help="Resolve path for a named corpus.", envvar="CHATTY_CORPUS"),
     ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit structured JSON output.")] = False,
 ) -> None:
     """Print the absolute workspace path shared with LitKit."""
-    config = _load_config_safe().config
+    config = _load_config_safe(as_json=as_json).config
     try:
         path, _record = resolve_workspace(config, corpus, require_writable=example)
-    except StructuredCLIError as exc:
-        _handle_structured_error(exc, as_json=False)
-    if example:
-        try:
+        if example:
             install_example(path)
-        except OSError as exc:
-            typer.echo(f"Could not prepare the example: {exc}", err=True)
-            raise typer.Exit(1) from exc
-    typer.echo(str(path))
+    except (StructuredCLIError, OSError) as exc:
+        _handle_runtime_error(exc, as_json=as_json)
+    if as_json:
+        emit_json({"workspace": str(path), "corpus": corpus, "example": example})
+    else:
+        typer.echo(str(path))
 
 
 @corpus_app.command(name="index")
@@ -2211,11 +2241,18 @@ def print_config(
         bool,
         typer.Option("--sources", "-s", help="Show where each value comes from"),
     ] = True,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit structured JSON output.")] = False,
 ) -> None:
     """Show resolved configuration (secrets redacted)."""
-    config_with_sources = _load_config_safe()
+    config_with_sources = _load_config_safe(as_json=as_json)
 
-    if show_sources:
+    if as_json:
+        values = config_with_sources.config.display()
+        payload = {"config": values}
+        if show_sources:
+            payload["sources"] = {key: config_with_sources.sources[key] for key in values}
+        emit_json(payload)
+    elif show_sources:
         typer.echo("Configuration:")
         typer.echo(format_config_with_sources(config_with_sources))
     else:

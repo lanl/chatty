@@ -6,6 +6,7 @@ import json
 import re
 import shlex
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -119,6 +120,71 @@ def _seed_corpus(
             )
         conn.commit()
     return workspace
+
+
+def test_missing_litkit_falls_back_only_for_hybrid(monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed_corpus("manuals")
+    monkeypatch.setitem(sys.modules, "litkit", None)
+    for cmd in (["retrieve"], ["search", "papers"]):
+        args = [*cmd, "Kd", "--corpus", "manuals"]
+        result = runner.invoke(app, [*args, "--json"])
+        assert result.exit_code == 0, result.output
+        data = json.loads(result.stdout)
+        assert data["mode"] == "hybrid" and data["effective_mode"] == "exact"
+        assert data["total_returned"] and "litkit" in data["warnings"][0].lower()
+        assert "exact" in runner.invoke(app, args).stderr
+        semantic = runner.invoke(app, [*args, "--mode", "semantic", "--json"])
+        assert semantic.exit_code == 1
+        error = json.loads(semantic.stderr)["error"]
+        assert error["code"] == "dependency_missing" and "uv sync" not in error["message"]
+        assert {"kind": "use_value", "option": "--mode", "value": "exact"} in error["remedies"]
+
+
+@pytest.mark.parametrize("flags", [[], ["--extractive"]])
+def test_ask_does_not_silently_downgrade_if_litkit_is_missing(
+    monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    _seed_corpus("manuals")
+    monkeypatch.setitem(sys.modules, "litkit", None)
+    result = runner.invoke(app, ["ask", "unknown-term", "--corpus", "manuals", "--json", *flags])
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["error"]["code"] == "dependency_missing"
+
+
+def test_default_text_budgets_and_long_titles() -> None:
+    workspace = _seed_corpus("long")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as conn:
+        long = "gauge " * 4000
+        conn.execute("UPDATE chunks SET text=? WHERE id=300", (long,))
+        conn.execute("UPDATE papers SET title=? WHERE id=3", (long,))
+        conn.commit()
+    flags = ["--corpus", "long", "--json"]
+    for args, field, budget in (
+        (["retrieve", "gauge", "--mode", "exact"], "results", 8000),
+        (["context", "paper:3", "0"], "chunks", 8000),
+        (["paper", "paper:3"], "chunks", 16000),
+        (["search", "papers", "gauge", "--mode", "exact"], "papers", 8000),
+    ):
+        result = runner.invoke(app, [*args, *flags])
+        assert result.exit_code == 0, result.output
+        data = json.loads(result.stdout)
+        assert data["truncated"]
+        row = data[field][0]
+        text = row["title"] + row["abstract"] if field == "papers" else row["text"]
+        assert 0 < len(text) <= budget
+        plain = runner.invoke(app, [*args, "--corpus", "long"])
+        assert "truncated" in plain.stderr.lower() and "--max-chars" in plain.stderr
+
+
+def test_missing_section_warns_and_keeps_available_headings() -> None:
+    _seed_corpus("manuals")
+    args = ["paper", "paper:3", "--corpus", "manuals", "--section", "Nope"]
+    result = runner.invoke(app, [*args, "--json"])
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert data["chunks"] == [] and data["paper"]["available_sections"] == ["Methods"]
+    assert "Nope" in data["warnings"][0]
+    assert "Nope" in runner.invoke(app, args).stderr
 
 
 def test_committed_text_is_searchable_during_local_vector_build(tmp_path: Path) -> None:
@@ -700,7 +766,7 @@ class TestRetrieveCLI:
         first = page(0, "--limit", "10", "--max-chars", "32")
         assert first["total_matches"] == 505
         assert first["next_offset"] == first["total_returned"] == 2
-        last = page(first["next_offset"], "--limit", "510")
+        last = page(first["next_offset"], "--limit", "510", "--max-chars", "60000")
         assert last["next_offset"] is None
         assert [item["chunk_id"] for item in first["results"] + last["results"]] == list(
             range(1000, 1505)

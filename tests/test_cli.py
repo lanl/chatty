@@ -1,5 +1,6 @@
 """Smoke tests for the CLI commands."""
 
+import json
 import os
 import re
 import subprocess
@@ -112,6 +113,31 @@ class TestChattyHelp:
 
 class TestPrintConfig:
     """Test print-config command."""
+
+    def test_redacted_settings_and_sources(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OPENAI_API_KEY", "private-key")
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://user:private@model.example/v1")
+        monkeypatch.setenv("CHATTY_HTTP_PROXY", "http://user:private@proxy.example")
+        monkeypatch.setenv("HTTPS_PROXY", "http://user:private@proxy.example")
+        monkeypatch.setenv("CHATTY_MODEL", "test-model")
+        for flags in ([], ["--json"]):
+            result = runner.invoke(app, ["print-config", *flags])
+            assert result.exit_code == 0, result.output
+            assert "private" not in result.output
+        data = json.loads(result.stdout)
+        assert data["config"]["model"] == "test-model"
+        assert data["sources"]["model"] == "env:CHATTY_MODEL"
+        assert data["config"]["api_key"] == "********"
+
+    def test_workspace_json(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setenv("LITKIT_WORKSPACE", str(tmp_path))
+        result = runner.invoke(app, ["workspace", "--json", "--example"])
+        assert result.exit_code == 0, result.output
+        assert Path(json.loads(result.stdout)["workspace"]) == tmp_path.resolve()
+        assert (tmp_path / "example/articles/rain-gauge.xml").exists()
+        missing = runner.invoke(app, ["workspace", "--corpus", "absent", "--json"])
+        assert missing.exit_code == 3 and not missing.stdout
+        assert json.loads(missing.stderr)["error"]["code"] == "not_found"
 
     def test_print_config_runs(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """print-config runs without crashing (minimal config)."""

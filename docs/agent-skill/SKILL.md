@@ -50,7 +50,7 @@ chatty retrieve "KRAS G12C k_off GDP" \
   --corpus kras-signaling --mode exact --section Methods --limit 10 --max-chars 8000 --json
 ```
 
-Exact retrieval scans all passages and works well for literal terms such as `k_off`. Hybrid retrieval (the default) combines lexical and semantic matches within a semantic paper shortlist. Bound responses with `--limit` and `--max-chars`.
+Exact retrieval scans all passages and works well for literal terms such as `k_off`. Hybrid retrieval (the default) combines lexical and semantic matches within a semantic paper shortlist. Check `warnings` and `effective_mode` for a fallback to exact matches, including when LitKit is missing. Use `--mode exact --offset N` with the returned `next_offset` to keep paging. The default text budget is 8,000 characters for search, retrieval and context, and 16,000 for a paper. Adjust it with `--max-chars`. If a section matches nothing, inspect `paper.available_sections` before concluding the evidence is absent.
 
 Pass an `evidence_handle` or `#chunk:N` handle to `context` to read neighboring passages. A bare paper handle needs a separate ordinal. A `#p:N` handle on its own returns the passages on that physical page. To center a window on one passage from the page, add its ordinal. Before quoting a rate or binding affinity, check the conditions, units and table headers, and whether the paper reports the measurement or cites another source.
 

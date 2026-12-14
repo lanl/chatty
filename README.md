@@ -484,6 +484,12 @@ chatty doctor --retrieval --corpus kras-signaling --json
 
 When a command returns a JSON error, branch on `error.code`. See the [suite exit statuses](docs/agent-skill/SKILL.md#suite-exit-statuses) for Chatty, text-fetch and LitKit.
 
+Run `chatty workspace --corpus NAME --json` for the absolute workspace path or `chatty print-config --json` for redacted display values in `config` and their origins in `sources`.
+
+The CLI and MCP default to 8,000 characters of passage text for `retrieve` and `context`, 8,000 across titles and abstracts for `search papers`, and 16,000 of chunk text for `paper`. Metadata and JSON formatting add to these sizes. Set a larger `--max-chars` for longer excerpts. For exact retrieval, follow `next_offset` with `--offset` to read the remaining matches.
+
+With indices present but LitKit unavailable, hybrid `retrieve` and `search papers` return exact matches and a warning. Check `effective_mode` before interpreting the result. Explicit semantic searches still require LitKit. If `paper --section` matches no passages, check `warnings` and `paper.available_sections`.
+
 Pass a chunk or evidence handle directly to `context` to read its neighbors. A physical page handle such as `file:report.pdf#p:6` returns the indexed passages on that page. Include an ordinal to read a window centered on a passage from the page.
 
 Piped JSON output uses one compact line. Add `--provenance` to `corpus status --json` or `corpus create --json` for the full document manifest. With `context --json`, request the paper abstract with `--abstract`.
