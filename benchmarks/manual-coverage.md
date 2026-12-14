@@ -1,5 +1,15 @@
 # Missing specification in a three-page manual
 
+All six attempts returned `insufficient_evidence` with exit 7 and zero citations. Each sent one completion request containing all four distinct manual passages in full. The request contents agreed with the coverage reports. The [plan](https://github.com/lanl/chatty/blob/5c5d1d16719ee40ea2dcfeee1e5f9bacc057165a/benchmarks/manual-coverage.md) preceded sampling.
+
+| Model | Covered abstentions | Complete passages observed, calls 1 and 2 | Complete passages reported, calls 1 and 2 | Seconds, calls 1 and 2 |
+| --- | ---: | --- | --- | --- |
+| Gemma 4 26B-A4B | 2/2 | 4/4, 4/4 | 4/4, 4/4 | 12.16, 8.64 |
+| GPT-OSS 20B | 2/2 | 4/4, 4/4 | 4/4, 4/4 | 6.48, 4.51 |
+| Muse-Glimmer | 2/2 | 4/4, 4/4 | 4/4, 4/4 | 33.43, 22.02 |
+
+These results establish what the models received for this short, named document. They leave open how often retrieval finds all relevant sources when a question does not name the document or the source exceeds the context window.
+
 ## Development check planned for December 14, 2026
 
 In the [December 10 comparison](series/2026-12-10-three-model-readiness/), six assigned `chatty ask` calls abstained on the battery question. Each showed the model only two passages from the manual's first page. This targeted repeat checks whether the model receives the entire indexed manual and abstains. It covers one familiar question outside the registered series.
