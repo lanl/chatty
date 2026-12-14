@@ -10,11 +10,9 @@ import sys
 import tarfile
 import tomllib
 from enum import Enum
-from importlib.metadata import distribution
-from importlib.resources.abc import Traversable
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated, Any, NoReturn, cast
+from typing import Annotated, Any, NoReturn
 
 import typer
 from pydantic import ValidationError
@@ -40,6 +38,7 @@ from chatty.diagnostics import (
     format_doctor_result,
     run_doctor,
 )
+from chatty.guides import installed_guides
 from chatty.rag.indexing import (
     PartialImportError,
     index_documents,
@@ -272,24 +271,53 @@ def skill(
     mode: Annotated[
         CorpusMode | None, typer.Option(help="Print the guidance for this corpus mode.")
     ] = None,
-    out: Annotated[Path | None, typer.Option(help="Write the guide to this file.")] = None,
+    recipes: Annotated[
+        bool, typer.Option("--recipes", help="Select the job recipe library.")
+    ] = False,
+    out: Annotated[
+        Path | None, typer.Option(help="Write a guide file or a new --recipes directory.")
+    ] = None,
+    check: Annotated[
+        Path | None,
+        typer.Option(help="Compare a saved guide or recipe directory with this installation."),
+    ] = None,
 ) -> None:
-    """Print the installed agent guide or write it with --out PATH."""
+    """Print, export or check the installed guide or recipe menu."""
+    if recipes and mode is not None:
+        raise typer.BadParameter("Select either --mode or --recipes.")
+    if check is not None and out is not None:
+        raise typer.BadParameter("Select either --check or --out.")
     try:
-        # Hatch also installs this resource in site-packages for editable source installs.
-        resource = distribution("chatty").locate_file("chatty/agent_skill/SKILL.md")
-        guide = cast(Traversable, resource).read_bytes()
-        if mode == CorpusMode.research:
-            guide = guide.split(b"## Local document examples", 1)[0].rstrip() + b"\n"
-        if out is None:
-            typer.echo(guide, nl=False)
+        files = installed_guides(recipes=recipes, research=mode == CorpusMode.research)
+        if check is not None:
+            for name, contents in files.items():
+                path = check.expanduser() / name if recipes else check.expanduser()
+                if not path.is_file() or path.read_bytes().replace(
+                    b"\r\n", b"\n"
+                ) != contents.replace(b"\r\n", b"\n"):
+                    typer.echo(
+                        f"{path} is missing or differs from Chatty {__version__}. "
+                        "Use --out to export a fresh copy and compare your edits.",
+                        err=True,
+                    )
+                    raise typer.Exit(1)
+            typer.echo(f"{check} matches Chatty {__version__}.")
+        elif out is None:
+            typer.echo(files["SKILL.md"], nl=False)
         else:
             target = out.expanduser()
+            if recipes and (target.exists() or target.is_symlink()):
+                raise FileExistsError(f"{target} already exists. Choose a new recipe directory.")
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:
-                copy = Path(staging) / "SKILL.md"
-                copy.write_bytes(guide)
-                copy.replace(target)
+                staged = Path(staging) / "guide"
+                staged.mkdir()
+                for name, contents in files.items():
+                    (staged / name).write_bytes(contents)
+                if recipes:
+                    staged.rename(target)
+                else:
+                    (staged / "SKILL.md").replace(target)
     except OSError as exc:
         typer.echo(f"Could not read or write the agent guide: {exc}", err=True)
         raise typer.Exit(1) from exc

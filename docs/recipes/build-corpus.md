@@ -15,10 +15,10 @@
 
 ## Route
 
-1. **Preview** each search with `--dry-run --json`, including the citation expansion options (`--expand`, `--expand-references`, `--expand-citations`) and `--max-expansion`. Expansion works on Europe PMC results only. Report the matches, a sample of titles, and what the caps cut. A preview with expansion saves its plan.
-2. **Agree** the caps and expansion with the user before fetching.
-3. **Fetch** exactly what was previewed: pass the saved plan to `--from-plan` with `--yes --json`. A search without expansion is fetched by repeating it without `--dry-run`, with `--yes --json`.
-4. **Index** into a named corpus.
+1. Check `chatty corpus list --json` for a suitable starting point. Preview a new collection with `chatty corpus create NAME --topic "TOPIC" --max-papers 25 --dry-run --json`. For known papers replace the topic with one or more `--seed PMCID` options. To extend an existing corpus use `chatty corpus add NAME` with the same selection flags.
+2. Set a total paper budget. To follow citations add `--expand references,citations --depth 1` or choose a single direction. Review the returned source counts, titles and expansion with the user. Record any requested filters that need manual screening.
+3. Once approved, repeat with `--yes` in place of `--dry-run` to collect and index. Online results can change between preview and confirmation. Retain the actual selection and sources. For a local folder use `chatty corpus create NAME --from-folder DIR --dry-run --json` and remove `--dry-run` after approval.
+4. Check `chatty corpus status NAME --json` and test retrieval. Follow any scheduled job to completion.
 
 ## Deliverable
 

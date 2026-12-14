@@ -1,6 +1,6 @@
 # ADR 0009: Chatty Recipes, a Library of Agent Job Guides
 
-- **Status:** Proposed
+- **Status:** Partially implemented
 - **Date:** 2026-12-03
 - **Affected Repositories:** `lanl/chatty` (`docs/recipes/`, `src/chatty/cli.py`, `pyproject.toml`, `CONTRIBUTING.md`), `lanl/litkit` (retrieval queries), `lanl/text-fetch` (reference resolution)
 
@@ -62,7 +62,7 @@ They rest on a foundation recipe, **`build-corpus`**, which builds a topic corpu
 
 ### 5. Recipes ship with Chatty
 
-The recipes are installed with Chatty, like `chatty-corpus`, so an agent on an air-gapped machine has them. `chatty skill` gains a way to write the `chatty-recipes` skill folder (its `SKILL.md` and recipe files) to a path the user chooses.
+The wheel includes the recipes for offline use. Run `chatty skill --recipes` to see the menu or `chatty skill --recipes --out DIR` to write the `chatty-recipes` folder with its menu and job guides.
 
 ### 6. Outside contributors can add recipes
 
@@ -74,8 +74,8 @@ The table distinguishes commands available on `main` from work still needed for 
 
 | Gap | Repository | Recipe and reason | Status |
 |---|---|---|---|
-| Batch screening: run a model from an OpenAI-compatible endpoint, such as an open-weight model on a GPU node, over a list of candidate papers with written criteria | `chatty` | `census`: screening tens of thousands of abstracts is the costly step. A batch command keeps it out of the agent's own loop and off a commercial model. | Open; to be decided in its own ADR |
-| Export every match from exact and lexical search, not a capped top list | `chatty`, `litkit` | `census`: a census needs the full candidate list. Current commands return at most `--limit` results with no paging. | Open |
+| Batch screening: run a model from an OpenAI-compatible endpoint, such as an open-weight model on a GPU node, over a list of candidate papers with written criteria | `chatty` | `census`: screening tens of thousands of abstracts is the costly step. A batch command keeps it out of the agent's own loop and off a commercial model. | `chatty census` screens batches of exact-match passages (#166) |
+| Export every match from exact and lexical search, not a capped top list | `chatty`, `litkit` | `census`: a census needs the full candidate list. | `chatty retrieve --mode exact` supports paging with `--offset` (#165) |
 | Find the papers that cite a given paper, and every passage that cites it | `chatty`, `litkit` | `census`: finds papers that cite a field's foundational work without using its keywords. `for-and-against`: shows how later papers received a key result. | `chatty cited-by` is on `main` (#113, #125) |
 | Show each passage's citations, resolved to the cited paper's identifiers and to its handle when that paper is in the corpus | `chatty`, `litkit` | `for-and-against`: tells a passage reporting its own result from one repeating another paper's, and lets the agent follow it. | `chatty refs` is on `main` (#113, #125). Adding citations to `retrieve` output is still open. |
 | Find papers that share many references with a given list | `chatty`, `litkit` | `reference-check`: finds closely related papers the manuscript does not cite. | The overlap can be computed from `chatty corpus graph` on `main` (#113, #125). |

@@ -14,19 +14,19 @@
 ## Route
 
 1. **Extract** the references and the sentences that cite each one.
-2. **Verify** each reference against authoritative records (Crossref, PubMed, Europe PMC). Compare every field: authors, title, year, journal, volume, pages, DOI. Check retraction status.
+2. Compare each reference manually with a supplied record or, with permission, look up its identifiers in Crossref, PubMed or Europe PMC. Keep manuscript text private. Compare authors, title, year, journal, volume, pages and DOI. Check retraction status separately. Mark unavailable checks as unverified. The suite has no automated authoritative resolver.
 3. **Fetch** the open-access full text of the cited papers into a corpus. For suggestions, add a topic corpus on the manuscript's subject (see [build-corpus](build-corpus.md)).
-4. **Check relevance:** for each citing sentence, find the passage in the cited paper that supports it.
+4. Search the cited paper for evidence for each citing sentence. Inspect the surrounding text with `chatty context`. Use `chatty verify` for quotations and judge relevance separately.
 5. **Suggest** (optional):
    - **Replacement:** a cited paper does not support its sentence, and another paper in the corpus does.
    - **Citation needed:** a sentence makes a factual claim without a citation, and a paper in the corpus supports it.
-   - **Possibly missed:** a paper shares many references with the manuscript but is not cited. It is often closely related work a reviewer will ask about.
+   - **Possibly missed:** compare the manuscript bibliography with each paper’s outgoing edges from `chatty corpus graph NAME --json`, following `next_offset` with `--offset`. Look for uncited papers sharing many references.
 
 ## Deliverable
 
 One row per reference:
 
-- **Status:** verified, corrected (with each wrong field shown), or not found.
+- **Status:** verified, corrected (with each wrong field shown), not found, or unverified with a reason.
 - **Relevance:** supported (with a handle), not supported, or abstract only when the full text is not open access.
 
 Suggestions, if requested, follow in a separate section, each with a handle and its own verification status.
@@ -47,8 +47,3 @@ Suggestions, if requested, follow in a separate section, each with a handle and 
 - Treating "not found" as fabricated. The reference may just be obscure; flag it for the author.
 - Suggesting a reference from memory instead of from the corpus. Never do this: it is how fabricated references get into papers.
 - Mixing suggestions into the check. Keep the verification result separate so the author can act on it alone.
-
-## Needs
-
-- A text-fetch command that resolves a list of references against authoritative records and reports field-by-field differences and retraction status.
-- A LitKit query for papers that share references with a given list, and a LitKit release with the bibliography index.
