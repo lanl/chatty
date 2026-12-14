@@ -79,6 +79,8 @@ Exit 7 means a claim failed verification or the passages could not answer. The c
 
 ## Handle JSON results and errors
 
+Expect `response_schema_version` 1 on Chatty CLI reports and errors. Older installations omit it. The separate `schema_version` on a corpus identifies its file format. For MCP, read each tool's `outputSchema` and check `isError` even when the result includes an answer or verification report.
+
 Searches with zero matches succeed and report `total_returned: 0`. When a command returns a JSON error, branch on `error.code` and read `error.message` on stderr. Several codes share an exit status.
 
 ### Suite exit statuses

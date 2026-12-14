@@ -27,6 +27,19 @@ def plain(result: Result) -> str:
     return _ANSI.sub("", result.stdout)
 
 
+def test_response_version_covers_success_parser_and_command_errors() -> None:
+    created = runner.invoke(app, ["corpus", "create", "demo", "--json"])
+    assert created.exit_code == 0
+    report = json.loads(created.stdout)
+    assert report["response_schema_version"] == 1
+    assert report["schema_version"] == 1  # Independent on-disk corpus version.
+    for args in (["paper", "--unknown"], ["corpus", "status", "missing"]):
+        result = runner.invoke(app, [*args, "--json"])
+        assert result.exit_code != 0 and result.stdout == ""
+        error = json.loads(result.stderr)
+        assert error["response_schema_version"] == 1 and error["error"]["code"]
+
+
 class TestChattyHelp:
     """Test that CLI commands have help text and don't crash."""
 

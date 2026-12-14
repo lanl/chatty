@@ -12,7 +12,7 @@ from typing import Any, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from chatty.cli_json import EXIT_CONFLICT, EXIT_USAGE, StructuredCLIError
+from chatty.cli_json import EXIT_CONFLICT, EXIT_USAGE, StructuredCLIError, versioned
 from chatty.client.openai_client import Message
 from chatty.config import Config
 from chatty.corpora import open_readonly_db
@@ -397,6 +397,6 @@ async def census(
             report.update(_export(state, out, targets, unchanged))
             report["passages_pending"] = matched - report["passages_screened"]
             summary = out / ".report.json.tmp"
-            summary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            summary.write_text(json.dumps(versioned(report), indent=2) + "\n", encoding="utf-8")
             summary.replace(out / "report.json")
         return report

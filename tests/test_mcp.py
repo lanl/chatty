@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
 from pathlib import Path
 from threading import Thread
 from typing import Any
@@ -17,10 +18,27 @@ from zipfile import ZipFile
 import pytest
 
 pytest.importorskip("mcp")
+from jsonschema import Draft202012Validator  # noqa: E402
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
 from chatty import __version__  # noqa: E402
+
+
+def test_published_response_schema_distinguishes_reports_from_errors() -> None:
+    schema = json.loads((files("chatty") / "response-v1.schema.json").read_bytes())
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    report = cli("corpus", "list", "--json")
+    validator.validate(report)
+    assert not validator.is_valid({**report, "response_schema_version": 2})
+    assert not validator.is_valid({**report, "corpora": "none"})
+    error = subprocess.run(
+        [sys.executable, "-m", "chatty.cli", "paper", "--json"], capture_output=True
+    )
+    assert error.returncode == 2
+    validator.validate(json.loads(error.stderr))
+    assert not validator.is_valid({"response_schema_version": 1, "error": {"code": "not_found"}})
 
 
 def cli(*args: str) -> dict[str, Any]:
@@ -165,10 +183,14 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
         assert info.instructions and "chatty retrieve" in info.instructions
         tools = await client.list_tools()
         assert {t.name for t in tools.tools} == {c[0] for c in cases}
+        assert all(tool.outputSchema for tool in tools.tools)
+        schemas = {tool.name: Draft202012Validator(tool.outputSchema) for tool in tools.tools}
         for tool, args, argv in cases:
             result = await client.call_tool(str(tool), args)
             assert not result.isError, result.content
             assert result.structuredContent == cli(*argv, "--json")
+            schemas[tool].validate(result.structuredContent)
+        assert not schemas["retrieve"].is_valid(cli("corpus", "list", "--json"))
         unsupported = await client.call_tool(
             "verify", {"corpus": name, "handle": "paper:1#chunk:0", "quote": "Tilt the base."}
         )
@@ -180,6 +202,8 @@ async def test_stdio_tools_match_cli_and_enforce_corpus_selection() -> None:
         denied = await client.call_tool("corpus_status", {"corpus": "other"})
         assert denied.structuredContent is not None
         assert denied.isError and denied.structuredContent["error"]["code"] == "corpus_not_allowed"
+        assert denied.structuredContent["response_schema_version"] == 1
+        schemas["corpus_status"].validate(denied.structuredContent)
         missing = await client.call_tool("paper", {"corpus": name, "handle": "paper:99"})
         assert missing.structuredContent is not None
         assert missing.isError and missing.structuredContent["error"]["code"] == "not_found"
@@ -232,6 +256,7 @@ async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
         async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
             await client.initialize()
             tools = {t.name: t for t in (await client.list_tools()).tools}
+            assert tools["ask"].outputSchema
             hints = tools["ask"].annotations
             assert hints and hints.readOnlyHint and hints.openWorldHint
             assert "extractive" in tools["ask"].inputSchema["properties"]
@@ -248,6 +273,7 @@ async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
             monkeypatch.setattr(_ModelStub, "quote", "invented quotation")
             wrong = await client.call_tool("ask", args)
             assert wrong.isError and wrong.structuredContent is not None
+            Draft202012Validator(tools["ask"].outputSchema).validate(wrong.structuredContent)
             assert not wrong.structuredContent["verification"]["ok"]
             assert wrong.structuredContent["citations"][0]["quote"] == "invented quotation"
     finally:
@@ -403,6 +429,9 @@ async def test_write_tools_preview_then_apply(tmp_path: Path) -> None:
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         await client.initialize()
+        for tool in (await client.list_tools()).tools:
+            assert tool.outputSchema
+            Draft202012Validator.check_schema(tool.outputSchema)
         for source in (str(tmp_path), "", str(folder / "..")):
             denied = await client.call_tool(
                 "create_corpus", {"corpus": "demo", "from_folder": source, "yes": True}
