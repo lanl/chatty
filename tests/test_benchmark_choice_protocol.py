@@ -272,6 +272,57 @@ def test_shell_quotation_must_be_visible_and_match_the_claimed_original() -> Non
     assert not quotes_grounded(answer, evidence)
 
 
+@pytest.mark.parametrize(
+    ("source", "quote"),
+    [
+        ("trial.xml", "<tr>\n<td>Dry rim</td>\n<td>93.6</td>\n</tr>"),
+        (
+            "field-recorder.pdf",
+            "(Transit lock) Tj T* (For transport, align the blue arrow with the slot.)",
+        ),
+    ],
+)
+def test_shell_can_quote_literal_originals(source: str, quote: str) -> None:
+    from laptop_choice_evidence import quotes_grounded
+
+    claim = {"source": source, "quote": quote}
+    evidence = [{"tool": "shell", "output": "exit 0\n" + quote}]
+    assert quotes_grounded({"claims": [claim]}, evidence)
+    assert not quotes_grounded({"claims": [claim]}, [{"tool": "shell", "output": "exit 0\n"}])
+    claim["source"] = "field.xml"
+    assert not quotes_grounded({"claims": [claim]}, evidence)
+
+
+def test_shell_checks_complete_json_strings_before_the_output_cutoff() -> None:
+    from laptop_choice_evidence import quotes_grounded
+    from laptop_study import HANDLES
+
+    handle = "pmcid:PMC900000101#chunk:2"
+    table = HANDLES[handle]["text"]
+    assert "\n" in table and "93.6" in table
+    answer = {"claims": [{"source": handle, "quote": table}]}
+
+    def check(output: str) -> bool:
+        return bool(quotes_grounded(answer, [{"tool": "shell", "output": "exit 0\n" + output}]))
+
+    first = json.dumps({"text": table})
+    assert check('{"results":[' + first + ',{"text":"Other\n[output truncated]')
+    assert not check('{"results":[' + first.split("93.6")[0] + "\n[output truncated]")
+    assert not check(json.dumps({"text": table.splitlines()}))
+    assert not check(json.dumps({"text": table.replace("\n", r"\n")}))
+    assert not check('{"bad":"\\q"}')
+    answer["claims"][0]["source"] = "field.xml"
+    assert not check(first)
+
+
+def test_literal_evidence_does_not_expand_handles_or_accept_pdf_metadata() -> None:
+    from laptop_choice_evidence import shell_source_contains
+
+    assert not shell_source_contains("pmcid:PMC900000101#chunk:2", "<td>Dry rim</td>")
+    assert not shell_source_contains("field-recorder.pdf", "%PDF-1.4")
+    assert not shell_source_contains("../trial.xml", "<td>Dry rim</td>")
+
+
 @pytest.mark.parametrize("error_kind", ["http", "deadline"])
 def test_research_rejection_and_terminal_synthesis_failure_stay_distinct(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error_kind: str
