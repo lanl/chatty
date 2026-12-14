@@ -307,7 +307,7 @@ async def test_mcp_timeout_option_applies_to_ask_only_when_explicit(
         assert transport == "stdio"
         servers.append(server)
 
-    async def record(args: list[str], seconds: int | None) -> CallToolResult:
+    async def record(args: list[str], seconds: int | None, _progress: Any = None) -> CallToolResult:
         calls.append((args[0], seconds))
         return mcp_server._result({})
 
@@ -322,7 +322,102 @@ async def test_mcp_timeout_option_applies_to_ask_only_when_explicit(
     assert calls == [("ask", timeout), ("retrieve", timeout or 120), ("corpus", timeout or 120)]
 
 
-@pytest.mark.parametrize("stop", ["asyncio", "anyio", "timeout"])
+@pytest.mark.parametrize("case", ["success", "no_token", "failure", "cancel", "timeout"])
+async def test_folder_import_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    from mcp import types
+    from mcp.server.fastmcp import FastMCP
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    from chatty import mcp_server
+
+    folder = tmp_path.resolve() / "inputs"
+    folder.mkdir()
+    (folder / "manual.txt").write_text("Gauge")
+    gate = tmp_path / "release"
+    monkeypatch.setenv("IMPORT_GATE", str(gate))
+    if case == "failure":
+        monkeypatch.setenv("IMPORT_FAIL", "1")
+    if case == "no_token":
+        gate.touch()
+    servers = []
+    children = []
+    launch = asyncio.create_subprocess_exec
+
+    async def launch_import(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        if args[0] == "taskkill":
+            return await launch(*args, **kwargs)
+        assert args[1:3] == ("-m", "chatty.cli")
+        child = await launch(
+            sys.executable, str(Path(__file__).with_name("mcp_import.py")), *args[3:], **kwargs
+        )
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch_import)
+    monkeypatch.setattr(FastMCP, "run", lambda server, **_kw: servers.append(server))
+    mcp_server.serve(["demo"], 3 if case == "timeout" else 30, True, folders=[folder])
+    events = []
+    importing = asyncio.Event()
+
+    async def progress(value: float, total: float | None, message: str | None) -> None:
+        events.append((value, total, message))
+        if message == "Importing documents":
+            importing.set()
+
+    async with create_connected_server_and_client_session(servers[0]) as client:
+        args = {"corpus": "demo", "from_folder": str(folder)}
+        preview = await client.call_tool("create_corpus", args, progress_callback=progress)
+        assert not preview.isError and events == []
+        request_id = client._request_id
+        task = asyncio.create_task(
+            client.call_tool(
+                "create_corpus",
+                {**args, "yes": True},
+                progress_callback=None if case == "no_token" else progress,
+            )
+        )
+        try:
+            if case in ("success", "cancel"):
+                await asyncio.wait_for(importing.wait(), 6)
+                assert not task.done() and children[-1].returncode is None
+                if case == "cancel":
+                    await client.send_notification(
+                        types.ClientNotification(
+                            root=types.CancelledNotification(
+                                params=types.CancelledNotificationParams(requestId=request_id)
+                            )
+                        )
+                    )
+                    await asyncio.wait_for(children[-1].wait(), 5)
+                    assert children[-1].returncode != 0
+                    return
+                gate.touch()
+            result = await asyncio.wait_for(task, 10)
+            data = result.structuredContent
+            assert data and json.loads(result.content[0].text) == data
+            assert children[-1].returncode is not None
+            if case in ("timeout", "failure"):
+                assert result.isError and importing.is_set()
+                assert data["error"]["code"] == (
+                    "timeout" if case == "timeout" else "internal_error"
+                )
+                assert all(message != "Building search indexes" for _, _, message in events)
+            else:
+                assert not result.isError and data["import_status"] == "ready"
+                expected = [
+                    (1, None, "Preparing local import"),
+                    (2, None, "Importing documents"),
+                    (3, None, "Building search indexes"),
+                ]
+                assert events == ([] if case == "no_token" else expected)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("stop", ["asyncio", "anyio", "timeout", "disconnected"])
 async def test_mcp_reaps_running_model_process_on_cancellation_or_timeout(
     monkeypatch: pytest.MonkeyPatch, stop: str
 ) -> None:
@@ -338,7 +433,13 @@ async def test_mcp_reaps_running_model_process_on_cancellation_or_timeout(
     async def launch_child(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
         if args[0] == "taskkill":
             return await launch(*args, **kwargs)
-        child = await launch(sys.executable, "-c", "import time; time.sleep(60)", **kwargs)
+        script = "import time; time.sleep(60)"
+        if stop == "disconnected":
+            script = (
+                "import sys; print('[chatty-import:PREPARE]', file=sys.stderr, flush=True); "
+                + script
+            )
+        child = await launch(sys.executable, "-c", script, **kwargs)
         children.append(child)
         communicate = child.communicate
 
@@ -353,7 +454,14 @@ async def test_mcp_reaps_running_model_process_on_cancellation_or_timeout(
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", launch_child)
     try:
-        if stop == "anyio":
+        if stop == "disconnected":
+
+            async def disconnect(_value: float, _total: float | None, _message: str) -> None:
+                raise BrokenPipeError
+
+            with pytest.raises(BrokenPipeError):
+                await mcp_server._cli(["corpus", "create"], 5, disconnect)
+        elif stop == "anyio":
             async with anyio.create_task_group() as group:
                 group.start_soon(mcp_server._cli, ["ask"], None)
                 await asyncio.wait_for(started.wait(), 5)
@@ -557,7 +665,9 @@ async def test_confirmed_folder_import_uses_the_previewed_cli_path(
     servers = []
     calls = []
 
-    async def record(args: list[str], _seconds: int | None) -> CallToolResult:
+    async def record(
+        args: list[str], _seconds: int | None, _progress: Any = None
+    ) -> CallToolResult:
         calls.append(args)
         if "--dry-run" in args:
             return mcp_server._result(cli(*args))
