@@ -23,7 +23,9 @@ def test_first_command_classification_and_order(
     assert study.dispatch(command, "five tennis courts") == "no_evidence"
     with patch("shell_discovery_check.subprocess.run") as child:
         assert study.dispatch("ls sources/", "") == "other"
-        for suffix in (" --queries /tmp/data", " && echo extra", " --corpus other"):
+        for flag in (" --limit 1", " --max-chars 1400", " --limit 1 --max-chars 1400"):
+            assert study.dispatch(command.replace(flag, ""), "") == "outside_template"
+        for suffix in (" --queries /tmp/data", " && echo extra", " --corpus other", " --limit 1"):
             assert study.dispatch(command + suffix, "") == "outside_template"
         child.assert_not_called()
 

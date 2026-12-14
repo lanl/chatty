@@ -23,6 +23,8 @@ All eight unhinted choices used `grep`. The [driver](../shell_discovery_check.py
 
 **Separate replay.** We manually reconstructed Gemma's two distinct searches with its requested limits. Both returned the target phrase in the first hit. Each search occurred twice in the [16 first choices](shell.json). The original classifications above stand.
 
+**Driver correction.** The [original driver](https://github.com/lanl/chatty/blob/cc3e86980ca52cb4ad5f9501f2e9da2625b6f8a2/benchmarks/shell_discovery_check.py) rejected a different budget but accepted an omitted one. After review we required each option exactly once. All eight Chatty requests supplied both budget options once. Rechecking the 16 choices left every classification unchanged.
+
 ## Extractive answers and quotation checks
 
 We assigned `chatty ask --extractive` directly. Each model received these questions in order, twice.

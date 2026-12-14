@@ -53,6 +53,8 @@ def dispatch(command: str, phrase: str) -> str:
     seen = set()
     while args:
         token = args.pop(0)
+        if token in seen:
+            return "outside_template"
         if token == "--json":
             seen.add(token)
         elif token in allowed:
@@ -63,7 +65,7 @@ def dispatch(command: str, phrase: str) -> str:
             return "outside_template"
         else:
             query.append(token)
-    if not {"--corpus", "--mode", "--json"} <= seen or len(query) != 1:
+    if seen != {*allowed, "--json"} or len(query) != 1:
         return "outside_template"
     result = subprocess.run(
         [sys.executable, "-m", "chatty.cli", *tokens[1:]],
