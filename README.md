@@ -488,6 +488,8 @@ chatty doctor --retrieval --corpus kras-signaling --json
 
 When a command returns a JSON error, branch on `error.code`. See the [suite exit statuses](docs/agent-skill/SKILL.md#suite-exit-statuses) for Chatty, text-fetch and LitKit.
 
+Chatty CLI JSON reports, structured errors and MCP structured results carry `response_schema_version`. The [version 1 JSON Schema](src/chatty/response-v1.schema.json) ships in the Python package. Its definitions describe the core fields of each response. Each MCP tool advertises its own report and the shared error format in `outputSchema`. Clients should accept additional fields within a version. Removing a required field or changing its type requires a new version. A missing version indicates a legacy response. The separate `schema_version` in corpus metadata describes the on-disk manifest.
+
 Run `chatty workspace --corpus NAME --json` for the absolute workspace path or `chatty print-config --json` for redacted display values in `config` and their origins in `sources`.
 
 The CLI and MCP default to 8,000 characters of passage text for `retrieve` and `context`, 8,000 across titles and abstracts for `search papers`, and 16,000 of chunk text for `paper`. Metadata and JSON formatting add to these sizes. Set a larger `--max-chars` for longer excerpts. For exact retrieval, follow `next_offset` with `--offset` to read the remaining matches.

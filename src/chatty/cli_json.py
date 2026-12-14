@@ -118,8 +118,14 @@ class StructuredCLIError(Exception):
         return payload
 
 
-def emit_json(payload: Any) -> None:
+def versioned(payload: dict[str, Any]) -> dict[str, Any]:
+    """Version the response independently of any on-disk corpus schema_version."""
+    return {**payload, "response_schema_version": 1}
+
+
+def emit_json(payload: dict[str, Any]) -> None:
     """Emit a deterministic JSON payload to stdout."""
+    payload = versioned(payload)
     # ASCII escapes keep redirected JSON valid UTF-8 on Windows code pages.
     if sys.stdout.isatty():
         typer.echo(json.dumps(payload, indent=2))
@@ -141,7 +147,7 @@ def emit_error(
         err = StructuredCLIError(
             code, message, exit_code=exit_code, details=details, remedies=remedies
         )
-        typer.echo(json.dumps(err.to_dict()), err=True)
+        typer.echo(json.dumps(versioned(err.to_dict())), err=True)
     else:
         typer.echo(f"Error [{code}]: {message}", err=True)
     raise typer.Exit(exit_code)

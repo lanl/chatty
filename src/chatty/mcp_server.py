@@ -8,16 +8,19 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from contextlib import suppress
+from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from anyio import CancelScope
 from mcp.server.fastmcp import FastMCP
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import Field, StrictBool
 
 from chatty import __version__
+from chatty.cli_json import versioned
 from chatty.corpora.registry import validate_corpus_name
 from chatty.guides import installed_guides
 
@@ -27,6 +30,7 @@ Budget = Annotated[int, Field(ge=1, le=64000)]
 
 
 def _result(payload: dict[str, Any], *, failed: bool = False) -> CallToolResult:
+    payload = versioned(payload)
     return CallToolResult(
         content=[
             TextContent(
@@ -146,6 +150,25 @@ def serve(
     server = FastMCP("Chatty", instructions=guide)
     # FastMCP 1.x otherwise advertises the SDK version during initialization.
     server._mcp_server.version = __version__
+    # FastMCP cannot infer an output schema from CallToolResult. Keep its
+    # annotations and input schemas and select just this tool's report or error.
+    schema = json.loads((files("chatty") / "response-v1.schema.json").read_bytes())
+
+    async def list_tools() -> list[Tool]:
+        tools: list[Tool] = await server.list_tools()
+        for tool in tools:
+            name = "collect_papers" if tool.name == "fetch_references" else tool.name
+            tool.outputSchema = {
+                "type": "object",
+                "required": schema["required"],
+                "properties": schema["properties"],
+                "anyOf": [{"required": ["error"]}, schema["$defs"][name]],
+            }
+        return tools
+
+    # MCP 1.x leaves this low-level registration decorator untyped.
+    register: Callable[[], Any] = server._mcp_server.list_tools
+    register()(list_tools)
     readonly = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
     operation_timeout = timeout or 120

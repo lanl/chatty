@@ -29,6 +29,7 @@ from chatty.cli_json import (
     emit_error,
     emit_json,
     is_interactive_stdin,
+    versioned,
 )
 from chatty.config import ConfigWithSources, format_config_with_sources, load_config
 from chatty.corpora import CorpusMode, CorpusRegistry, resolve_workspace
@@ -1248,7 +1249,7 @@ def retrieve(
         _handle_runtime_error(exc, as_json=as_json)
 
     if queries is not None:
-        emit_json({"results": results})
+        emit_json({"results": [versioned(result) for result in results]})
         return
     result = results[0]
     if as_json:
@@ -2042,7 +2043,7 @@ def index(
                 job=BackgroundJob(target_workspace, None, collection_run),
             )
             if as_json:
-                emit_json(summary)
+                emit_json({**summary, "workspace": str(target_workspace)})
             return
         if background:
             from chatty.rag.background import start

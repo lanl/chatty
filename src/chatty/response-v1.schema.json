@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Chatty command responses, version 1",
+  "type": "object",
+  "required": ["response_schema_version"],
+  "properties": {
+    "response_schema_version": {"const": 1},
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "error": {
+      "type": "object", "required": ["code", "message"],
+      "properties": {
+        "code": {"type": "string"}, "message": {"type": "string"},
+        "details": {"type": "object"}, "remedies": {"type": "array", "items": {"type": "object"}}
+      }
+    }
+  },
+  "anyOf": [
+    {"required": ["error"]},
+    {"$ref": "#/$defs/list_corpora"}, {"$ref": "#/$defs/corpus_status"},
+    {"$ref": "#/$defs/search_papers"}, {"$ref": "#/$defs/retrieve"},
+    {"$ref": "#/$defs/retrieve_batch"}, {"$ref": "#/$defs/context"},
+    {"$ref": "#/$defs/paper"}, {"$ref": "#/$defs/verify"}, {"$ref": "#/$defs/ask"},
+    {"$ref": "#/$defs/refs"}, {"$ref": "#/$defs/cited_by"}, {"$ref": "#/$defs/citation_graph"},
+    {"$ref": "#/$defs/create_corpus"}, {"$ref": "#/$defs/delete_corpus"},
+    {"$ref": "#/$defs/collect_papers"}, {"$ref": "#/$defs/index_corpus"},
+    {"$ref": "#/$defs/workspace"}, {"$ref": "#/$defs/print_config"},
+    {"$ref": "#/$defs/census"}, {"$ref": "#/$defs/doctor"}, {"$ref": "#/$defs/models"},
+    {"$ref": "#/$defs/job_status"}, {"$ref": "#/$defs/index"}
+  ],
+  "$defs": {
+    "list_corpora": {
+      "required": ["corpora_dir", "corpora"],
+      "properties": {
+        "corpora_dir": {"type": "string"},
+        "corpora": {"type": "array", "items": {"type": "object", "required": ["name", "path"]}}
+      }
+    },
+    "corpus_status": {
+      "required": ["name", "path", "modes", "index_ready"],
+      "properties": {
+        "name": {"type": "string"}, "path": {"type": "string"}, "index_ready": {"type": "boolean"},
+        "modes": {"type": "object", "required": ["exact", "hybrid", "semantic"]},
+        "papers_total": {"type": "integer"}, "chunks_total": {"type": "integer"}
+      }
+    },
+    "search_papers": {
+      "required": ["query", "papers", "effective_mode", "truncated"],
+      "properties": {
+        "query": {"type": "string"}, "effective_mode": {"enum": ["exact", "hybrid", "semantic"]},
+        "truncated": {"type": "boolean"},
+        "papers": {"type": "array", "items": {"type": "object", "required": ["handle", "title", "abstract"]}}
+      }
+    },
+    "retrieve": {
+      "required": ["query", "mode", "results", "truncated", "total_returned"],
+      "properties": {
+        "query": {"type": "string"}, "mode": {"enum": ["exact", "hybrid", "semantic"]},
+        "effective_mode": {"enum": ["exact", "hybrid", "semantic"]},
+        "total_returned": {"type": "integer"}, "truncated": {"type": "boolean"},
+        "total_matches": {"type": "integer"}, "next_offset": {"type": ["integer", "null"]},
+        "results": {
+          "type": "array", "items": {
+            "type": "object", "required": ["rank", "handle", "text", "text_truncated"],
+            "properties": {
+              "rank": {"type": "integer"}, "handle": {"type": "string"},
+              "evidence_handle": {"type": "string"}, "text": {"type": "string"},
+              "text_truncated": {"type": "boolean"}, "page": {"type": ["integer", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "retrieve_batch": {
+      "required": ["results"], "not": {"required": ["query"]},
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retrieve", "type": "object",
+            "required": ["response_schema_version"],
+            "properties": {"response_schema_version": {"const": 1}}
+          }
+        }
+      }
+    },
+    "context": {
+      "required": ["paper", "chunks", "truncated", "window"],
+      "properties": {
+        "paper": {"type": "object", "required": ["handle"]}, "window": {"type": ["integer", "null"]},
+        "truncated": {"type": "boolean"},
+        "chunks": {"type": "array", "items": {"type": "object", "required": ["handle", "text", "is_center"]}}
+      }
+    },
+    "paper": {
+      "required": ["paper", "chunks", "truncated", "tables_included"],
+      "properties": {
+        "paper": {"type": "object", "required": ["handle", "available_sections"]},
+        "truncated": {"type": "boolean"}, "tables_included": {"type": "boolean"},
+        "chunks": {"type": "array", "items": {"type": "object", "required": ["handle", "text"]}},
+        "tables": {"type": "array"}
+      }
+    },
+    "verify": {
+      "required": ["ok", "code", "claims"],
+      "properties": {
+        "ok": {"type": "boolean"}, "code": {"enum": ["ok", "claim_not_supported"]},
+        "claims": {"type": "array", "items": {"type": "object", "required": ["handle", "supported"]}}
+      }
+    },
+    "ask": {
+      "required": ["ok", "answer", "citations", "verification"],
+      "properties": {
+        "ok": {"type": "boolean"}, "answer": {"type": "string"},
+        "citations": {"type": "array", "items": {"type": "object", "required": ["handle", "quote"]}},
+        "verification": {"type": "object", "required": ["ok", "claims"]},
+        "missing_parts": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "refs": {
+      "required": ["paper", "references", "next_offset"],
+      "properties": {"paper": {"type": "object"}, "references": {"type": "array"}, "next_offset": {"type": ["integer", "null"]}}
+    },
+    "cited_by": {
+      "required": ["paper", "cited_by", "next_offset"],
+      "properties": {
+        "paper": {"type": "object"}, "next_offset": {"type": ["integer", "null"]},
+        "cited_by": {"type": "array", "items": {"type": "object", "required": ["paper", "passages"]}}
+      }
+    },
+    "citation_graph": {
+      "required": ["edges", "next_offset"],
+      "properties": {"edges": {"type": "array"}, "next_offset": {"type": ["integer", "null"]}}
+    },
+    "create_corpus": {
+      "required": ["path"],
+      "properties": {
+        "path": {"type": "string"}, "name": {"type": "string"}, "managed": {"type": "boolean"},
+        "action": {"const": "create"}, "corpus": {"type": "string"}
+      },
+      "anyOf": [
+        {"required": ["name", "managed", "schema_version"]},
+        {"required": ["action", "corpus", "dry_run"], "properties": {"dry_run": {"const": true}}}
+      ]
+    },
+    "delete_corpus": {
+      "anyOf": [{"required": ["name", "detached", "deleted_files"]}, {"required": ["action", "dry_run", "corpus"]}],
+      "properties": {
+        "detached": {"type": "boolean"}, "deleted_files": {"type": "boolean"},
+        "dry_run": {"const": true}, "action": {"const": "delete"}, "corpus": {"type": "object"}
+      }
+    },
+    "collect_papers": {
+      "required": ["corpus", "dry_run", "would_download", "samples"],
+      "properties": {"corpus": {"type": "string"}, "dry_run": {"type": "boolean"}, "would_download": {"type": "integer"}, "samples": {"type": "array"}}
+    },
+    "index_corpus": {
+      "required": ["corpus"],
+      "anyOf": [{"required": ["source", "documents", "dry_run"]}, {"required": ["workspace", "job_id"]}],
+      "properties": {"source": {"type": "string"}, "documents": {"type": "integer"}, "workspace": {"type": "string"}}
+    },
+    "workspace": {
+      "required": ["workspace", "example"],
+      "properties": {"workspace": {"type": "string"}, "example": {"type": "boolean"}}
+    },
+    "print_config": {
+      "required": ["config"],
+      "properties": {"config": {"type": "object"}, "sources": {"type": "object"}}
+    },
+    "census": {
+      "required": ["question", "passages_matched", "papers_covered"],
+      "properties": {"question": {"type": "string"}, "passages_matched": {"type": "integer"}, "papers_covered": {"type": "integer"}}
+    },
+    "doctor": {
+      "required": ["ok", "exit_code"],
+      "properties": {"ok": {"type": "boolean"}, "exit_code": {"type": "integer"}}
+    },
+    "models": {
+      "required": ["all_ready", "models"],
+      "properties": {"all_ready": {"type": "boolean"}, "models": {"type": "array"}}
+    },
+    "job_status": {
+      "required": ["job_id", "state", "workspace"],
+      "properties": {"state": {"type": "string"}, "workspace": {"type": "string"}}
+    },
+    "index": {
+      "required": ["workspace"],
+      "anyOf": [{"required": ["executor", "dry_run"]}, {"required": ["job_id"]}, {"required": ["papers", "chunks"]}],
+      "properties": {"workspace": {"type": "string"}, "papers": {"type": "integer"}, "chunks": {"type": "integer"}}
+    }
+  }
+}
