@@ -67,6 +67,8 @@ def invoke(
             app, ["ask", question, "--extractive", "--mode", "exact", "--json", *extra]
         )
     assert res.exit_code in (0, 1, 7), (res.output, res.exception)
+    if not res.output and res.exception:
+        raise res.exception
     return res.exit_code, json.loads(res.stdout or res.stderr)
 
 
@@ -615,3 +617,129 @@ def test_prompt_counts_special_token_text_as_ordinary_text() -> None:
     shorter = {"question": "<|endoftext|> " + measurements * 400}
     assert sum(len(m.content.encode()) for m in prompt.messages(shorter)) > prompt.budget
     assert prompt.fits(shorter)
+
+
+@pytest.fixture
+def manual(workspace: Path) -> Path:
+    with closing(sqlite3.connect(workspace)) as db:
+        db.executescript("""
+            ALTER TABLE papers ADD COLUMN source_path TEXT;
+            UPDATE papers SET source_path='manuals/valley-compass.pdf', title='Valley compass',
+                abstract='Valley compass overview' WHERE id=1;
+            UPDATE papers SET source_path='south.txt' WHERE id=2;
+            UPDATE chunks SET text='Valley compass overview. Unpack the latch.' WHERE id=11;
+            INSERT INTO chunks VALUES(12,1,1,'Rotate both stops.'),
+                (13,1,2,'Choose cobalt.');
+        """)
+    return workspace
+
+
+@pytest.mark.parametrize("requested", ["setting", "voltage"])
+@pytest.mark.usefixtures("manual")
+def test_short_manual_offers_last_page_even_without_matching_terms(
+    monkeypatch: pytest.MonkeyPatch, requested: str
+) -> None:
+    monkeypatch.setenv("CHATTY_RAG_TOP_CHUNKS", "1")
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "Valley compass")
+        if "sources" in payload:
+            (source,) = payload["sources"]
+            ids = {e["quote"]: e["id"] for e in source["excerpts"]}
+            assert set(ids) == {
+                "Valley compass overview.",
+                "Unpack the latch.",
+                "Rotate both stops.",
+                "Choose cobalt.",
+            }
+            return {"selections": [[ids["Choose cobalt."]] if requested == "setting" else []]}
+        return {"supported": [True], "missing_parts": []}
+
+    rc, result = invoke(f"Which {requested} does the valley compass manual specify?", respond)
+    if requested == "setting":
+        assert rc == 0 and result["citations"][0]["quote"] == "Choose cobalt."
+        assert "file:manuals/valley-compass.pdf#chunk:2~" in result["citations"][0]["handle"]
+        assert result["verification"]["claims"][0]["quote_match"] == "exact"
+    else:
+        assert rc == 7 and not result["citations"]
+        assert result["verification"]["code"] == "insufficient_evidence"
+
+
+@pytest.mark.usefixtures("manual")
+def test_named_files_outside_shortlist_share_the_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHATTY_RAG_TOP_PAPERS", "1")
+    monkeypatch.setenv("CHATTY_RAG_TOP_CHUNKS", "1")
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return {"selections": [[], []]}
+        if "sources" in payload:
+            sources = {s["paper"]: s for s in payload["sources"]}
+            selected = []
+            for part, quote in zip(payload["parts"], ["Choose cobalt.", SOUTH], strict=True):
+                (paper,) = part["papers"]
+                selected.append(
+                    [next(e["id"] for e in sources[paper]["excerpts"] if e["quote"] == quote)]
+                )
+            return {"selections": selected}
+        return {"supported": [True, True], "missing_parts": []}
+
+    rc, result = invoke(
+        "Using only valley-compass.pdf, which setting is recommended, "
+        "and what was reported using only south.txt?",
+        respond,
+    )
+    assert rc == 0 and [c["quote"] for c in result["citations"]] == [
+        "Choose cobalt.",
+        SOUTH,
+    ], result
+
+
+def test_ambiguous_basename_cannot_expand_an_exclusive_source(manual: Path) -> None:
+    with closing(sqlite3.connect(manual)) as db:
+        db.execute("UPDATE papers SET source_path='other/valley-compass.pdf' WHERE id=2")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        assert "papers" in payload
+        return select_papers(payload, "Valley compass")
+
+    rc, result = invoke("Using only valley-compass.pdf, what was South's setting?", respond)
+    assert rc == 7 and not result["citations"]
+
+
+@pytest.mark.parametrize("bound", ["characters", "context"])
+def test_named_file_respects_selection_budget_and_scope(
+    manual: Path, monkeypatch: pytest.MonkeyPatch, bound: str
+) -> None:
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "2300")
+    with closing(sqlite3.connect(manual)) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=12", ("Rotate " * 400 + "both stops.",))
+        db.commit()
+    budget = 100 if bound == "characters" else 4000
+    offered = []
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "South follow-up")
+        (source,) = payload["sources"]
+        assert source["identifiers"] == ["manuals/valley-compass.pdf"]
+        offered.extend(e["quote"] for e in source["excerpts"])
+        assert (
+            sum(
+                map(len, [*offered, *source["identifiers"], source["title"], source["description"]])
+            )
+            <= budget
+        )
+        return {"selections": [[]]}
+
+    rc, result = invoke(
+        "Using only valley-compass.pdf, what was the South follow-up setting?",
+        respond,
+        "--max-chars",
+        str(budget),
+    )
+    assert rc == 7 and not result["citations"]
+    assert offered and all("Rotate" not in q and q != SOUTH for q in offered)

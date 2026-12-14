@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,7 @@ from chatty.rag.retrieval import (
     _paper_select_sql,
     _require_db,
     _resolve_paper_row,
+    _row_to_paper_dict,
     _table_columns,
 )
 
@@ -73,7 +75,8 @@ class DocumentCoverage:
         }
 
 
-def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
+def file_mentions(question: str, hits: list[dict[str, Any]]) -> dict[str, set[str]]:
+    """Map candidate file names to the phrases that identified them."""
     spans = [(m.start(), m.end(), m["path"]) for m in _QUOTED_FILE.finditer(question)]
     paths = {str(hit["source_path"]) for hit in hits if hit.get("source_path")}
     for path in paths:
@@ -84,7 +87,7 @@ def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
             )
     spans.extend((m.start(), m.end(), m[1]) for m in _FILE.finditer(question))
     names = {
-        name
+        name: {name}
         for a, b, name in spans
         if not any(c <= a and b <= d and d - c > b - a for c, d, _ in spans)
     }
@@ -95,9 +98,68 @@ def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
         if len(words) < 2:
             continue
         stem = r"[\s_-]+".join(map(re.escape, words))
-        if re.search(rf"(?<!\w){stem}\s+(?:manual|report|paper|document|file)\b", question, re.I):
-            names.add(Path(path).name)
+        for match in re.finditer(
+            rf"(?<!\w){stem}\s+(?:manual|report|paper|document|file)\b", question, re.I
+        ):
+            names.setdefault(Path(path).name, set()).add(match[0])
+    return names
+
+
+def _named_file(question: str, hits: list[dict[str, Any]]) -> str | None:
+    names = file_mentions(question, hits)
     return next(iter(names)) if len(names) == 1 else None
+
+
+def _document_size(db: sqlite3.Connection, pid: int) -> tuple[int, int, int]:
+    cols = _table_columns(db, "chunks")
+    abstract = []
+    if "ord" in cols:
+        abstract.append("ord < 0")
+    if "section" in cols:
+        abstract.append("lower(section) = 'abstract'")
+    is_abstract = " OR ".join(abstract) or "0"
+    count, chars, abstracts = db.execute(
+        f"SELECT count(*), coalesce(sum(length(text)), 0), "
+        f"sum(CASE WHEN {is_abstract} THEN 1 ELSE 0 END) FROM chunks WHERE paper_id = ? AND length(trim(text)) > 0",
+        (pid,),
+    ).fetchone()
+    return count, chars, abstracts or 0
+
+
+def _document_passages(db: sqlite3.Connection, pid: int, limit: int) -> list[PassageHit]:
+    cols = _table_columns(db, "chunks")
+    fields = _paper_select_sql(_table_columns(db, "papers"))
+    order = "c.ord, c.id" if "ord" in cols else "c.id"
+    rows = db.execute(
+        f"SELECT {_chunk_select_sql(cols)}, {fields} FROM chunks c "
+        f"JOIN papers p ON p.id=c.paper_id WHERE p.id=? AND length(trim(c.text)) > 0 ORDER BY {order} LIMIT ?",
+        (pid, limit),
+    )
+    return [_exact_hit(item, 0) for item in rows]
+
+
+def compact_file(
+    workspace: Path, name: str, max_chars: int
+) -> tuple[dict[str, Any], list[dict[str, Any]] | None] | None:
+    """Resolve against the entire index, reading all passages only for a small file."""
+    with closing(open_readonly_db(_require_db(workspace))) as db:
+        db.execute("BEGIN")
+        try:
+            row = _resolve_paper_row(db, name)
+        except RetrievalError as exc:
+            if exc.code in {"not_found", "ambiguous_identifier"}:
+                return None
+            raise
+        record = _row_to_paper_dict(row)
+        path = record["source_path"]
+        if not path or name not in (path, Path(path).name):
+            return None
+        pid = record["paper_id"]
+        count, chars, _ = _document_size(db, pid)
+        if chars > max_chars or count > max_chars:
+            return record, None
+        passages, clipped = _budgeted_passages(db, _document_passages(db, pid, count), max_chars)
+        return record, None if clipped else passages
 
 
 def expand_named_file(
@@ -121,18 +183,7 @@ def expand_named_file(
                 return hits, None
             raise
         pid = row["paper_id"]
-        cols = _table_columns(db, "chunks")
-        abstract = []
-        if "ord" in cols:
-            abstract.append("ord < 0")
-        if "section" in cols:
-            abstract.append("lower(section) = 'abstract'")
-        is_abstract = " OR ".join(abstract) or "0"
-        count, chars, abstracts = db.execute(
-            f"SELECT count(*), coalesce(sum(length(text)), 0), "
-            f"sum(CASE WHEN {is_abstract} THEN 1 ELSE 0 END) FROM chunks WHERE paper_id = ? AND length(trim(text)) > 0",
-            (pid,),
-        ).fetchone()
+        count, chars, abstracts = _document_size(db, pid)
         named = [h for h in hits if h.get("paper_id") == pid]
         if exclusive:
             hits = named
@@ -151,14 +202,7 @@ def expand_named_file(
                     db, question, section=None, limit=1, paper_ids=[pid], indexed_only=False
                 )
             if not ranked:
-                fields = _paper_select_sql(_table_columns(db, "papers"))
-                order = "c.ord, c.id" if "ord" in cols else "c.id"
-                rows = db.execute(
-                    f"SELECT {_chunk_select_sql(cols)}, {fields} FROM chunks c "
-                    f"JOIN papers p ON p.id=c.paper_id WHERE p.id=? AND length(trim(c.text)) > 0 ORDER BY {order} LIMIT ?",
-                    (pid, count if complete else 1),
-                )
-                ranked = [_exact_hit(item, 0) for item in rows]
+                ranked = _document_passages(db, pid, count if complete else 1)
             named, _ = _budgeted_passages(db, ranked, available)
             hits = named + others
     coverage = DocumentCoverage(

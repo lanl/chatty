@@ -22,7 +22,7 @@ from chatty.rag.answer import (
     answer_client,
     answer_window,
 )
-from chatty.rag.coverage import SOURCE_ONLY, included_sources
+from chatty.rag.coverage import SOURCE_ONLY, compact_file, file_mentions, included_sources
 from chatty.rag.retrieval import (
     _parse_query,
     _score_text_match,
@@ -85,6 +85,8 @@ class _Paper:
     description: str
     identifiers: tuple[str, ...]
     passages: list[dict[str, Any]] = field(default_factory=list)
+    aliases: set[str] = field(default_factory=set)
+    complete: bool = False
 
     @classmethod
     def from_record(cls, record: dict[str, Any], handle: str) -> _Paper:
@@ -94,7 +96,7 @@ class _Paper:
         return cls(handle, record["title"], record["abstract"], tuple(n for n in names if n))
 
     def mentions(self, part: str) -> Iterator[tuple[int, int]]:
-        for name in self.identifiers:
+        for name in (*self.identifiers, *self.aliases):
             pattern = re.escape(name)
             if name.startswith("PMID:"):
                 value = re.escape(name[5:])
@@ -250,7 +252,9 @@ class _Prompt:
         raise AssertionError("Unreachable schema repair")
 
 
-def _catalog(config: Config, workspace: Path, question: str, mode: str) -> list[_Paper]:
+def _catalog(
+    config: Config, workspace: Path, question: str, mode: str, max_chars: int
+) -> list[_Paper]:
     limit = min(config.rag_top_papers, 12)
     retrieved = retrieve_passages(
         workspace,
@@ -289,7 +293,24 @@ def _catalog(config: Config, workspace: Path, question: str, mode: str) -> list[
     for hit in passages:
         if hit["paper_id"] in ordered and hit.get("evidence_handle"):
             ordered[hit["paper_id"]].passages.append(hit)
-    return list(ordered.values())[:limit]
+    # A file named by the caller may not contain any query terms. Resolve it
+    # independently of discovery, including basename ambiguity outside the shortlist.
+    named: dict[int, _Paper] = {}
+    for name, aliases in file_mentions(question, metadata + passages).items():
+        resolved = compact_file(workspace, name, max_chars)
+        if resolved is None:
+            continue
+        record, whole = resolved
+        pid = record["paper_id"]
+        paper = named.get(pid) or ordered.get(pid) or _Paper.from_record(record, record["handle"])
+        paper.aliases.update(aliases)
+        if whole is not None:
+            paper.passages = whole
+            paper.complete = True
+        named[pid] = paper
+    return list(named.values()) + [
+        paper for pid, paper in list(ordered.items())[:limit] if pid not in named
+    ]
 
 
 def _units(handle: str, text: str) -> Iterator[Claim]:
@@ -319,22 +340,25 @@ def _units(handle: str, text: str) -> Iterator[Claim]:
                 yield Claim(handle=handle, quote=sentence)
 
 
-def _excerpts(workspace: Path, paper: _Paper, query: str, limit: int) -> list[Claim]:
+def _excerpts(workspace: Path, paper: _Paper, query: str, limit: int | None) -> list[Claim]:
     phrases, terms = _parse_query(query)
     ranked = []
     seen = set()
-    scoped = search_within_paper(
-        workspace, paper.handle, query, limit, allow_opening=not paper.passages
-    )
+    scoped = []
+    if limit is not None:
+        scoped = search_within_paper(
+            workspace, paper.handle, query, limit, allow_opening=not paper.passages
+        )
     wants_fraction = re.search(r"\b(?:out of|fraction|ratio|numerator|denominator)\b", query, re.I)
     for hit in [*scoped, *paper.passages]:
         if not (handle := hit.get("evidence_handle")):
             continue
         for claim in _units(handle, hit["text"]):
             key = (claim.quote, claim.table_row, claim.table_column)
-            if key in seen:
+            identity = (handle if paper.complete else None, key)
+            if identity in seen:
                 continue
-            seen.add(key)
+            seen.add(identity)
             content = " ".join(v for v in key if v)
             score = _score_text_match(content, phrases, terms)
             # When the question asks for a fraction, give a matching excerpt
@@ -405,17 +429,22 @@ async def _choose_papers(
             shown.add(number)
         else:
             descriptions.pop()
-    if not shown:
-        return [[] for _ in parts]
-    scopes = (await prompt.read(client, request, _Selection)).selections
+    scopes = (
+        (await prompt.read(client, request, _Selection)).selections
+        if shown
+        else [[] for _ in parts]
+    )
     if len(scopes) != len(parts) or any(
         len(ids) != len(set(ids)) or set(ids) - shown for ids in scopes
     ):
         raise _invalid("Choose only displayed paper IDs for each question part.")
+    # The caller can identify a file even if a crowded catalog omitted its
+    # preview. Only the model's own choices must come from the displayed catalog.
+    available = shown | {i for i, paper in enumerate(papers, 1) if paper.aliases}
     for index, constraint in enumerate(requirements):
         if constraint.allowed is not None:
-            scopes[index] = [n for n in constraint.allowed if n in shown]
-            if not constraint.required <= shown:
+            scopes[index] = [n for n in constraint.allowed if n in available]
+            if not constraint.required <= available:
                 scopes[index] = []
     return scopes
 
@@ -450,7 +479,9 @@ def _choices(
     for part, scope in zip(parts, scopes, strict=True):
         for index in scope:
             paper = papers[index - 1]
-            ranked = _excerpts(workspace, paper, part, limit)
+            # Discovery limits apply to ranked hits. A compact named file can
+            # offer every unit subject to the actual character and token checks below.
+            ranked = _excerpts(workspace, paper, part, None if paper.complete else limit)
             pools.append([(index, claim) for claim in ranked])
     entries: dict[int, dict[str, Any]] = {}
     seen = set()
@@ -474,7 +505,13 @@ def _choices(
                 if cost > max_chars:
                     continue
                 title = paper.title[: min(180, max_chars - cost)]
-                description = paper.description[: min(240, max_chars - cost - len(title))]
+                # A catalog abstract can repeat the first page and displace
+                # selectable text from a later page of a compact file.
+                description = (
+                    ""
+                    if paper.complete
+                    else paper.description[: min(240, max_chars - cost - len(title))]
+                )
                 entry = {
                     "paper": index,
                     "title": title,
@@ -547,7 +584,7 @@ async def ask_extractive(
         )
     parts = _question_parts(question)
     chosen: list[list[Claim]] = [[] for _ in parts]
-    papers = _catalog(config, workspace, question, mode)
+    papers = _catalog(config, workspace, question, mode, max_chars)
     if not papers:
         return _result(config, corpus, workspace, parts, chosen)
     async with answer_client(config) as client:
