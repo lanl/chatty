@@ -151,18 +151,27 @@ def compact_file(
         candidates = [name]
         if name.startswith("/"):
             candidates.extend(name[i + 1 :] for i, char in enumerate(name) if char == "/")
-        for candidate in candidates:
-            owners = db.execute(
-                "SELECT id FROM papers WHERE source_path = ? COLLATE NOCASE LIMIT 2",
-                (candidate,),
+
+        # SQLite NOCASE is ASCII-only. Use the same Unicode matching as
+        # _Paper.mentions, limiting Python calls to plausible path lengths.
+        def owners_of(candidate: str, *, basename: bool = False) -> list[sqlite3.Row]:
+            pattern = re.compile(re.escape(candidate), re.I)
+            db.create_function(
+                "matches_path", 1, lambda value: bool(pattern.fullmatch(value)), deterministic=True
+            )
+            field = "substr(source_path, -?)" if basename else "source_path"
+            condition = "length(source_path) = ?" if not basename else "source_path IS NOT NULL"
+            return db.execute(
+                f"SELECT id FROM papers WHERE {condition} AND matches_path({field}) LIMIT 2",
+                (len(candidate),),
             ).fetchall()
+
+        for candidate in candidates:
+            owners = owners_of(candidate)
             if owners:
                 break
         if not owners and "/" not in name:
-            owners = db.execute(
-                "SELECT id FROM papers WHERE substr(source_path, ?) = ? COLLATE NOCASE LIMIT 2",
-                (-len(name) - 1, "/" + name),
-            ).fetchall()
+            owners = owners_of("/" + name, basename=True)
         if len(owners) != 1:
             return None
         pid = owners[0]["id"]

@@ -800,3 +800,20 @@ def test_exclusive_file_spelling_requires_one_owner(manual: Path, duplicate: boo
     assert rc == 7 and not result["citations"]
     assert ("Choose cobalt." in offered) is not duplicate
     assert SOUTH not in offered
+
+
+def test_exclusive_file_matching_uses_unicode_case_rules(manual: Path) -> None:
+    with closing(sqlite3.connect(manual)) as db:
+        db.execute("UPDATE papers SET source_path='manuals/étude.pdf' WHERE id=1")
+        db.execute("UPDATE papers SET source_path='manuals/ÉTUDE.PDF' WHERE id=2")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        assert "papers" in payload
+        return select_papers(payload, "South follow-up")
+
+    rc, result = invoke(
+        "Using only manuals/étude.pdf, what was the Valley compass and South follow-up setting?",
+        respond,
+    )
+    assert rc == 7 and not result["citations"]
