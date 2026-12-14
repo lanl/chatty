@@ -1,5 +1,7 @@
 # Agent benchmark results
 
+The [December 14 study plan](registrations/2026-12-14-main-readiness/plan.md) registers 204 assignments on a development build, covering five answer workflows, citation checks and folder builds.
+
 Subsequent development checks exercised fixes for the model and interface failures below, including cited answers, multi-source retrieval, corpus builds and census screening. [Development checks and their scope](development-checks.md)
 
 On the public two-document example, we checked how a shell tool description affects the first command a model requests. A separate check covered extractive answers and quotations. [December 14 example checks](example-checks/)
