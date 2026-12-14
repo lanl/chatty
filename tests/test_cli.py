@@ -82,6 +82,46 @@ class TestChattyHelp:
         assert "Could not read or write the agent guide" in result.stderr
         assert parent.read_text(encoding="utf-8") == "existing content"
 
+    def test_skill_checks_preserved_guide_without_overwriting(self, tmp_path: Path) -> None:
+        from chatty import __version__
+
+        guide = tmp_path / "SKILL.md"
+        check = ["skill", "--check", str(guide)]
+        guide.write_text("old guide")
+        stale = runner.invoke(app, check)
+        assert stale.exit_code == 1 and __version__ in stale.stderr
+        assert guide.read_text() == "old guide"
+        assert runner.invoke(app, ["skill", "--out", str(guide)]).exit_code == 0
+        assert f"Chatty {__version__}" in guide.read_text(encoding="utf-8")
+        assert runner.invoke(app, check).exit_code == 0
+        assert runner.invoke(app, [*check, "--mode", "research"]).exit_code == 1
+
+    def test_skill_exports_the_complete_recipe_menu(self, tmp_path: Path) -> None:
+        dest = tmp_path / "skills/chatty-recipes"
+        args = ["skill", "--recipes"]
+        menu = runner.invoke(app, args)
+        assert menu.exit_code == 0 and "name: chatty-recipes" in menu.stdout
+        result = runner.invoke(app, [*args, "--out", str(dest)])
+        assert result.exit_code == 0, result.output
+        assert menu.stdout == (dest / "SKILL.md").read_text(encoding="utf-8")
+        recipes = set(re.findall(r"\]\(([\w-]+\.md)\)", menu.stdout))
+        assert recipes >= {
+            "build-corpus.md",
+            "reference-check.md",
+            "for-and-against.md",
+            "census.md",
+        }
+        assert {p.name for p in dest.iterdir()} == recipes | {"SKILL.md"}
+        for name in recipes:
+            source = Path(__file__).resolve().parents[1] / "docs/recipes" / name
+            assert (dest / name).read_bytes() == source.read_bytes()
+        assert runner.invoke(app, [*args, "--check", str(dest)]).exit_code == 0
+        edited = dest / "build-corpus.md"
+        edited.write_text("my edits")
+        assert runner.invoke(app, [*args, "--check", str(dest)]).exit_code == 1
+        assert runner.invoke(app, [*args, "--out", str(dest)]).exit_code == 1
+        assert edited.read_text() == "my edits"
+
     def test_skill_directory_destination_leaves_no_partial_file(self, tmp_path: Path) -> None:
         destination = tmp_path / "skills"
         destination.mkdir()

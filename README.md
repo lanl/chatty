@@ -55,8 +55,10 @@ If the installer detects Claude Code, Codex, or Gemini CLI, it offers the Chatty
 Append `--install-agent-guides` to the install command on macOS or Linux, or `-InstallAgentGuides` on Windows, to accept.
 Claude Code uses its configuration directory's `skills/chatty-corpus/SKILL.md`. Codex and Gemini CLI share
 `~/.agents/skills/chatty-corpus/SKILL.md`. The installer preserves existing copies, including your edits.
-It exports the guide bundled with the installed wheel. After an upgrade, use
-`chatty skill --out PATH` with the displayed filename to refresh a copy you want to replace.
+The 2026.12.6 suite exports an unversioned guide. On newer builds that list `--check` in
+`chatty skill --help`, exported guides identify the Chatty version. After an upgrade, run
+`chatty skill --check PATH` with the displayed filename. It exits 1 for a missing or different copy.
+Compare any edits before replacing a saved copy with `chatty skill --out PATH`.
 
 Pass `--status`, `--clean`, or `--uninstall` to inspect the installation, remove inactive runtimes,
 or uninstall suite-owned files while preserving other files in the installation prefix, `~/.config/chatty` and user workspaces:
@@ -524,6 +526,8 @@ With `--json`, invalid command arguments exit 2 and write an `invalid_argument` 
 New named corpora default to `research`. Set it explicitly with `chatty corpus create NAME --mode research`, inspect it with `chatty corpus status NAME`, and use `chatty skill --mode research` for its paper workflow. Older corpora use the same default.
 
 Starting with Chatty 0.7.0, `chatty corpus create` places an `AGENTS.md` in the new workspace with a search command for that corpus, including corpora created with `--example`.
+
+Run `chatty skill --recipes` for the [recipe menu](docs/recipes/SKILL.md). Export the complete offline library with `chatty skill --recipes --out ~/.agents/skills/chatty-recipes`. Choose a new directory to preserve existing guides. Use `chatty skill --recipes --check DIR` to check a saved library. These options require a build that lists them in `chatty skill --help`.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
 

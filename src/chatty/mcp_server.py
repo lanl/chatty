@@ -9,10 +9,8 @@ import signal
 import subprocess
 import sys
 from contextlib import suppress
-from importlib.metadata import distribution
-from importlib.resources.abc import Traversable
 from pathlib import Path
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
 from anyio import CancelScope
 from mcp.server.fastmcp import FastMCP
@@ -21,6 +19,7 @@ from pydantic import Field, StrictBool
 
 from chatty import __version__
 from chatty.corpora.registry import validate_corpus_name
+from chatty.guides import installed_guides
 
 Mode = Literal["exact", "hybrid", "semantic"]
 Limit = Annotated[int, Field(ge=1, le=100)]
@@ -143,8 +142,7 @@ def serve(
 ) -> None:
     names = {validate_corpus_name(name) for name in allowed}
     sources = {str(folder) for folder in folders or []}
-    resource = distribution("chatty").locate_file("chatty/agent_skill/SKILL.md")
-    guide = cast(Traversable, resource).read_text(encoding="utf-8")
+    guide = installed_guides()["SKILL.md"].decode("utf-8")
     server = FastMCP("Chatty", instructions=guide)
     # FastMCP 1.x otherwise advertises the SDK version during initialization.
     server._mcp_server.version = __version__

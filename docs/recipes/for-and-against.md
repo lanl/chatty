@@ -14,7 +14,7 @@
 ## Route
 
 1. **Search** the corpus for experiments that test the claim, using exact and hybrid search over Results and Methods, with several phrasings. Search explicitly for failures, null results and "in contrast" passages, not only for support.
-2. **Follow reception:** if key papers are known, read every passage in the corpus that cites them, to see how later work confirmed, qualified or disputed them.
+2. Run `chatty cited-by HANDLE --corpus NAME --json` for each key paper. Follow `next_offset` with `--offset`. Open the returned passage handles with `chatty context HANDLE --corpus NAME --json`. Check each passage's sources with `chatty refs HANDLE --corpus NAME --json`. Record gaps when the citation index or markers are unavailable.
 3. **Sort** each piece of evidence into supports, contradicts or qualifies, and record its method and conditions.
 
 ## Deliverable
@@ -35,8 +35,3 @@
 - Treating a mention as evidence: "X is thought to…" is not an experiment.
 - A one-sided search that finds only support.
 - A corpus too narrow to contain the counter-evidence.
-
-## Needs
-
-- Retrieval output that shows which references each passage cites.
-- A query for every passage in the corpus that cites a given paper, and a LitKit release with the citation index.

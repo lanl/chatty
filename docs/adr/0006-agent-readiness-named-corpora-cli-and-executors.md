@@ -1,8 +1,12 @@
 # ADR 0006: AI-Agent Readiness, Named Corpora, Structured CLI, and Execution Backends
 
-- **Status:** Proposed
+- **Status:** Partially implemented
 - **Date:** 2026-12-01
 - **Affected Repositories:** `lanl/chatty` (`src/chatty/cli.py`, `src/chatty/corpora/`, `docs/agent-skill/`), `lanl/litkit` (`src/litkit/db/schema.py`, `src/litkit/retrieval/`), `lanl/text-fetch` (`src/text_fetch/cli/`, `src/text_fetch/workspace.py`)
+
+## Implementation status
+
+Chatty ships the registry, structured retrieval, agent guide, optional MCP server and single-node SLURM submission. The multi-node and air-gapped deployment work remains tracked in [#65](https://github.com/lanl/chatty/issues/65).
 
 ## Context
 

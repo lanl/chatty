@@ -71,10 +71,11 @@ packages = ["src/chatty"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "docs/agent-skill/SKILL.md" = "chatty/agent_skill/SKILL.md"
+"docs/recipes" = "chatty/recipes"
 
 [tool.uv]
 # Hatch copies the guide into site-packages even for an editable install.
-cache-keys = [{ file = "pyproject.toml" }, { file = "docs/agent-skill/SKILL.md" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "docs/agent-skill/SKILL.md" }, { file = "docs/recipes/*.md" }]
 
 [dependency-groups]
 dev = [

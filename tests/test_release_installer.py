@@ -1160,6 +1160,8 @@ def test_indexing_suites_resolve_pdf_and_ocr_extras_from_local_wheels(tmp_path: 
     with pytest.raises(ValueError, match="text-fetch revision"):
         suite_roots(tmp_path)
     create_wheel("text-fetch", ["docling", "ocr-macos"])
+    create_wheel("chatty", ["rag", "index", "mcp"])
+    assert f"chatty[rag,mcp] @ {wheel_path(tmp_path, 'chatty').as_uri()}" in suite_roots(tmp_path)
     assert (
         f"text-fetch[docling,ocr-macos] @ {wheel_path(tmp_path, 'text-fetch').as_uri()}"
         in suite_roots(tmp_path)
@@ -1194,7 +1196,8 @@ def test_assemble_publishes_system_python_locks(tmp_path: Path) -> None:
             "url": f"https://files.pythonhosted.org/{lock}.whl",
             "sha256": "0" * 64,
         }
-        (tmp_path / f"{lock}.json").write_text(json.dumps({**rows, "numpy": numpy}))
+        mcp = {**numpy, "url": "https://files.pythonhosted.org/mcp.whl"}
+        (tmp_path / f"{lock}.json").write_text(json.dumps({**rows, "numpy": numpy, "mcp": mcp}))
 
     prepare.assemble(tmp_path)
 
@@ -1211,7 +1214,7 @@ def test_assemble_publishes_system_python_locks(tmp_path: Path) -> None:
         assert lock["packages"]["numpy"]["version"] == f"{target}-cp314"
         lines = txt.read_text().splitlines()
         assert (
-            f"chatty[rag] @ {rows['chatty']['url']} --hash=sha256:{rows['chatty']['sha256']}"
+            f"chatty[rag,mcp] @ {rows['chatty']['url']} --hash=sha256:{rows['chatty']['sha256']}"
             in lines
         )
     # The installer platforms keep their own locks, separate from the system-Python ones.

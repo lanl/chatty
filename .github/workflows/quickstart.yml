@@ -7,6 +7,7 @@ on:
       - 'src/chatty/**'
       - 'docs/laptop-quickstart.md'
       - 'docs/agent-skill/SKILL.md'
+      - 'docs/recipes/*.md'
       - 'pyproject.toml'
       - 'uv.lock'
       - 'release/sources.json'
@@ -80,13 +81,23 @@ jobs:
           import tempfile
           from pathlib import Path
 
-          expected = Path("docs/agent-skill/SKILL.md").read_bytes()
+          expected = Path("docs/agent-skill/SKILL.md").read_text(encoding="utf-8").encode()
           with tempfile.TemporaryDirectory() as outside_checkout:
               printed = subprocess.check_output(["chatty", "skill"], cwd=outside_checkout)
-              assert printed == expected, "Installed guide differs from the source guide"
+              version = subprocess.check_output(["chatty", "--version"], cwd=outside_checkout).split()[-1]
+              stamp = b"\nGuide for Chatty " + version + b". Check your installation with `chatty --version`.\n"
+              assert printed.count(stamp) == 1
+              assert printed.replace(stamp, b"") == expected, "Installed guide differs from the source guide"
               target = Path(outside_checkout) / "my skills" / "chatty-corpus" / "SKILL.md"
               subprocess.run(["chatty", "skill", "--out", target], cwd=outside_checkout, check=True)
-              assert target.read_bytes() == expected, "Exported guide differs from the source guide"
+              assert target.read_bytes() == printed, "Exported guide differs from the printed guide"
+              subprocess.run(["chatty", "skill", "--check", target], cwd=outside_checkout, check=True)
+              recipes = target.parent.parent / "chatty-recipes"
+              subprocess.run(["chatty", "skill", "--recipes", "--out", recipes], cwd=outside_checkout, check=True)
+              assert stamp in (recipes / "SKILL.md").read_bytes()
+              for source in Path("docs/recipes").glob("*.md"):
+                  if source.name not in {"SKILL.md", "TEMPLATE.md"}:
+                      assert (recipes / source.name).read_bytes() == source.read_bytes()
               research = subprocess.check_output(["chatty", "skill", "--mode", "research"], cwd=outside_checkout)
               assert b"## Research mode" in research and b"## Handle JSON results" in research
               assert b"## Local document examples" in printed and b"## Local document examples" not in research

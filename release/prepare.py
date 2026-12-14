@@ -137,8 +137,9 @@ def wheel_extras(wheel: Path) -> set[str]:
 def suite_roots(out: Path) -> list[str]:
     # Resolve all three local wheels directly. The source indexing extra contains
     # Git requirements that must never replace the suite's verified wheels.
-    extras = {"chatty": "[rag]"}
-    if "index" in wheel_extras(wheel_path(out, "chatty")):
+    offered = wheel_extras(wheel_path(out, "chatty"))
+    extras = {"chatty": "[rag,mcp]" if "mcp" in offered else "[rag]"}
+    if "index" in offered:
         if not {"docling", "ocr-macos"}.issubset(wheel_extras(wheel_path(out, "text-fetch"))):
             raise ValueError("Select a text-fetch revision with Docling and OCR support.")
         extras["text-fetch"] = "[docling,ocr-macos]"
@@ -220,9 +221,10 @@ def write_lock(out: Path, name: str, projects: dict[str, dict[str, str]]) -> dic
         if any(source[key] != packages[project][key] for key in ("url", "sha256", "version")):
             raise ValueError(f"{name} resolved a different {project} wheel")
     lock = out / f"{name}.txt"
+    chatty_extras = "[rag,mcp]" if "mcp" in packages else "[rag]"
     lock.write_text(
         "".join(
-            f"{package}{'[rag]' if package == 'chatty' else ''} @ {row['url']} --hash=sha256:{row['sha256']}\n"
+            f"{package}{chatty_extras if package == 'chatty' else ''} @ {row['url']} --hash=sha256:{row['sha256']}\n"
             for package, row in sorted(packages.items())
         ),
         encoding="utf-8",
