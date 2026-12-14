@@ -17,7 +17,7 @@ import httpx
 from chatty.cli_json import SUITE_EXIT_CODES
 from chatty.client.http import build_sync_client
 from chatty.client.openai_client import model_context_length
-from chatty.config import CHECK_KEY_FILE_MODE
+from chatty.config import CHECK_KEY_FILE_MODE, _display_url
 from chatty.corpora import check_retrieval_tables, open_readonly_db
 from chatty.rag.litkit_provider import database_path, missing_indices
 from chatty.rag.models import PDF_MODEL, HubModel, model_cache, required_models
@@ -67,7 +67,7 @@ def check_config(config_with_sources: ConfigWithSources) -> list[DiagnosticResul
         results.append(
             DiagnosticResult(
                 passed=True,
-                message=f"base_url: {config.base_url}",
+                message=f"base_url: {_display_url(config.base_url)}",
                 detail=f"from: {sources.get('base_url', 'unknown')}",
             )
         )
