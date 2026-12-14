@@ -145,7 +145,8 @@ def script_and_args(
 
     if site.offline or is_offline_mode():
         flags += ["--set-env=HF_HUB_OFFLINE=1", "--set-env=TRANSFORMERS_OFFLINE=1"]
-    for path in sorted(set(binds), key=lambda entry: len(entry.parts)):
+    # Break depth ties consistently across separate preview and submission processes.
+    for path in sorted(set(binds), key=lambda entry: (len(entry.parts), entry)):
         if not any(parent in binds for parent in path.parents):
             flags.extend(["--bind", f"{path}:{path}"])
     invocation = [
