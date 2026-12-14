@@ -73,6 +73,23 @@ Hybrid and semantic commands reuse the corpus’s model worker across calls. It 
 
 Check a quoted claim with `chatty verify HANDLE --quote TEXT --corpus NAME --json`. For several claims, pass `--claims FILE` with one JSON object per line containing `handle`, `quote`, and optionally `value` and `unit`. Inspect the complete report on stdout even on exit 7. Confirm interpretation and attribution against the source.
 
+### Trace a citation and check a quotation
+
+In this example, the `optics` corpus contains a review and a lens study. Copy each handle from the JSON into the indicated shell variable.
+
+1. `chatty corpus graph optics --limit 10 --json` — In `edges`, choose a bibliography edge with `in_corpus` true. The review (`citing`) points to the study (`cited`). Save the `cited` handle as `study` (here `study='file:bench.xml'`).
+2. `chatty cited-by "$study" --corpus optics --json` — Match `cited_by[].paper.handle` to `citing`. Save a handle from that entry’s `passages` as `mention`. Stop if none is available.
+3. `chatty context "$mention" --window 0 --corpus optics --json` — The review says “A short focal length was reported [1].”
+4. `chatty refs "$mention" --corpus optics --json` — Confirm that a `references[].paper_handle` matches `$study` before following the citation.
+5. `chatty paper "$study" --section Results --corpus optics --json` — Read the original measurement. Save its `chunks[].evidence_handle` as `evidence`.
+
+Check the study’s words, then change one number. Read stdout on both exits.
+
+- `chatty verify "$evidence" --quote 'The focal length was 38 mm.' --corpus optics --json` exits 0. Expect `ok` and `claims[0].supported` true and `quote_match` equal to `exact`.
+- `chatty verify "$evidence" --quote 'The focal length was 83 mm.' --corpus optics --json` exits 7. Expect `code` equal to `claim_not_supported`, `supported` false and `missing_numbers` equal to `["83"]`.
+
+When checking a review quotation, `claims[0].citation_context.status` of `passage_only` means the reference is linked to the passage. Inspect the marker in context before attributing a particular sentence to that source.
+
 ### Ask for a verified answer
 
 `chatty ask QUESTION --corpus NAME --json` retrieves passages, has Chatty's configured chat model answer from them, and checks every quotation locally. It needs the endpoint that `chatty doctor` checks, and it sends the retrieved passage text to that endpoint. Each entry in `citations` gives the `quote` and the `handle` it rests on, normally an `evidence:v1:` handle, and `verification.claims` gives its verdict in the same order. Add `--extractive` to answer with source sentences or labeled table cells instead of model prose. A multipart question then reports the parts without evidence in `missing_parts`. `--mode` and `--max-chars` (default 16000) bound the passages sent to the model. For a named local file, `coverage` reports how many of its indexed passages reached the model in full and whether the index holds only an abstract. An empty answer still means insufficient evidence.
