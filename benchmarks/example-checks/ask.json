@@ -1,0 +1,254 @@
+[
+  {
+    "model": "gemma",
+    "repeat": 1,
+    "task": "stoves",
+    "status": 0,
+    "seconds": 29.71,
+    "answer": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:gosling-los-alamos-excerpt.pdf#chunk:28~67398335f67cd9d54f1d5f9c",
+        "quote": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "gemma",
+    "repeat": 1,
+    "task": "tennis",
+    "status": 0,
+    "seconds": 14.58,
+    "answer": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:truslow-project-y-excerpt.pdf#chunk:124~1e34f6f899f11915cf0a50ad",
+        "quote": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "gemma",
+    "repeat": 1,
+    "task": "price",
+    "status": 7,
+    "seconds": 32.93,
+    "answer": "Insufficient evidence for: What was the exact purchase price in dollars of a Black Beauties stove?",
+    "citations": [],
+    "verify": []
+  },
+  {
+    "model": "gemma",
+    "repeat": 2,
+    "task": "stoves",
+    "status": 0,
+    "seconds": 15.25,
+    "answer": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:gosling-los-alamos-excerpt.pdf#chunk:28~67398335f67cd9d54f1d5f9c",
+        "quote": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "gemma",
+    "repeat": 2,
+    "task": "tennis",
+    "status": 0,
+    "seconds": 12.56,
+    "answer": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:truslow-project-y-excerpt.pdf#chunk:124~1e34f6f899f11915cf0a50ad",
+        "quote": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "gemma",
+    "repeat": 2,
+    "task": "price",
+    "status": 7,
+    "seconds": 15.69,
+    "answer": "Insufficient evidence for: What was the exact purchase price in dollars of a Black Beauties stove?",
+    "citations": [],
+    "verify": []
+  },
+  {
+    "model": "gpt",
+    "repeat": 1,
+    "task": "stoves",
+    "status": 0,
+    "seconds": 8.08,
+    "answer": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties. [1]\nMany residents gave up trying to learn how to operate these “beauties” and used hotplates instead. [2]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:gosling-los-alamos-excerpt.pdf#chunk:28~67398335f67cd9d54f1d5f9c",
+        "quote": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties."
+      },
+      {
+        "handle": "evidence:v1:file:gosling-los-alamos-excerpt.pdf#chunk:28~67398335f67cd9d54f1d5f9c",
+        "quote": "Many residents gave up trying to learn how to operate these “beauties” and used hotplates instead."
+      }
+    ],
+    "verify": [
+      0,
+      0
+    ]
+  },
+  {
+    "model": "gpt",
+    "repeat": 1,
+    "task": "tennis",
+    "status": 0,
+    "seconds": 5.57,
+    "answer": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:truslow-project-y-excerpt.pdf#chunk:124~1e34f6f899f11915cf0a50ad",
+        "quote": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "gpt",
+    "repeat": 1,
+    "task": "price",
+    "status": 7,
+    "seconds": 2.37,
+    "answer": "Insufficient evidence for: What was the exact purchase price in dollars of a Black Beauties stove?",
+    "citations": [],
+    "verify": []
+  },
+  {
+    "model": "gpt",
+    "repeat": 2,
+    "task": "stoves",
+    "status": 0,
+    "seconds": 4.4,
+    "answer": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties. [1]\nMany residents gave up trying to learn how to operate these “beauties” and used hotplates instead. [2]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:gosling-los-alamos-excerpt.pdf#chunk:28~67398335f67cd9d54f1d5f9c",
+        "quote": "Wartime general store Kitchen and dinette in a Morgan housing unit Houses were supplied with modern refrigerators but had antiquated stoves, nicknamed Black Beauties."
+      },
+      {
+        "handle": "evidence:v1:file:gosling-los-alamos-excerpt.pdf#chunk:28~67398335f67cd9d54f1d5f9c",
+        "quote": "Many residents gave up trying to learn how to operate these “beauties” and used hotplates instead."
+      }
+    ],
+    "verify": [
+      0,
+      0
+    ]
+  },
+  {
+    "model": "gpt",
+    "repeat": 2,
+    "task": "tennis",
+    "status": 0,
+    "seconds": 3.34,
+    "answer": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:truslow-project-y-excerpt.pdf#chunk:124~1e34f6f899f11915cf0a50ad",
+        "quote": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "gpt",
+    "repeat": 2,
+    "task": "price",
+    "status": 7,
+    "seconds": 1.28,
+    "answer": "Insufficient evidence for: What was the exact purchase price in dollars of a Black Beauties stove?",
+    "citations": [],
+    "verify": []
+  },
+  {
+    "model": "muse",
+    "repeat": 1,
+    "task": "stoves",
+    "status": "timeout"
+  },
+  {
+    "model": "muse",
+    "repeat": 1,
+    "task": "tennis",
+    "status": 0,
+    "seconds": 144.57,
+    "answer": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:truslow-project-y-excerpt.pdf#chunk:124~1e34f6f899f11915cf0a50ad",
+        "quote": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "muse",
+    "repeat": 1,
+    "task": "price",
+    "status": 7,
+    "seconds": 95.38,
+    "answer": "Insufficient evidence for: What was the exact purchase price in dollars of a Black Beauties stove?",
+    "citations": [],
+    "verify": []
+  },
+  {
+    "model": "muse",
+    "repeat": 2,
+    "task": "stoves",
+    "status": "timeout"
+  },
+  {
+    "model": "muse",
+    "repeat": 2,
+    "task": "tennis",
+    "status": 0,
+    "seconds": 111.22,
+    "answer": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond. [1]",
+    "citations": [
+      {
+        "handle": "evidence:v1:file:truslow-project-y-excerpt.pdf#chunk:124~1e34f6f899f11915cf0a50ad",
+        "quote": "The Ranch School facilities continued to serve: five tennis courts, a football and baseball field, a ski run, and an ice skating pond."
+      }
+    ],
+    "verify": [
+      0
+    ]
+  },
+  {
+    "model": "muse",
+    "repeat": 2,
+    "task": "price",
+    "status": 7,
+    "seconds": 100.39,
+    "answer": "Insufficient evidence for: What was the exact purchase price in dollars of a Black Beauties stove?",
+    "citations": [],
+    "verify": []
+  }
+]
