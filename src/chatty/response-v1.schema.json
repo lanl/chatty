@@ -38,6 +38,19 @@
     "corpus_status": {
       "required": ["name", "path", "modes", "index_ready"],
       "properties": {
+        "provenance": {
+          "type": "object",
+          "properties": {
+            "document_count": {"type": "integer"},
+            "documents": {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["file"],
+                "properties": {"file": {"type": "string"}, "paper_id": {"type": "integer"}}
+              }
+            }
+          }
+        },
         "name": {"type": "string"}, "path": {"type": "string"}, "index_ready": {"type": "boolean"},
         "modes": {"type": "object", "required": ["exact", "hybrid", "semantic"]},
         "papers_total": {"type": "integer"}, "chunks_total": {"type": "integer"}
@@ -134,6 +147,19 @@
     "create_corpus": {
       "required": ["path"],
       "properties": {
+        "provenance": {
+          "type": "object",
+          "properties": {
+            "document_count": {"type": "integer"},
+            "documents": {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["file"],
+                "properties": {"file": {"type": "string"}, "paper_id": {"type": "integer"}}
+              }
+            }
+          }
+        },
         "path": {"type": "string"}, "name": {"type": "string"}, "managed": {"type": "boolean"},
         "action": {"const": "create"}, "corpus": {"type": "string"},
         "import_status": {"enum": ["preview", "ready", "submitted"]},

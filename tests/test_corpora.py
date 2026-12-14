@@ -317,6 +317,52 @@ def test_create_from_folder_builds_named_corpus_and_reports_modes(
     assert json.loads(duplicate.stderr)["error"]["code"] == "already_exists"
 
 
+def test_folder_provenance_uses_committed_documents_after_removal_and_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "originals"
+    folder.mkdir()
+    (folder / "notes.txt").write_text("First.")
+    (folder / "sub").mkdir()
+    (folder / "sub" / "guide.md").write_text("Second.")
+    (folder / "skipped.pdf").write_bytes(b"unreadable")
+
+    def build(source: Path, workspace: Path, **_kwargs: object) -> dict[str, int]:
+        assert source == folder.resolve()
+        _create_populated_workspace(workspace, extended_schema=False)
+        with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db, db:
+            db.execute("UPDATE papers SET source_path='notes.txt' WHERE id=1")
+            db.execute("INSERT INTO papers (id, source_path) VALUES (2, 'sub/guide.md')")
+        return {"papers": 2, "chunks": 1, "added": 2}
+
+    monkeypatch.setattr("chatty.cli.index_documents", build)
+    monkeypatch.setattr(EmbeddingModel, "ready", lambda *_: True)
+    create = ["corpus", "create", "pilot", "--from-folder", str(folder), "--json"]
+    result = runner.invoke(app, [*create, "--provenance"])
+    assert result.exit_code == 0, result.output
+    created = json.loads(result.stdout)
+    expected = [{"file": "notes.txt", "paper_id": 1}, {"file": "sub/guide.md", "paper_id": 2}]
+    assert created["provenance"]["documents"] == expected
+    folder.rename(tmp_path / "moved")
+    status = ["corpus", "status", "pilot", "--json"]
+    assert "documents" not in json.loads(runner.invoke(app, status).stdout)["provenance"]
+    full = [*status, "--provenance"]
+    assert json.loads(runner.invoke(app, full).stdout)["provenance"] == created["provenance"]
+    with closing(sqlite3.connect(Path(created["path"]) / "sqlite/litkit.sqlite3")) as db, db:
+        db.executemany(
+            "INSERT INTO papers (id, source_path) VALUES (?, ?)",
+            [
+                (3, "notes.txt"),
+                (4, "/private/target.txt"),
+                (5, "../other.txt"),
+                (6, r"C:\private\target.txt"),
+                (7, None),
+            ],
+        )
+    updated = json.loads(runner.invoke(app, full).stdout)["provenance"]
+    assert updated["documents"] == [*expected, {"file": "notes.txt", "paper_id": 3}]
+
+
 def test_create_from_folder_rejects_bad_sources_and_conflicts_without_creation(
     tmp_path: Path,
 ) -> None:

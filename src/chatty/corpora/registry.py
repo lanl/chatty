@@ -12,10 +12,10 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 from chatty.cli_json import (
@@ -433,6 +433,30 @@ def _inspect_sqlite(
         return False, 0, 0, 0, 0, {"papers": [], "chunks": []}
 
 
+def _with_local_documents(record: CorpusRecord, db_path: Path) -> CorpusRecord:
+    """Read imported names from committed papers, even if the originals have moved."""
+    if not record.managed or "documents" in record.provenance:
+        # Attached and bundled corpora can carry their own attributed manifests.
+        return record
+    with closing(open_readonly_db(db_path)) as db:
+        if "source_path" not in {row[1] for row in db.execute("PRAGMA table_info(papers)")}:
+            return record
+        documents = []
+        for paper_id, name in db.execute(
+            "SELECT id, source_path FROM papers WHERE source_path IS NOT NULL ORDER BY id"
+        ):
+            if not isinstance(name, str) or not name:
+                continue
+            # Never resolve a link or expose an absolute path from an older index.
+            path = PureWindowsPath(name)
+            if path.anchor or ".." in path.parts:
+                continue
+            documents.append({"file": name, "paper_id": paper_id})
+    if not documents:
+        return record
+    return replace(record, provenance={**record.provenance, "documents": documents})
+
+
 def _models_ready(cache: Path) -> bool:
     try:
         return all(model.ready(cache) for model in required_models(with_pdf=False))
@@ -731,6 +755,7 @@ class CorpusRegistry:
         hf_cache: Path | None = None,
         models_ready: bool | None = None,
         count_tars: bool = True,
+        include_documents: bool = False,
     ) -> CorpusStatus:
         """Inspect a resolved CorpusRecord strictly read-only."""
         exists = record.path.is_dir()
@@ -742,6 +767,8 @@ class CorpusRegistry:
             if db_present
             else (False, 0, 0, 0, 0, {"papers": [], "chunks": []})
         )
+        if include_documents and db_valid:
+            record = _with_local_documents(record, db_path)
         cache = hf_cache if hf_cache is not None else model_cache(record.path)
         ready = _models_ready(cache) if models_ready is None else models_ready
         from chatty.rag.background import read_job
@@ -786,9 +813,9 @@ class CorpusRegistry:
             job=job,
         )
 
-    def status(self, name: str) -> CorpusStatus:
+    def status(self, name: str, *, include_documents: bool = False) -> CorpusStatus:
         """Inspect a named corpus strictly read-only."""
-        return self.status_for_record(self.get(name))
+        return self.status_for_record(self.get(name), include_documents=include_documents)
 
     @contextmanager
     def collection_lock(self, name: str) -> Iterator[None]:

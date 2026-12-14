@@ -190,10 +190,22 @@ def serve(
         return await _cli(["corpus", "list", "--json", *options], operation_timeout)
 
     async def corpus_status(corpus: str, provenance: StrictBool = False) -> CallToolResult:
-        """Read the corpus paths, search readiness and index counts."""
-        return await run(
+        """Read readiness and counts. Set provenance to list imported files and paper IDs."""
+        result = await run(
             corpus, ["corpus", "status"], ["--provenance"] if provenance else [], corpus
         )
+        if (
+            provenance
+            and result.isError
+            and result.structuredContent
+            and result.structuredContent.get("error", {}).get("code") == "output_too_large"
+        ):
+            return _error(
+                "output_too_large",
+                "The manifest exceeds 64 KiB. Request status without provenance for counts "
+                f"or export the full list with chatty corpus status {corpus} --json --provenance.",
+            )
+        return result
 
     async def search_papers(
         corpus: str,
