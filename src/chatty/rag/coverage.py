@@ -144,30 +144,29 @@ def compact_file(
     """Resolve against the entire index, reading all passages only for a small file."""
     with closing(open_readonly_db(_require_db(workspace))) as db:
         db.execute("BEGIN")
-        # An absolute mount prefix can precede a corpus-relative identifier.
-        # Try exact suffixes longest first. An ambiguous match must never
-        # fall through to a different file with a shorter path.
+        if "source_path" not in _table_columns(db, "papers"):
+            return None
+        # Match the case-insensitive source scope even when discovery missed
+        # a second spelling. Prefer the longest mounted path over a suffix.
         candidates = [name]
         if name.startswith("/"):
             candidates.extend(name[i + 1 :] for i, char in enumerate(name) if char == "/")
         for candidate in candidates:
-            try:
-                key = f"file:{candidate}" if "/" in candidate or name.startswith("/") else candidate
-                row = _resolve_paper_row(db, key, strip_fragment=False)
-            except RetrievalError as exc:
-                if exc.code == "not_found":
-                    continue
-                if exc.code == "ambiguous_identifier":
-                    return None
-                raise
-            break
-        else:
+            owners = db.execute(
+                "SELECT id FROM papers WHERE source_path = ? COLLATE NOCASE LIMIT 2",
+                (candidate,),
+            ).fetchall()
+            if owners:
+                break
+        if not owners and "/" not in name:
+            owners = db.execute(
+                "SELECT id FROM papers WHERE substr(source_path, ?) = ? COLLATE NOCASE LIMIT 2",
+                (-len(name) - 1, "/" + name),
+            ).fetchall()
+        if len(owners) != 1:
             return None
-        record = _row_to_paper_dict(row)
-        path = record["source_path"]
-        if not path or candidate not in (path, Path(path).name):
-            return None
-        pid = record["paper_id"]
+        pid = owners[0]["id"]
+        record = _row_to_paper_dict(_resolve_paper_row(db, f"paper:{pid}"))
         count, chars, _ = _document_size(db, pid)
         if chars > max_chars or count > max_chars:
             return record, None

@@ -775,3 +775,28 @@ def test_title_inside_file_reference_cannot_add_an_unrelated_source(manual: Path
 
     rc, result = invoke("Using only valley-compass.pdf, what was the South setting?", respond)
     assert rc == 7 and not result["citations"]
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_exclusive_file_spelling_requires_one_owner(manual: Path, duplicate: bool) -> None:
+    with closing(sqlite3.connect(manual)) as db:
+        db.execute(
+            "UPDATE papers SET source_path='manuals/Valley-Compass.PDF' WHERE id=?",
+            (2 if duplicate else 1,),
+        )
+        db.commit()
+    offered: list[str] = []
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "Valley compass")
+        offered.extend(e["quote"] for s in payload["sources"] for e in s["excerpts"])
+        return {"selections": [[]]}
+
+    rc, result = invoke(
+        "Using only manuals/valley-compass.pdf, what did the Valley compass and South report?",
+        respond,
+    )
+    assert rc == 7 and not result["citations"]
+    assert ("Choose cobalt." in offered) is not duplicate
+    assert SOUTH not in offered
