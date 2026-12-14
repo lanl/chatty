@@ -89,7 +89,27 @@ For a client that accepts an MCP configuration file, use an absolute command pat
 
 Repeat `--corpus` to allow more names. Corpus operations have a default 120-second time limit. Set `--timeout SECONDS` to cap every tool call, including `ask`. An administrator can add `--allow-writes` to expose creation, collection, missing-reference acquisition, indexing of documents under the corpus’s own sources directory, and deletion. The write tools preview by default and take a boolean confirmation to apply.
 
-To let a client build a new corpus from local documents, start the server with `chatty mcp --allow-writes --allow-folder /absolute/path/to/manuals --corpus manuals`. Allow only trusted folders whose entire contents, including targets of file links, can be shared with the client. Repeat `--allow-folder` for each additional folder. In `create_corpus`, set `corpus` to `manuals` and `from_folder` to the exact resolved absolute path. Check the preview, then repeat with `yes` set to `true`. For a long build, raise `--timeout`. The read-only desktop extension cannot import documents.
+To let a client build a new corpus from local documents, start a separate server with writes enabled. The desktop extension stays read-only. Allow only trusted folders whose entire contents, including targets of file links, can be shared with the client. Repeat `--allow-folder` for each additional folder.
+
+```sh
+chatty mcp --allow-writes --allow-folder /absolute/path/to/manuals --corpus manuals --timeout 600
+```
+
+Choose a timeout long enough for the whole build, including any model downloads, OCR and indexing. This example allows ten minutes. Set the client's tool timeout a little higher so it can receive the result.
+
+Preview with `create_corpus` using the exact resolved absolute path.
+
+```json
+{"corpus":"manuals","from_folder":"/absolute/path/to/manuals","description":"Equipment manuals"}
+```
+
+The preview imports nothing and grants no permission. Check the folder and corpus in the returned `next_call`. If the operator already authorized this import, make that call without asking again. Otherwise obtain approval first.
+
+```json
+{"name":"create_corpus","arguments":{"corpus":"manuals","from_folder":"/absolute/path/to/manuals","description":"Equipment manuals","yes":true}}
+```
+
+A completed local build returns `import_status: "ready"`. On SLURM, `import_status: "submitted"` and a `job_id` mean the scheduler accepted the job. Check `corpus_status` for index readiness before searching.
 
 Add `--allow-ask` to expose an `ask` tool that answers a question with Chatty's configured chat model and verifies the quotations. It needs the endpoint settings described above and sends the retrieved passages to that endpoint. Clients may run it without asking, because it changes no files, so enable it only for corpora whose text may go to that endpoint. By default, Chatty lets `ask` run until the model finishes or the client cancels. You can set `timeout_s` in `config.toml` to limit inference, and `--timeout` on the server to limit the entire call including retrieval.
 

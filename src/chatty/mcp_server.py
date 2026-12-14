@@ -400,17 +400,59 @@ def serve(
         ) -> CallToolResult:
             """Preview an empty corpus or import an entire folder authorized by --allow-folder.
 
-            Use its absolute path as from_folder. Set yes after confirming the preview.
+            Use the exact absolute path as from_folder. A preview imports nothing. If the
+            operator already authorized this folder and corpus, follow next_call to build
+            the index. Otherwise obtain approval before setting yes to true.
             """
             opts = ["--description", description]
             if from_folder is not None:
-                # Match the operator's exact path before doing any filesystem access.
-                if from_folder not in sources:
+                # Match the exact path first, then recheck it in case a link replaced it.
+                try:
+                    allowed_source = (
+                        from_folder in sources
+                        and str(Path(from_folder).resolve(strict=True)) == from_folder
+                    )
+                except (OSError, RuntimeError):
+                    allowed_source = False
+                if not allowed_source:
                     return _error("folder_not_allowed", "This folder is not enabled on the server.")
                 opts.extend(["--from-folder", from_folder])
             if not yes:
                 opts.append("--dry-run")
-            return await run(corpus, ["corpus", "create"], opts, corpus)
+            result = await run(corpus, ["corpus", "create"], opts, corpus)
+            if from_folder is None or result.isError:
+                return result
+            data = result.structuredContent
+            if not data or data.get("source") != from_folder or data.get("corpus") != corpus:
+                return _error("command_failed", "The import response did not match the request.")
+            if yes:
+                if data.get("state") == "submitted" and data.get("job_id"):
+                    return _result({**data, "import_status": "submitted"})
+                if data.get("modes", {}).get("hybrid", {}).get("state") == "ready":
+                    return _result({**data, "import_status": "ready"})
+                return result
+            if data.get("dry_run") is not True or data.get("description") != description:
+                return _error("command_failed", "The import preview did not match the request.")
+            return _result(
+                {
+                    **data,
+                    "import_status": "preview",
+                    "message": (
+                        "Nothing was imported. If the operator already authorized importing "
+                        "this folder into this corpus, run next_call now. Otherwise ask for "
+                        "approval first."
+                    ),
+                    "next_call": {
+                        "name": "create_corpus",
+                        "arguments": {
+                            "corpus": corpus,
+                            "from_folder": from_folder,
+                            "description": description,
+                            "yes": True,
+                        },
+                    },
+                }
+            )
 
         async def delete_corpus(corpus: str, yes: StrictBool = False) -> CallToolResult:
             """Preview removal of a managed corpus or detachment of an external corpus, then confirm."""

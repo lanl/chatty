@@ -135,8 +135,27 @@
       "required": ["path"],
       "properties": {
         "path": {"type": "string"}, "name": {"type": "string"}, "managed": {"type": "boolean"},
-        "action": {"const": "create"}, "corpus": {"type": "string"}
+        "action": {"const": "create"}, "corpus": {"type": "string"},
+        "import_status": {"enum": ["preview", "ready", "submitted"]},
+        "message": {"type": "string"},
+        "next_call": {
+          "type": "object", "required": ["name", "arguments"], "additionalProperties": false,
+          "properties": {
+            "name": {"const": "create_corpus"},
+            "arguments": {
+              "type": "object", "required": ["corpus", "from_folder", "description", "yes"],
+              "additionalProperties": false,
+              "properties": {
+                "corpus": {"type": "string"}, "from_folder": {"type": "string"},
+                "description": {"type": "string"}, "yes": {"const": true}
+              }
+            }
+          }
+        }
       },
+      "if": {"required": ["import_status"], "properties": {"import_status": {"const": "preview"}}},
+      "then": {"required": ["message", "next_call", "dry_run"], "properties": {"dry_run": {"const": true}}},
+      "else": {"not": {"required": ["next_call"]}},
       "anyOf": [
         {"required": ["name", "managed", "schema_version"]},
         {"required": ["action", "corpus", "dry_run"], "properties": {"dry_run": {"const": true}}}
