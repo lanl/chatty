@@ -144,15 +144,28 @@ def compact_file(
     """Resolve against the entire index, reading all passages only for a small file."""
     with closing(open_readonly_db(_require_db(workspace))) as db:
         db.execute("BEGIN")
-        try:
-            row = _resolve_paper_row(db, name)
-        except RetrievalError as exc:
-            if exc.code in {"not_found", "ambiguous_identifier"}:
-                return None
-            raise
+        # An absolute mount prefix can precede a corpus-relative identifier.
+        # Try exact suffixes longest first. An ambiguous match must never
+        # fall through to a different file with a shorter path.
+        candidates = [name]
+        if name.startswith("/"):
+            candidates.extend(name[i + 1 :] for i, char in enumerate(name) if char == "/")
+        for candidate in candidates:
+            try:
+                key = f"file:{candidate}" if "/" in candidate or name.startswith("/") else candidate
+                row = _resolve_paper_row(db, key, strip_fragment=False)
+            except RetrievalError as exc:
+                if exc.code == "not_found":
+                    continue
+                if exc.code == "ambiguous_identifier":
+                    return None
+                raise
+            break
+        else:
+            return None
         record = _row_to_paper_dict(row)
         path = record["source_path"]
-        if not path or name not in (path, Path(path).name):
+        if not path or candidate not in (path, Path(path).name):
             return None
         pid = record["paper_id"]
         count, chars, _ = _document_size(db, pid)

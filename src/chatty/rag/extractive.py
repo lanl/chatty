@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from itertools import zip_longest
@@ -137,7 +138,10 @@ def _named_reports(papers: list[_Paper], part: str, *, include_titles: bool = Fa
             i not in identified
             and title
             and titles.count(title) == 1
-            and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", part.casefold())
+            and any(
+                not any(a <= match.start() and match.end() <= b for a, b in accepted)
+                for match in re.finditer(r"(?<!\w)" + re.escape(title) + r"(?!\w)", part, re.I)
+            )
         ):
             identified.append(i)
     return identified
@@ -149,10 +153,18 @@ class _SourceScope:
     required: set[int]
 
 
-def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> list[int] | None:
+def _source_allowlist(
+    papers: list[_Paper], directive: re.Match[str] | None, unresolved: set[str]
+) -> list[int] | None:
     if not directive:
         return None
     phrase = included_sources(directive)
+    # An ambiguous manual name must not fall back to a partial title match.
+    if any(
+        re.search(r"(?<![\w./-])" + re.escape(alias) + r"(?![\w/-]|\.\w)", phrase, re.I)
+        for alias in unresolved
+    ):
+        return []
     named = _named_reports(papers, phrase, include_titles=True)
     # "Using only baseline data" describes a method. When a source-like
     # reference is explicit but unavailable, retain the empty allowlist.
@@ -164,12 +176,14 @@ def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> 
     return named if named or explicit_id else None
 
 
-def _source_scopes(papers: list[_Paper], question: str, parts: list[str]) -> list[_SourceScope]:
-    leading = _source_allowlist(papers, SOURCE_ONLY.match(question.strip()))
+def _source_scopes(
+    papers: list[_Paper], question: str, parts: list[str], unresolved: set[str]
+) -> list[_SourceScope]:
+    leading = _source_allowlist(papers, SOURCE_ONLY.match(question.strip()), unresolved)
     scopes = []
     for part in parts:
         directive = SOURCE_ONLY.search(part)
-        allowed = _source_allowlist(papers, directive)
+        allowed = _source_allowlist(papers, directive, unresolved)
         subject = part
         if allowed is not None and directive:
             subject = part[: directive.start()] + part[directive.end() :]
@@ -254,7 +268,7 @@ class _Prompt:
 
 def _catalog(
     config: Config, workspace: Path, question: str, mode: str, max_chars: int
-) -> list[_Paper]:
+) -> tuple[list[_Paper], set[str]]:
     limit = min(config.rag_top_papers, 12)
     retrieved = retrieve_passages(
         workspace,
@@ -296,9 +310,16 @@ def _catalog(
     # A file named by the caller may not contain any query terms. Resolve it
     # independently of discovery, including basename ambiguity outside the shortlist.
     named: dict[int, _Paper] = {}
-    for name, aliases in file_mentions(question, metadata + passages).items():
+    mentions = file_mentions(question, metadata + passages)
+    counts = Counter(alias for aliases in mentions.values() for alias in aliases)
+    unresolved = {alias for alias, count in counts.items() if count > 1}
+    for name, aliases in mentions.items():
+        aliases = aliases - unresolved
+        if not aliases:
+            continue
         resolved = compact_file(workspace, name, max_chars)
         if resolved is None:
+            unresolved.update(aliases)
             continue
         record, whole = resolved
         pid = record["paper_id"]
@@ -308,9 +329,10 @@ def _catalog(
             paper.passages = whole
             paper.complete = True
         named[pid] = paper
-    return list(named.values()) + [
+    catalog = list(named.values()) + [
         paper for pid, paper in list(ordered.items())[:limit] if pid not in named
     ]
+    return catalog, unresolved
 
 
 def _units(handle: str, text: str) -> Iterator[Claim]:
@@ -584,12 +606,12 @@ async def ask_extractive(
         )
     parts = _question_parts(question)
     chosen: list[list[Claim]] = [[] for _ in parts]
-    papers = _catalog(config, workspace, question, mode, max_chars)
+    papers, unresolved = _catalog(config, workspace, question, mode, max_chars)
     if not papers:
         return _result(config, corpus, workspace, parts, chosen)
     async with answer_client(config) as client:
         window = await answer_window(client, config)
-        requirements = _source_scopes(papers, question, parts)
+        requirements = _source_scopes(papers, question, parts, unresolved)
         scopes = await _choose_papers(
             client,
             _Prompt(config, window, _PAPERS, _Selection),

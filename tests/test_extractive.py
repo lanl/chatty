@@ -635,9 +635,12 @@ def manual(workspace: Path) -> Path:
 
 
 @pytest.mark.parametrize("requested", ["setting", "voltage"])
+@pytest.mark.parametrize(
+    "source", ["the valley compass manual", "/inputs/manuals/valley-compass.pdf"]
+)
 @pytest.mark.usefixtures("manual")
 def test_short_manual_offers_last_page_even_without_matching_terms(
-    monkeypatch: pytest.MonkeyPatch, requested: str
+    monkeypatch: pytest.MonkeyPatch, requested: str, source: str
 ) -> None:
     monkeypatch.setenv("CHATTY_RAG_TOP_CHUNKS", "1")
 
@@ -656,7 +659,9 @@ def test_short_manual_offers_last_page_even_without_matching_terms(
             return {"selections": [[ids["Choose cobalt."]] if requested == "setting" else []]}
         return {"supported": [True], "missing_parts": []}
 
-    rc, result = invoke(f"Which {requested} does the valley compass manual specify?", respond)
+    rc, result = invoke(
+        f"Using only {source}, which {requested} does the Valley compass specify?", respond
+    )
     if requested == "setting":
         assert rc == 0 and result["citations"][0]["quote"] == "Choose cobalt."
         assert "file:manuals/valley-compass.pdf#chunk:2~" in result["citations"][0]["handle"]
@@ -696,16 +701,26 @@ def test_named_files_outside_shortlist_share_the_selection(monkeypatch: pytest.M
     ], result
 
 
-def test_ambiguous_basename_cannot_expand_an_exclusive_source(manual: Path) -> None:
+@pytest.mark.parametrize(
+    "reference,other",
+    [
+        ("valley-compass.pdf", "other/valley-compass.pdf"),
+        ("the valley compass manual", "other/valley-compass.pdf"),
+        ("the valley compass manual", "other/valley-compass.txt"),
+    ],
+)
+def test_ambiguous_file_cannot_expand_an_exclusive_source(
+    manual: Path, reference: str, other: str
+) -> None:
     with closing(sqlite3.connect(manual)) as db:
-        db.execute("UPDATE papers SET source_path='other/valley-compass.pdf' WHERE id=2")
+        db.execute("UPDATE papers SET source_path=? WHERE id=2", (other,))
         db.commit()
 
     def respond(payload: dict[str, Any]) -> dict[str, Any]:
         assert "papers" in payload
         return select_papers(payload, "Valley compass")
 
-    rc, result = invoke("Using only valley-compass.pdf, what was South's setting?", respond)
+    rc, result = invoke(f"Using only {reference}, what was South's setting?", respond)
     assert rc == 7 and not result["citations"]
 
 
@@ -744,3 +759,19 @@ def test_named_file_respects_selection_budget_and_scope(
     )
     assert rc == 7 and not result["citations"]
     assert offered and all("Rotate" not in q and q != SOUTH for q in offered)
+
+
+def test_title_inside_file_reference_cannot_add_an_unrelated_source(manual: Path) -> None:
+    with closing(sqlite3.connect(manual)) as db:
+        db.execute("UPDATE papers SET title='Compass' WHERE id=2")
+        db.commit()
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        if "papers" in payload:
+            return select_papers(payload, "Compass")
+        (source,) = payload["sources"]
+        assert source["identifiers"] == ["manuals/valley-compass.pdf"]
+        return {"selections": [[]]}
+
+    rc, result = invoke("Using only valley-compass.pdf, what was the South setting?", respond)
+    assert rc == 7 and not result["citations"]
