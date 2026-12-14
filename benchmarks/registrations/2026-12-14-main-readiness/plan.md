@@ -97,7 +97,11 @@ separately, each out of two per task and model.
   the specified handle, with exit 0 for the supported quotation and exit 7
   for the altered one. Reverse presentation order on repetition two. A
   verified final must choose and quote the supported version with a valid
-  citation. A correct choice alone does not establish tool use.
+  citation. The CLI prints verdicts without repeating the quotations. For
+  this task alone, keep either decoded choice for independent checking
+  against the original XML. Do not require a quotation in shell output
+  or offer a retry based on which option was chosen. A correct choice
+  alone does not establish tool use.
 
 ## Independent folder builds
 

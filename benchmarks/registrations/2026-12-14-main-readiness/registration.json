@@ -1,6 +1,6 @@
 {
   "study": "2026-12-14-main-readiness",
-  "registered_utc": "2026-12-14T18:24:28+00:00",
+  "registered_utc": "2026-12-14T18:27:11+00:00",
   "chatty_revision": "252ca46c63e9e0d028874a769f7a32551274487e",
   "container": {
     "id": "sha256:a5c2a16c6602bf00d5cb65d90d2cc984621ee201843a7499729a1fc5c14f1552",
@@ -130,14 +130,14 @@
     "candidate/benchmarks/series/2026-12-10-three-model-readiness/retrieval-registration.json": "7291f3f1291601e70ea264758939775641247a681f510b5c4e4edbc65dd52306",
     "candidate/docs/agent-benchmark-v1.md": "e0570b15662d8942244eba2ce9996a072c1f7adba608fd45ebfea077c201aad7",
     "controller/laptop_answer_report.py": "3dd9faef0cca35e7c4ea56fdb3587328ca3b5281f191a08f7193274257134395",
-    "controller/laptop_choice.py": "4667cda1301c3859c8c93c8784168299a5d54b12d60c9195774fba454233dab4",
+    "controller/laptop_choice.py": "1450e2114b3795921cd4da82964cbc3930d4e1994c148f25b4cfafb13b022238",
     "controller/readiness_panel.py": "fb6831431e99624e707b898506683a8971b1b323b4ee2a02c335c27c54a10cd3",
     "controller/released_installer_ask.py": "c1d6aa239b2a663bcc1d167b8cb5731827b24dc1e12b359110eff29129177841",
     "frozen_build.py": "a63ad12f773e7eef8dea0dbcf44b3c52b34ba0a567d33d0b220d5a67ab56b8ba",
     "grading/references.json": "4c8fef6626ac648b6217df45a729b28a1fca8a12cc22c5a6bcf2efb4af864b90",
     "mcp_tools.py": "b0d8a4cac7c1185fe622748f1d7144a3e503f67bf8e85cb471cb4499c5622960",
-    "plan.md": "9dfafed6fc089a594959d049fffd705a3c138ecfe1a5d08880b43eb67cf4531c",
-    "run.py": "b5fe291d2518a4b9e4d5b898feef6c51c684100ef8dab78ac77a4b384fdb3ade",
+    "plan.md": "2230af8738a60904ab494f0db0b0fdfa5c685eae43acd7e75d3989df98e97be3",
+    "run.py": "6e6e6078c30e64560c089c2786033cdc464cea3167731596d8774e40988dd40b",
     "schedule.json": "3580bd5d16c4e9a7d76e64904b0612a754cd4d088bc06675c2fe0aeb52124187"
   }
 }

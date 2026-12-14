@@ -465,9 +465,13 @@ async def research(
             raise TimeoutError("Final response arrived after the job deadline")
         answer = decode(content) if not calls else None
         invalid = None
+        # The verification diagnostic supplies both quotations in the question.
+        # The CLI returns verdicts, not their text. Let the grader check the
+        # choice against the original without giving either choice another turn.
+        verify_task = record.get("study") == "citation" and record.get("task") == "verify"
         if answer is None:
             invalid = "invalid_answer" if calls or content.strip() else "missing_answer"
-        elif not quotes_grounded(answer, evidence):
+        elif not verify_task and not quotes_grounded(answer, evidence):
             invalid = "ungrounded_answer"
         if invalid and not reason:
             record.setdefault("intermediate_answer", content)

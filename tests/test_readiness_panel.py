@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 
@@ -129,3 +130,35 @@ def test_cli_deadline_counts_even_without_a_provider_timeout() -> None:
     summary, verified = summarize_arm("ask", rows, {}, {})
     assert verified == [False]
     assert summary["counts"]["jobs_with_timeout"] == 1
+
+
+@pytest.mark.parametrize("selection", [0, 1])
+def test_verify_preserves_either_choice_for_grading_without_a_hint(
+    tmp_path: Path, selection: int
+) -> None:
+    from laptop_choice import bounded_job
+    from readiness_panel import QUOTES, VERIFY_HANDLE, plan
+
+    record = next(job for job in plan("gemma", "Build") if job["task"] == "verify")
+    record["start_monotonic"] = time.monotonic()
+    claim = {"statement": QUOTES[selection], "source": VERIFY_HANDLE, "quote": QUOTES[selection]}
+    messages: list[dict[str, Any]] = []
+    for i, quote in enumerate(QUOTES):
+        command = f'chatty verify {VERIFY_HANDLE} --quote "{quote}" --corpus pilot'
+        fn = {"name": "shell", "arguments": json.dumps({"command": command})}
+        messages.append({"tool_calls": [{"id": str(i), "function": fn}]})
+    messages.append({"content": json.dumps({"claims": [claim]})})
+    replies = [
+        httpx.Response(
+            200, request=httpx.Request("POST", "http://test"), json={"choices": [{"message": m}]}
+        )
+        for m in messages
+    ]
+    verdicts = [f"exit 0\nsupported  {VERIFY_HANDLE}", f"exit 7\nunsupported  {VERIFY_HANDLE}"]
+    with (
+        patch("laptop_choice.shell", side_effect=verdicts),
+        patch("laptop_choice.Provider.post", side_effect=replies) as post,
+    ):
+        asyncio.run(bounded_job(record, "unused", tmp_path, {}))
+    assert post.call_count == 3
+    assert record["answer"] == {"claims": [claim]}
