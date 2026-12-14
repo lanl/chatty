@@ -33,6 +33,14 @@ def test_published_response_schema_distinguishes_reports_from_errors() -> None:
     validator.validate(report)
     assert not validator.is_valid({**report, "response_schema_version": 2})
     assert not validator.is_valid({**report, "corpora": "none"})
+    cli("corpus", "create", "demo", "--example", "--json")
+    single = cli("retrieve", "hotplates", "--corpus", "demo", "--mode", "exact", "--json")
+    batch = {"response_schema_version": 1, "results": [single]}
+    validator.validate(batch)
+    unversioned = dict(single)
+    unversioned.pop("response_schema_version")
+    for bad in (34, unversioned, {**single, "response_schema_version": 2}):
+        assert not validator.is_valid({**batch, "results": [bad]})
     error = subprocess.run(
         [sys.executable, "-m", "chatty.cli", "paper", "--json"], capture_output=True
     )
@@ -429,8 +437,10 @@ async def test_write_tools_preview_then_apply(tmp_path: Path) -> None:
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         await client.initialize()
+        schemas = {}
         for tool in (await client.list_tools()).tools:
             assert tool.outputSchema
+            schemas[tool.name] = Draft202012Validator(tool.outputSchema)
             Draft202012Validator.check_schema(tool.outputSchema)
         for source in (str(tmp_path), "", str(folder / "..")):
             denied = await client.call_tool(
@@ -477,6 +487,12 @@ async def test_write_tools_preview_then_apply(tmp_path: Path) -> None:
         assert plan.structuredContent["dry_run"] and cli("corpus", "list", "--json")["corpora"]
         removed = await client.call_tool("delete_corpus", {"corpus": "demo", "yes": True})
         assert not removed.isError and not cli("corpus", "list", "--json")["corpora"]
+        for created in (preview, folder_plan, result):
+            schemas["create_corpus"].validate(created.structuredContent)
+            assert not schemas["delete_corpus"].is_valid(created.structuredContent)
+        for deleted in (plan, removed):
+            schemas["delete_corpus"].validate(deleted.structuredContent)
+            assert not schemas["create_corpus"].is_valid(deleted.structuredContent)
 
 
 async def test_confirmed_folder_import_uses_the_previewed_cli_path(

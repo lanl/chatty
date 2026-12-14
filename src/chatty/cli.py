@@ -2043,7 +2043,7 @@ def index(
                 job=BackgroundJob(target_workspace, None, collection_run),
             )
             if as_json:
-                emit_json(summary)
+                emit_json({**summary, "workspace": str(target_workspace)})
             return
         if background:
             from chatty.rag.background import start

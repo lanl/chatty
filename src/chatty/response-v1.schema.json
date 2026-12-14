@@ -72,7 +72,16 @@
     },
     "retrieve_batch": {
       "required": ["results"], "not": {"required": ["query"]},
-      "properties": {"results": {"type": "array", "items": {"$ref": "#/$defs/retrieve"}}}
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retrieve", "type": "object",
+            "required": ["response_schema_version"],
+            "properties": {"response_schema_version": {"const": 1}}
+          }
+        }
+      }
     },
     "context": {
       "required": ["paper", "chunks", "truncated", "window"],
@@ -124,12 +133,21 @@
     },
     "create_corpus": {
       "required": ["path"],
-      "properties": {"path": {"type": "string"}, "name": {"type": "string"}, "managed": {"type": "boolean"}},
-      "anyOf": [{"required": ["name", "managed"]}, {"required": ["corpus", "dry_run"]}]
+      "properties": {
+        "path": {"type": "string"}, "name": {"type": "string"}, "managed": {"type": "boolean"},
+        "action": {"const": "create"}, "corpus": {"type": "string"}
+      },
+      "anyOf": [
+        {"required": ["name", "managed", "schema_version"]},
+        {"required": ["action", "corpus", "dry_run"], "properties": {"dry_run": {"const": true}}}
+      ]
     },
     "delete_corpus": {
       "anyOf": [{"required": ["name", "detached", "deleted_files"]}, {"required": ["action", "dry_run", "corpus"]}],
-      "properties": {"detached": {"type": "boolean"}, "deleted_files": {"type": "boolean"}, "dry_run": {"const": true}}
+      "properties": {
+        "detached": {"type": "boolean"}, "deleted_files": {"type": "boolean"},
+        "dry_run": {"const": true}, "action": {"const": "delete"}, "corpus": {"type": "object"}
+      }
     },
     "collect_papers": {
       "required": ["corpus", "dry_run", "would_download", "samples"],

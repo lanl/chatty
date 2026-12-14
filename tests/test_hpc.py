@@ -172,3 +172,23 @@ def test_reconcile_completed_hold_and_later_local_worker(
         _write_json_atomic(progress, {"job_id": "later", "executor": "local", "state": state})
         current = read_job(tmp_path)
         assert current["job_id"] == "later" and current["state"] == state
+
+
+def test_collection_worker_reports_index_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path.resolve()
+    monkeypatch.setenv("CHATTY_RAG_WORKSPACE", str(workspace))
+    monkeypatch.setattr("chatty.hpc.collection_ticket", lambda _path: {"run": "ticket"})
+    summary = {"papers": 1, "chunks": 4, "added": 1}
+    monkeypatch.setattr("chatty.cli.index_documents", lambda *_args, **_kwargs: summary)
+    source = workspace / "sources/valid"
+    source.mkdir(parents=True)
+    result = CliRunner().invoke(
+        app, ["index", str(source), "--collection-run", "ticket", "--update", "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["response_schema_version"] == 1
+    assert report["workspace"] == str(workspace)
+    assert report.items() >= summary.items()
