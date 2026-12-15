@@ -210,21 +210,21 @@ def check_connectivity(config_with_sources: ConfigWithSources) -> list[Diagnosti
                         message="TLS handshake successful",
                     )
                 )
-            except ssl.SSLError as e:
+            except ssl.SSLError:
                 results.append(
                     DiagnosticResult(
                         passed=False,
                         message="TLS handshake failed",
-                        detail=str(e),
+                        detail="Check the server certificate and CA bundle.",
                     )
                 )
                 return results
-            except httpx.ConnectError as e:
+            except httpx.ConnectError:
                 results.append(
                     DiagnosticResult(
                         passed=False,
                         message="Connection failed",
-                        detail=str(e),
+                        detail="Check the endpoint address and proxy settings.",
                     )
                 )
                 return results
@@ -232,12 +232,12 @@ def check_connectivity(config_with_sources: ConfigWithSources) -> list[Diagnosti
             # Step 2: Authentication check
             try:
                 api_key = config.get_api_key()
-            except ValueError as e:
+            except ValueError:
                 results.append(
                     DiagnosticResult(
                         passed=False,
                         message="Authentication: could not load API key",
-                        detail=str(e),
+                        detail="Check the API key file and its permissions.",
                     )
                 )
                 return results
@@ -302,18 +302,13 @@ def check_connectivity(config_with_sources: ConfigWithSources) -> list[Diagnosti
                 return results
 
             if chat_response.status_code >= 400:
-                # Try to get error message from response
-                try:
-                    error_data = chat_response.json()
-                    error_msg = error_data.get("error", {}).get("message", chat_response.text)
-                except Exception:
-                    error_msg = chat_response.text[:200]
-
+                # Error bodies and transport exceptions can echo URLs and
+                # Authorization headers. Keep only a status and safe guidance.
                 results.append(
                     DiagnosticResult(
                         passed=False,
                         message=f"API error: {chat_response.status_code}",
-                        detail=error_msg,
+                        detail="Check the model name and endpoint configuration.",
                     )
                 )
                 return results
@@ -363,12 +358,12 @@ def check_connectivity(config_with_sources: ConfigWithSources) -> list[Diagnosti
                                 detail=f"/models returned {models_response.status_code}",
                             )
                         )
-                except Exception as e:
+                except Exception:
                     results.append(
                         DiagnosticResult(
                             passed=False,
                             message="context_window: auto (check failed)",
-                            detail=str(e),
+                            detail="Could not read the model information.",
                         )
                     )
             else:
@@ -381,12 +376,12 @@ def check_connectivity(config_with_sources: ConfigWithSources) -> list[Diagnosti
                     )
                 )
 
-    except Exception as e:
+    except Exception:
         results.append(
             DiagnosticResult(
                 passed=False,
                 message="Unexpected error",
-                detail=str(e),
+                detail="Check the endpoint and request settings.",
             )
         )
 
