@@ -4,8 +4,9 @@
 It also found that passage twice with native tools. Neither workflow completed
 the full graph check, and no workflow used `verify` on both proposed quotes.
 
-This is the [12-assignment comparison](plan.md) frozen locally at
-`a242dab` before sampling. It used a development build of Chatty 0.9.0
+The [12-assignment plan](plan.md) was frozen locally before sampling
+(SHA-256 `8d566d4f962030e32920f35f60c0cec90554163e3a40b6f84f340ae8b18f8a18`).
+The comparison used a development build of Chatty 0.9.0
 (`252ca46`), the public seven-document pilot, Linux ARM64 containers and
 local GPT-OSS 20B MXFP4 at 8,192 tokens. The provider cost was USD 0.
 The operator control completed all six operations, including the negative
