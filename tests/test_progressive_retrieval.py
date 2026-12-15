@@ -373,6 +373,8 @@ def test_verify_measurements_require_complete_tokens(
     [
         ("About 55-60 beds will be required.", "60", "beds", True),
         ("About 55-60 beds will be required.", "-60", "beds", False),
+        ("Range 1 × 10⁻⁴-3 × 10⁻⁴ Pa.", "3 × 10⁻⁴", None, True),
+        ("Range 1 × 10⁻⁴ - 3 × 10⁻⁴ Pa.", "- 3 × 10⁻⁴", None, False),
         ("About 55 - 60 beds.", "60", "beds", True),
         ("About 55 - 60 beds.", "- 60", "beds", False),
         ("Offsets in mV: 10 -60 mV.", "-60", "mV", True),

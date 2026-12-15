@@ -62,7 +62,8 @@ _UNSIGNED = (
 )
 # Whitespace is normalized. Treat 55-60 and 55 - 60 as ranges but preserve
 # the sign in adjacent signed readings such as "10 -60".
-_RANGE_DASH = re.compile(r"(?:(?<=\d)-|(?<=\d )- )(?= *[.,]?\d)")
+_DIGIT = r"[\d⁰¹²³⁴⁵⁶⁷⁸⁹]"
+_RANGE_DASH = re.compile(rf"(?:(?<={_DIGIT})-|(?<={_DIGIT} )- )(?= *[.,]?\d)")
 _NUMBER = re.compile(
     rf"(?:(?!{_RANGE_DASH.pattern})[+-] *)?{_UNSIGNED}(?: */ *{_UNSIGNED})?"
     r"(?:(?:[eE][+-]?\d+)|(?: *[×·*] *10 *(?:\^ *[+-]?\d+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)))?"
