@@ -6,4 +6,5 @@ or update an entry.
 
 - William S. Hlavacek (@wshlavacek)
 - @mikemikimike
+- @orangeCatDeveloper
 - @Vamsi-2581
