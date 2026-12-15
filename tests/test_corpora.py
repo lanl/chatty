@@ -904,6 +904,36 @@ class TestReviewRegressions:
             assert error["details"]["close_matches"] == ["locked"]
         assert manifest_path.is_file()
 
+    @pytest.mark.parametrize("damage", [{"name": "OLD"}, {"mode": None}, {"schema_version": "bad"}])
+    def test_delete_honors_read_only_even_with_invalid_metadata(
+        self, tmp_path: Path, damage: dict[str, object]
+    ) -> None:
+        registry = CorpusRegistry(tmp_path)
+        path = registry.create("locked").path / CORPUS_MANIFEST_FILE
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest.update(damage, read_only=True)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        with pytest.raises(CorpusError) as err:
+            registry.delete("locked")
+        assert err.value.code == "read_only"
+        assert path.is_file()
+
+    def test_delete_stops_when_manifest_cannot_be_read(self, tmp_path: Path) -> None:
+        registry = CorpusRegistry(tmp_path)
+        path = registry.create("locked").path / CORPUS_MANIFEST_FILE
+        with (
+            patch.object(Path, "read_text", side_effect=PermissionError),
+            pytest.raises(CorpusError),
+        ):
+            registry.delete("locked")
+        assert path.is_file()
+
+    def test_exact_lookup_without_directory_listing(self, tmp_path: Path) -> None:
+        registry = CorpusRegistry(tmp_path)
+        record = registry.create("known")
+        with patch("os.listdir", side_effect=PermissionError):
+            assert registry.get("known").path == record.path
+
     def test_zero_byte_sqlite_is_not_index_ready(self) -> None:
         created = json.loads(
             runner.invoke(app, ["corpus", "create", "corrupt-db", "--json"]).stdout

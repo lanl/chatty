@@ -500,9 +500,18 @@ class CorpusRegistry:
             },
         )
 
-    def _managed_record_from_dir(self, entry: Path) -> CorpusRecord:
+    def _managed_record_from_dir(self, entry: Path, *, lookup: bool = False) -> CorpusRecord:
         manifest_path = entry / CORPUS_MANIFEST_FILE
         data = _read_manifest(manifest_path)
+        # A normal exact lookup only needs the manifest. If it names another
+        # corpus (or omits its name), check the spelling on disk before
+        # treating the record as corrupt on a case-insensitive filesystem.
+        if (
+            lookup
+            and data.get("name") != entry.name
+            and entry.name not in os.listdir(self.corpora_dir)
+        ):
+            raise self._unknown_name(entry.name)
         raw_name = str(data.get("name") or entry.name)
         if raw_name != entry.name:
             raise CorpusCorruptError(
@@ -594,15 +603,13 @@ class CorpusRegistry:
             not candidate.is_symlink()
             and candidate.is_dir()
             and (candidate / CORPUS_MANIFEST_FILE).is_file()
-            # A case-insensitive filesystem also opens the directory under another spelling.
-            and name in os.listdir(self.corpora_dir)
         )
 
     def get(self, name: str) -> CorpusRecord:
         """Resolve a corpus by name directly without failing on unrelated corrupt corpora."""
         validated = validate_corpus_name(name)
         if self._is_managed(validated):
-            return self._managed_record_from_dir(self.corpora_dir / validated)
+            return self._managed_record_from_dir(self.corpora_dir / validated, lookup=True)
         attached = self._load_attached()
         if validated in attached:
             return self._attached_record(validated, attached[validated])
@@ -862,7 +869,9 @@ class CorpusRegistry:
         candidate = self.corpora_dir / validated
         with self.collection_lock(validated), _registry_lock(self.corpora_dir):
             attached = self._load_attached()
-            if not self._is_managed(validated):
+            # Check the real directory name even for a damaged or renamed
+            # corpus. The filesystem may open it under a different spelling.
+            if not self._is_managed(validated) or validated not in os.listdir(self.corpora_dir):
                 if validated in attached:
                     raw_path = str(attached[validated].get("path") or "")
                     attached.pop(validated, None)
@@ -876,12 +885,16 @@ class CorpusRegistry:
                     }
                 raise self._unknown_name(validated)
 
-            # Allow deleting a managed corpus even if its corpus.json is corrupt,
-            # but honor read_only: true whenever the manifest is readable.
-            read_only = False
-            with suppress(CorpusCorruptError):
-                read_only = self._managed_record_from_dir(candidate).read_only
-            if read_only:
+            # Honor read_only independently of the name, mode and schema.
+            # A malformed JSON file can be cleaned up, but a failed read
+            # must not silently grant permission to delete the corpus.
+            try:
+                manifest = _read_manifest(candidate / CORPUS_MANIFEST_FILE)
+            except CorpusCorruptError as exc:
+                if isinstance(exc.__cause__, OSError):
+                    raise
+                manifest = {}
+            if manifest.get("read_only"):
                 raise CorpusReadOnlyError(validated)
 
             target = candidate.resolve()
