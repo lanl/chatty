@@ -392,14 +392,21 @@ def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> No
         ("SOS1’s", "SOS1"),
         ("What's the k_off?", "k_off"),
         ("U.S. KRAS", "KRAS"),
+        ("U.S KRAS", "KRAS"),
+        ("-7.4", '"-7.4"'),
+        ("0.015s", '"0.015s"'),
+        ("1.5e-3", '"1.5e-3"'),
     ],
 )
 def test_exact_search_keeps_decimals_and_possessives_whole(query: str, literal: str) -> None:
-    _seed_corpus("tokens")
+    workspace = _seed_corpus("tokens")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", ("-7.4 mV after 0.015s at 1.5e-3 M",))
+        db.commit()
 
     def matches(text: str) -> tuple[int, list[int]]:
         response = runner.invoke(
-            app, ["retrieve", text, "--corpus", "tokens", "--mode", "exact", "--json"]
+            app, ["retrieve", "--corpus", "tokens", "--mode", "exact", "--json", "--", text]
         )
         assert response.exit_code == 0, response.output
         data = json.loads(response.stdout)

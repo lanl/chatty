@@ -85,8 +85,9 @@ _STOPWORDS = frozenset(
 _PHRASE_RE = re.compile(r'"([^"]+)"')
 # Unicode-aware scientific token matcher preserving Greek letters, subscripts,
 # hyphens, underscores, slashes, and dots (e.g., TNF-α, IL-1β, μM, ΔG, k_off, G12C).
-# Decimals and dotted initialisms stay whole so their pieces don't match every passage.
-_TOKEN_RE = re.compile(r"\d+(?:\.\d+)+|(?:[^\W\d_]\.){2,}|[^\s.,;:!?()\[\]{}\"']+", re.UNICODE)
+# Keep internal decimal points (including signs, exponents and attached
+# units) and dotted initialisms. Other dots still delimit e.g. filenames.
+_TOKEN_RE = re.compile(r"(?:[^\W\d_]\.)+[^\W\d_]\b|(?:[^\s.,;:!?()\[\]{}\"']|(?<=\d)\.(?=\d))+")
 _POSSESSIVE_RE = re.compile(r"(?<=\w)['’]s\b", re.IGNORECASE)
 _HANDLE_FRAGMENT_RE = re.compile(r"#(?:chunk:-?\d+|(?:chunk_id|p):\d+)$")
 _TABLE_LABEL_RE = re.compile(r"^\s*table\s+[A-Za-z0-9]+(?:\b|[:.\s])", re.IGNORECASE)
