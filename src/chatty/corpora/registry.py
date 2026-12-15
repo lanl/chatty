@@ -332,6 +332,34 @@ def validate_corpus_name(name: str) -> str:
     return cleaned
 
 
+def _matches_directory_name(entry: Path, manifest_name: object) -> bool:
+    """Check the stored spelling without requiring a listing of the registry."""
+    if sys.platform == "darwin":
+        # realpath preserves the caller's case on APFS. Ask the kernel for
+        # the directory's name, without requiring read access to its parent.
+        import fcntl
+
+        fd = os.open(entry, os.O_EVTONLY)
+        try:
+            path = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+            return os.fsdecode(os.path.basename(path.partition(b"\0")[0])) == entry.name
+        finally:
+            os.close(fd)
+    if sys.platform == "win32":
+        return entry.resolve().name == entry.name
+    if sys.platform == "linux" and hasattr(os, "O_PATH"):
+        # Case-folded Linux directories also preserve spelling in the dentry.
+        fd = os.open(entry, os.O_PATH)
+        try:
+            with suppress(OSError):  # procfs may be unavailable.
+                return os.path.basename(os.readlink(f"/proc/self/fd/{fd}")) == entry.name
+        finally:
+            os.close(fd)
+    # Without a canonical name API, keep the manifest fast path and only
+    # enumerate the parent to disambiguate mismatches.
+    return manifest_name == entry.name or entry.name in os.listdir(entry.parent)
+
+
 def _read_manifest(manifest_path: Path) -> dict[str, Any]:
     try:
         raw = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -503,14 +531,8 @@ class CorpusRegistry:
     def _managed_record_from_dir(self, entry: Path, *, lookup: bool = False) -> CorpusRecord:
         manifest_path = entry / CORPUS_MANIFEST_FILE
         data = _read_manifest(manifest_path)
-        # A normal exact lookup only needs the manifest. If it names another
-        # corpus (or omits its name), check the spelling on disk before
-        # treating the record as corrupt on a case-insensitive filesystem.
-        if (
-            lookup
-            and data.get("name") != entry.name
-            and entry.name not in os.listdir(self.corpora_dir)
-        ):
+        # Even a matching manifest can be stale after a case-only rename.
+        if lookup and not _matches_directory_name(entry, data.get("name")):
             raise self._unknown_name(entry.name)
         raw_name = str(data.get("name") or entry.name)
         if raw_name != entry.name:

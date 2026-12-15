@@ -931,8 +931,35 @@ class TestReviewRegressions:
     def test_exact_lookup_without_directory_listing(self, tmp_path: Path) -> None:
         registry = CorpusRegistry(tmp_path)
         record = registry.create("known")
-        with patch("os.listdir", side_effect=PermissionError):
+        with (
+            patch("os.listdir", side_effect=AssertionError),
+            patch("os.scandir", side_effect=AssertionError),
+        ):
             assert registry.get("known").path == record.path
+
+    def test_case_only_manual_rename_invalidates_the_old_name(self, tmp_path: Path) -> None:
+        registry = CorpusRegistry(tmp_path)
+        original = registry.create("alpha").path
+        manifest = original / CORPUS_MANIFEST_FILE
+        data = json.loads(manifest.read_bytes())
+        manifest.write_text(json.dumps({**data, "read_only": True}), encoding="utf-8")
+        renamed = original.rename(tmp_path / "ALPHA")
+
+        assert registry.list_corpora() == []
+        assert registry.list_corpora(only=["alpha", "ALPHA"]) == []
+        for name, status, deletion in (
+            ("alpha", "not_found", "not_found"),
+            ("ALPHA", "corrupt_corpus", "read_only"),
+        ):
+            with pytest.raises(CorpusError) as error:
+                registry.get(name)
+            assert error.value.code == status
+            with pytest.raises(CorpusError) as error:
+                registry.delete(name)
+            assert error.value.code == deletion
+        assert (renamed / CORPUS_MANIFEST_FILE).is_file()
+        renamed.rename(original)
+        assert registry.get("alpha").read_only
 
     def test_zero_byte_sqlite_is_not_index_ready(self) -> None:
         created = json.loads(
