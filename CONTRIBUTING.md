@@ -68,15 +68,19 @@ before your change too, say which ones in the PR.
 - **A test that fails without the fix.** Every bug fix comes with a regression
   test that fails on `main` and passes on your branch. Test the behaviour the user
   sees, not the line that changed.
-- **Fix review findings in the PR.** A finding from review that is in code the PR
-  touches, or is the same bug in a neighbouring path, is fixed in that PR, not
-  filed as a new issue. A finding that is unrelated or needs a design decision
-  goes in a new issue.
+- **Fix related review findings in the PR.** Check neighbouring paths for the
+  same bug and fix it there too. File a separate issue for an unrelated bug or
+  a design decision and link it under **Left alone**. Filing an issue does not
+  clear a blocker.
 - **Keep it focused.** One issue, or one family of issues with a shared root
   cause, per PR. Do not reformat or refactor code the fix does not need.
 
 ## Before opening a PR
 
+- Use the [PR template](.github/pull_request_template.md), including when you
+  open a PR from the command line. You can open it with **Review pending**.
+- On your first PR, add your [contributor entry](#credit) or ask a maintainer
+  to add it.
 - Match the surrounding style. `ruff` and `mypy --strict` must pass.
 - Add or update tests for behaviour changes.
 - Update `README.md` or `chatty.toml.example` when you add or change a config
@@ -84,8 +88,54 @@ before your change too, say which ones in the PR.
 - **Do not edit [`CHANGELOG.md`](CHANGELOG.md).** Write a one- or two-sentence
   changelog entry in the PR body instead. The maintainer adds it at release time.
 - Pull requests written with AI coding agents are welcome. You are responsible
-  for them: you should understand the change, you should have run the tests, and
-  you should be able to answer review questions about it.
+  for the change. Understand it, run the tests and be ready to answer questions.
+
+## Reviewing a PR
+
+Every PR needs an independent review and passing required checks before merge.
+If review is pending, a maintainer arranges it. A person or a separate review
+agent can review the PR. The reviewer must have had no part in writing the
+changes and must read the entire diff and the code it affects. A careful read
+is enough for a small documentation change.
+
+For a small fix on a contributor's branch, maintainers can append signed-off
+commits when the author allows edits. Preserve the original commits and credit.
+If the branch cannot be edited or the change needs substantial redesign,
+explain what needs to change and why.
+
+### What blocks a merge
+
+Block a merge for a concrete failure in any of the following categories.
+Give a realistic input or command, the observed and expected results, and
+the impact on the user. Use synthetic credentials and public or invented
+documents. Keep secrets and private data out of reports, logs and test fixtures.
+
+- **Incorrect behaviour.** A command returns the wrong result, exit status or
+  JSON error, crashes, hangs or becomes impractical on a normal workload.
+- **Misleading evidence.** A citation points to the wrong passage, a quotation
+  drops a minus sign or part of a unit, or verification accepts an unsupported
+  claim.
+- **Exposure of credentials or private data.** A diagnostic prints a token, an
+  error echoes an authorization header, or a command sends private text to an
+  unexpected destination.
+- **Data loss or unintended writes.** An operation overwrites user files,
+  modifies a read-only corpus or deletes the wrong workspace.
+
+Turn a reproduced bug into a regression test. A concern without a concrete
+trigger, a wording preference or a correctly refused unsupported input usually
+does not block a merge.
+
+### Recording the review
+
+Keep **Review** in the PR body up to date. Start with **Review pending** or
+record the commit reviewed, what was checked, and each blocking finding and
+its resolution. If there were no blockers, say so. Under **Left alone**, give
+the trigger for any remaining nonblocking case and explain why it can wait.
+
+If you push more commits, list them with a brief description. The next review
+can focus on those commits and the paths they affect. Update **Review** with
+the latest commit checked. Merge only when independent review covers the
+current head and all blockers are resolved.
 
 ## Contributing a recipe
 
