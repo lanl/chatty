@@ -39,6 +39,7 @@ or include local credentials, transcripts or private documents in fixtures.
 ## Submit
 
 Keep the PR focused and sign off each commit with `git commit -s`. Update
-the README or configuration example for command or option changes. Put
-the issue reference, test results and a short changelog entry in the PR
-body. Leave `CHANGELOG.md` to the release maintainer.
+the README or configuration example for command or option changes. Use
+the [PR template](.github/pull_request_template.md) for the issue reference,
+test results, [independent review](CONTRIBUTING.md#reviewing-a-pr) and short
+changelog entry. Leave `CHANGELOG.md` to the release maintainer.
