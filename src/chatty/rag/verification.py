@@ -110,7 +110,7 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
         if not (
             left in protected
             or end in protected
-            or (before.isalnum() and core[0].isalnum() and not (unit_only and before.isdecimal()))
+            or (before.isalnum() and core[0].isalnum() and not (unit_only and left in number_ends))
             or (
                 unit_only
                 and prefix

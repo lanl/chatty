@@ -1494,6 +1494,9 @@ class TestRetrievalReviewRegressions:
     ("text", "value", "unit", "supported"),
     [
         ("Pressure was 3 × 10⁻⁴ Pa.", "3 × 10⁻⁴", "Pa", True),
+        ("Pressure was 3×10⁻⁴Pa.", "3×10⁻⁴", "Pa", True),
+        ("Pressure was 3×10⁻⁴kPa.", "3×10⁻⁴", "Pa", False),
+        ("Speed was 3×10⁻⁴m/s.", "3×10⁻⁴", "m", False),
         ("The area was 2 × 10⁶ km².", "2 × 10⁶", "km²", True),
         ("Pressure was 3 × 10⁻⁴ Pa.", "3 × 10⁻⁴", "kPa", False),
         ("Pressure was 3 × 10⁻⁴ Pa.", "3 × 10⁻³", "Pa", False),
