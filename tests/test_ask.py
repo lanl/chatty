@@ -77,6 +77,7 @@ def test_ask_empty_retrieval_skips_endpoint(ask_demo: list[str]) -> None:
         ("missing-id-fixed", True, "verified"),
         ("unrelated", False, "unresolved"),
         ("malformed", False, "invalid_model_response"),
+        ("exhausted", False, "invalid_model_response"),
         ("timeout", False, "endpoint_error"),
         ("corrected", True, "verified"),
     ],
@@ -108,6 +109,11 @@ def test_ask_preserves_verified_claims_and_unresolved_obligations_on_repair(
             assert bad["statement"] in prompt["correction"]
             if repair == "timeout":
                 await asyncio.sleep(10)
+            if repair == "exhausted":
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"finish_reason": "length", "message": {"content": None}}]},
+                )
             claims = {
                 "empty": [],
                 "subset": [good],
@@ -131,6 +137,8 @@ def test_ask_preserves_verified_claims_and_unresolved_obligations_on_repair(
     assert report["verification"]["code"] == ("ok" if expected else "claim_not_supported")
     assert [c["supported"] for c in report["verification"]["claims"]] == [True, expected]
     assert report["answer"] == f"{good['statement']} [1] {bad['statement']} [2]"
+    if repair == "exhausted":
+        assert "token limit" in report["repair"].pop("message")
     assert report["repair"] == {"status": status, "retained_supported_claims": [1]}
 
 
@@ -684,6 +692,61 @@ def test_ask_handles_fenced_json_when_provider_rejects_structured_repair(
         False,
     ]
     assert json.loads(result.stdout)["ok"]
+
+
+@pytest.mark.parametrize(
+    ("content", "prompt_tokens", "recover", "calls"),
+    [("", 5500, True, 2), ("  ", None, False, 2), (None, 6144, False, 1)],
+)
+def test_ask_empty_length_limited_completion(
+    ask_demo: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    content: str | None,
+    prompt_tokens: int | None,
+    recover: bool,
+    calls: int,
+) -> None:
+    monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "8192")
+    body = {
+        "choices": [
+            {
+                "finish_reason": "length",
+                "message": {"content": content, "reasoning": "private scratch"},
+            }
+        ]
+    }
+    if prompt_tokens is not None:
+        body["usage"] = {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": 2048,
+            "completion_tokens_details": {"reasoning_tokens": 2045},
+        }
+    success = '{"claims":[{"handle":"S1","quote":"Black Beauties","statement":"A nickname."}]}'
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").mock(
+            side_effect=[
+                httpx.Response(200, json=body),
+                httpx.Response(
+                    200, json={"choices": [{"message": {"content": success}}]} if recover else body
+                ),
+            ]
+        )
+        result = CliRunner().invoke(app, ["ask", '"Black Beauties"', *ask_demo])
+    assert endpoint.call_count == calls
+    first, *retry = [json.loads(call.request.content) for call in endpoint.calls]
+    assert first.pop("max_tokens") == 2048
+    assert "reasoning_effort" not in first
+    assert "private scratch" not in result.output
+    if retry:
+        assert 2048 < retry[0].pop("max_tokens") <= min(4096, 8192 - (prompt_tokens or 0))
+        assert retry[0] == first
+    if recover:
+        assert result.exit_code == 0 and json.loads(result.stdout)["ok"]
+    else:
+        assert result.exit_code == 1
+        error = json.loads(result.stderr)["error"]
+        assert error["code"] == "invalid_model_response"
+        assert "token limit" in error["message"] and "--max-chars" in error["message"]
 
 
 def test_ask_negotiates_token_limit_without_dropping_it(ask_demo: list[str]) -> None:

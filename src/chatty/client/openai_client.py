@@ -199,6 +199,7 @@ class AssistantMessage:
 
     content: str
     usage: dict[str, int] | None = None
+    finish_reason: str | None = None
 
 
 class ChatStream(AsyncIterator[str]):
@@ -507,9 +508,14 @@ class OpenAIClient:
             raise TypeError("Expected a chat completion with a message object.")
         if choice["message"].get("refusal") or choice.get("finish_reason") == "content_filter":
             raise APIError("The model declined this completion.")
+        reason = choice.get("finish_reason")
+        message = choice["message"]
         return AssistantMessage(
-            content=data["choices"][0]["message"]["content"],
+            content=""
+            if reason == "length" and message.get("content") is None
+            else message["content"],
             usage=data.get("usage"),
+            finish_reason=reason if isinstance(reason, str) else None,
         )
 
     async def _chat_stream(
