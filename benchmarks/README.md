@@ -1,5 +1,7 @@
 # Agent benchmark results
 
+In the [December 15 citation comparison](registrations/2026-12-15-citations/results.md), GPT-OSS found the citing passage twice with a shell example and twice with native tools. Neither workflow completed the full graph check.
+
 The [December 14 study plan](registrations/2026-12-14-main-readiness/plan.md) registers 204 assignments on a development build, covering five answer workflows, citation checks and folder builds.
 
 Subsequent development checks exercised fixes for the model and interface failures below, including cited answers, multi-source retrieval, corpus builds and census screening. [Development checks and their scope](development-checks.md)
