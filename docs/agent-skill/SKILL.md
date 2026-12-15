@@ -98,6 +98,14 @@ For `--extractive` or MCP `ask` with `extractive=true`, check `coverage.status` 
 
 Exit 7 means a claim failed verification or the passages could not answer. The complete report is still on stdout. Treat the answer as a draft. Before citing it, open each handle with `context` or `paper` and confirm the conditions, units and attribution yourself.
 
+For each unsupported claim, compare the citation with the passage. A missing
+`quote_match` calls for the source's exact words. If `table_cell_match` is false,
+check the row and the full column heading. A percentage sign in the heading
+belongs in `unit`, while `quote` can be just the printed cell. An empty
+`conditions[].chunk_ords` means the condition was not found nearby. Copy its
+wording from the source and keep the value and condition together. Even a
+verified quote can omit a condition the question asked for.
+
 ## Handle JSON results and errors
 
 Expect `response_schema_version` 1 on Chatty CLI reports and errors. Older installations omit it. The separate `schema_version` on a corpus identifies its file format. For MCP, read each tool's `outputSchema` and check `isError` even when the result includes an answer or verification report.

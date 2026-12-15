@@ -493,6 +493,100 @@ def test_ask_preserves_later_evidence_and_its_citation_under_either_limit(
     assert json.loads(reopened.stdout)["chunks"][0]["text"] == texts[-1]
 
 
+@pytest.mark.parametrize(
+    ("field", "wrong", "supported"),
+    [
+        ("quote", "12%", True),
+        ("table_row", "Copper", False),
+        ("table_column", "Loss (%)", False),
+        ("value", 18, False),
+        ("unit", "ms", False),
+        ("conditions", ["wind speed = 6 m/s"], True),
+        ("conditions", ["wind speed = 8 m/s"], False),
+        ("conditions", ["wind speed = 6 km/h"], False),
+        ("conditions", ["ground speed = 6 m/s"], False),
+        ("conditions", ["at a wind speed of 6 m/s", "after sunset"], False),
+    ],
+)
+def test_ask_repairs_verbatim_measurements_without_changing_the_claim(
+    ask_demo: list[str],
+    field: str,
+    wrong: object,
+    supported: bool,
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from chatty.rag.litkit_provider import database_path
+
+    cli = CliRunner()
+    created = cli.invoke(app, ["corpus", "create", "meter", "--json"])
+    table = field != "conditions"
+    source = (
+        "| Fixture | Output (%) | Loss (%) |\n| --- | --- | --- |\n| Steel | 12 | 18 |\n| Copper | 18 | 12 |"
+        if table
+        else "The meter reads 12 W at a wind speed of 6 m/s."
+    )
+    with closing(sqlite3.connect(database_path(Path(json.loads(created.stdout)["path"])))) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, ord INTEGER, text TEXT, paper_id INTEGER);
+            INSERT INTO papers VALUES(1, 'Meter', 'meter');
+        """)
+        db.execute("INSERT INTO chunks VALUES (1, 0, ?, 1)", (source,))
+        db.commit()
+    args = ["meter" if arg == "demo" else arg for arg in ask_demo]
+    correct = {
+        "handle": "S1",
+        "value": 12,
+        "statement": "Steel output is 12%." if table else source,
+    }
+    if table:
+        correct.update(quote="12", unit="%", table_row="Steel", table_column="Output (%)")
+    else:
+        correct.update(quote=source, unit="W", conditions=["at a wind speed of 6 m/s"])
+    replies = [
+        httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps({"claims": [claim]})}}]}
+        )
+        for claim in ({**correct, field: wrong}, correct)
+    ]
+    question = (
+        "What is Steel output?" if table else "What does the meter read and at what wind speed?"
+    )
+    with respx.mock() as router:
+        endpoint = router.post("https://model.test/v1/chat/completions").mock(side_effect=replies)
+        result = cli.invoke(app, ["ask", question, *args])
+    assert result.exit_code == (0 if supported else 7), result.output
+    first, retry = [json.loads(call.request.content)["messages"] for call in endpoint.calls]
+    instructions = first[0]["content"]
+    assert "verbatim" in instructions and "conditions" in instructions
+    assert "together" in instructions and "table_column" in instructions
+    prompt = json.loads(retry[-1]["content"])
+    assert prompt["sources"] == json.loads(first[-1]["content"])["sources"]
+    assert correct["statement"] in prompt["correction"]
+    assert ("table_column" if table else "verbatim") in prompt["correction"]
+    report = json.loads(result.stdout)
+    assert report["answer"] == f"{correct['statement']} [1]"
+    (check,) = report["verification"]["claims"]
+    (citation,) = report["citations"]
+    assert check["supported"] is supported
+    if supported:
+        for key, value in correct.items():
+            if key == "value":
+                assert str(citation[key]) == str(value)
+            elif key not in {"statement", "handle"}:
+                assert citation[key] == value
+        if table:
+            assert check["measurement_unit_in_column"] and check["table_cell_match"]
+        else:
+            assert check["conditions"][0]["chunk_ords"] == [0]
+    elif field == "conditions":
+        assert all(item in citation[field] for item in wrong)
+    else:
+        assert str(citation[field]) == str(wrong)
+
+
 def test_ask_reports_conditions_supplied_by_model(ask_demo: list[str]) -> None:
     content = json.dumps(
         {
