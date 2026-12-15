@@ -14,6 +14,60 @@ from chatty.rag.models import EmbeddingModel
 runner = CliRunner()
 
 
+@pytest.mark.parametrize("outcome", ["interrupted", "complete", "failed", "timeout", "just_exited"])
+def test_collection_wait_tracks_the_supervisor_and_reports_only_safe_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    import runpy
+    import socket
+    from unittest.mock import Mock
+
+    from chatty.rag import background
+
+    checker = Path(__file__).resolve().parents[1] / "ci/check_collection.py"
+    wait = runpy.run_path(str(checker))["wait_for_vectors"]
+    path = tmp_path / "job_status.json"
+    job = {
+        "executor": "local",
+        "host": socket.gethostname(),
+        "pid": 42,
+        "state": "building",
+        "exact_ready": True,
+        "papers": 2,
+        "chunks": 9,
+        "done": 3,
+        "total": 9,
+        "message": "private paper text",
+        "token": "private token",
+    }
+    path.write_text(json.dumps(job))
+
+    def alive(_pid: int) -> bool:
+        if outcome == "just_exited":
+            path.write_text(json.dumps({**job, "state": "complete"}))
+            return False
+        return outcome != "interrupted"
+
+    running = Mock(side_effect=alive)
+    monkeypatch.setattr(background, "_running", running)
+
+    def advance(_seconds: float) -> None:
+        assert outcome in {"complete", "failed"}
+        path.write_text(json.dumps({**job, "state": outcome}))
+
+    monkeypatch.setattr("time.sleep", advance)
+    if outcome in {"complete", "just_exited"}:
+        wait(tmp_path, "collection")
+    else:
+        with pytest.raises(AssertionError) as exc:
+            wait(tmp_path, "collection", timeout=0 if outcome == "timeout" else 240)
+        message = str(exc.value)
+        assert "private" not in message and "collection" in message
+        assert ("building" if outcome == "timeout" else outcome) in message
+        assert "exact_ready=True" in message and "done=3" in message and "total=9" in message
+    running.assert_called_with(42)
+
+
 @pytest.mark.parametrize("advanced", [False, True])
 def test_quickstart_checker_preserves_workspace_neighbors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, advanced: bool
