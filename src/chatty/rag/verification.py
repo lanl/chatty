@@ -100,9 +100,9 @@ def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
 
 def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[int]:
     """Exclude fragments of words, numeric tokens and units."""
-    protected = {
-        p for match in _NUMBER.finditer(text) for p in range(match.start() + 1, match.end())
-    }
+    numbers = list(_NUMBER.finditer(text))
+    protected = {p for match in numbers for p in range(match.start() + 1, match.end())}
+    number_ends = {match.end() for match in numbers}
     core = quote.strip()
     start = text.find(quote)
     while start >= 0:
@@ -117,8 +117,14 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
             # A cropped quote must not turn a separator into a minus sign,
             # even when the same negative number appears elsewhere.
             or _RANGE_DASH.match(text, left)
-            or (before.isalnum() and core[0].isalnum() and not (unit_only and before.isdecimal()))
-            or (unit_only and prefix and prefix[-1] in _UNIT_OPERATORS)
+            or (before.isalnum() and core[0].isalnum() and not (unit_only and left in number_ends))
+            or (
+                unit_only
+                and prefix
+                and prefix[-1] in _UNIT_OPERATORS
+                # The superscript closing 3 × 10⁻⁴ is an exponent, not a unit operator.
+                and len(prefix) not in number_ends
+            )
             or (
                 (core[-1].isalnum() or core[-1] in "°%‰Ω′″")
                 and (after.isalnum() or (suffix and suffix[0] in _UNIT_OPERATORS))

@@ -1559,6 +1559,45 @@ class TestRetrievalReviewRegressions:
         )
 
 
+@pytest.mark.parametrize(
+    ("text", "value", "unit", "supported"),
+    [
+        ("Pressure was 3 × 10⁻⁴ Pa.", "3 × 10⁻⁴", "Pa", True),
+        ("Pressure was 3×10⁻⁴Pa.", "3×10⁻⁴", "Pa", True),
+        ("Pressure was 3×10⁻⁴kPa.", "3×10⁻⁴", "Pa", False),
+        ("Speed was 3×10⁻⁴m/s.", "3×10⁻⁴", "m", False),
+        ("The area was 2 × 10⁶ km².", "2 × 10⁶", "km²", True),
+        ("Pressure was 3 × 10⁻⁴ Pa.", "3 × 10⁻⁴", "kPa", False),
+        ("Pressure was 3 × 10⁻⁴ Pa.", "3 × 10⁻³", "Pa", False),
+    ],
+)
+def test_verify_unit_after_a_superscript_exponent(
+    text: str, value: str, unit: str, supported: bool
+) -> None:
+    workspace = _seed_corpus("exponents")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (text,))
+        db.commit()
+    response = runner.invoke(
+        app,
+        [
+            "verify",
+            "paper:3#chunk:0",
+            "--quote",
+            text,
+            "--value",
+            value,
+            "--unit",
+            unit,
+            "--corpus",
+            "exponents",
+            "--json",
+        ],
+    )
+    assert response.exit_code == (0 if supported else 7), response.output
+    assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
 def test_verify_places_references_in_the_quoted_sentence() -> None:
     workspace = _seed_corpus("references", with_faiss=False)
     flags = ["--corpus", "references", "--json"]
