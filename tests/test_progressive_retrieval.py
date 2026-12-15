@@ -322,6 +322,10 @@ def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("text", "quote", "value", "unit", "supported"),
     [
+        ("Range 55-60 mV, offset −60 V.", "-60 mV", "-60", "mV", False),
+        ("Range 55 - 60 mV, offset − 60 V.", "- 60 mV", "- 60", "mV", False),
+        ("Range 55-60 mV.", "60 mV", "60", "mV", True),
+        ("Range -70--60 mV.", "-60 mV", "-60", "mV", True),
         ("Supply 12V.", "12V", "1", "2V", False),
         ("Set the gauge.", "Set the gauge.", "Set", "the", False),
         ("Display: 1.2.3 V.", "1.2.3 V", "1.2.3", "V", False),
@@ -369,6 +373,9 @@ def test_verify_measurements_require_complete_tokens(
     [
         ("About 55-60 beds will be required.", "60", "beds", True),
         ("About 55-60 beds will be required.", "-60", "beds", False),
+        ("About 55 - 60 beds.", "60", "beds", True),
+        ("About 55 - 60 beds.", "- 60", "beds", False),
+        ("Offsets in mV: 10 -60 mV.", "-60", "mV", True),
         ("Participants were aged 18-65 years.", "65", "years", True),
         ("The interval was 90.3-97.6.", "-97.6", None, False),
         ("The offset was -60 mV.", "-60", "mV", True),
