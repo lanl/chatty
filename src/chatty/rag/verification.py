@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Iterable, Iterator
 from contextlib import closing
 from pathlib import Path
@@ -68,7 +69,6 @@ _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
 _UNIT_OPERATORS = "/·⋅*^⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹"
 _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
-_ENDS_IN_MEASUREMENT = re.compile(rf"{_UNSIGNED}\s*\S*$")
 
 
 def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
@@ -95,14 +95,25 @@ def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
     return "".join(parts), offsets
 
 
-def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[int]:
+def _ends_in_measurement(text: str, end: int, number_ends: list[int]) -> bool:
+    """Look back in the source, even if the quote starts at the unit."""
+    index = bisect_right(number_ends, end)
+    if not index:
+        return False
+    # A unit can follow a complete number (including its exponent), with
+    # optional spaces around the operators in a compound unit like m / s².
+    tail = text[number_ends[index - 1] : end].strip()
+    return " " not in re.sub(r" *[/·⋅*^] *", "/", tail)
+
+
+def _positions(
+    text: str, quote: str, *, unit_only: bool = False, unit_claim: bool = False
+) -> Iterator[int]:
     """Exclude fragments of words, numeric tokens and units."""
-    protected = {
-        p for match in _NUMBER.finditer(text) for p in range(match.start() + 1, match.end())
-    }
+    numbers = list(_NUMBER.finditer(text))
+    protected = {p for match in numbers for p in range(match.start() + 1, match.end())}
+    number_ends = [match.end() for match in numbers]
     core = quote.strip()
-    # Only a quote ending in a measurement can be cut short by /, *, ^ or a superscript.
-    measured = unit_only or bool(_ENDS_IN_MEASUREMENT.search(core))
     start = text.find(quote)
     while start >= 0:
         left = start + len(quote) - len(quote.lstrip())
@@ -119,7 +130,13 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
                 (core[-1].isalnum() or core[-1] in "°%‰Ω′″")
                 and (
                     (after.isalnum() and after not in _UNIT_OPERATORS)
-                    or (measured and suffix and suffix[0] in _UNIT_OPERATORS)
+                    or (
+                        suffix
+                        and suffix[0] in _UNIT_OPERATORS
+                        and (
+                            unit_only or unit_claim or _ends_in_measurement(text, end, number_ends)
+                        )
+                    )
                 )
             )
             or (after and unicodedata.combining(after))
@@ -129,9 +146,11 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
         start = text.find(quote, start + 1)
 
 
-def _spans(source: str, quote: str, normalized_quote: str) -> Iterator[tuple[str, list[int]]]:
+def _spans(
+    source: str, quote: str, normalized_quote: str, *, unit_claim: bool
+) -> Iterator[tuple[str, list[int]]]:
     normalized, offsets = _normalize(source)
-    for at in _positions(normalized, normalized_quote):
+    for at in _positions(normalized, normalized_quote, unit_claim=unit_claim):
         start, end = offsets[at][0], offsets[at + len(normalized_quote) - 1][1]
         original = source[start:end]
         literal = original.find(quote)
@@ -392,7 +411,7 @@ def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> d
         text = passage["text"]
         numbers.update(_NUMBER.findall(_normalize(text)[0]))
         conditions = None
-        for match, span in _spans(text, claim.quote, quote):
+        for match, span in _spans(text, claim.quote, quote, unit_claim=bool(claim.unit)):
             if visible_end is not None and span[1] > visible_end:
                 continue
             table_match = (

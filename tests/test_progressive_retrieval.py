@@ -288,6 +288,11 @@ def test_verify_quotes_and_measurements_against_a_saved_citation(tmp_path: Path)
         ("The mechanism remains unknown.", "The mechanism remains unk", False),
         ("Speed was 15 m / s.", "Speed was 15 m", False),
         ("Area was 15 m².", "Area was 15 m", False),
+        ("Area was 2 × 10⁶ km².", "2 × 10⁶ km", False),
+        ("Pressure was 3 × 10⁻⁴ Pa/s.", "3 × 10⁻⁴ Pa", False),
+        ("Speed was 15 m/s.", "m", False),
+        ("Speed was 15 m / s.", "m", False),
+        ("Acceleration was 2 m / s².", "2 m / s", False),
         ("Speed was 15 m·s⁻¹.", "15 m", False),
     ],
 )
@@ -303,6 +308,19 @@ def test_verify_quote_ending_before_a_slash_bullet_or_footnote_marker(
     )
     assert response.exit_code == (0 if supported else 7), response.output
     assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
+def test_verify_unit_claim_cannot_crop_a_compound_unit() -> None:
+    workspace = _seed_corpus("units")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text='Speed in m/s.' WHERE id=300")
+        db.commit()
+    response = runner.invoke(
+        app,
+        ["verify", "paper:3#chunk:0", "--quote", "m", "--unit", "m", "--corpus", "units", "--json"],
+    )
+    assert response.exit_code == 7, response.output
+    assert not json.loads(response.stdout)["claims"][0]["supported"]
 
 
 def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> None:
