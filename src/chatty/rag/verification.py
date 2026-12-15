@@ -105,7 +105,9 @@ def _ends_in_measurement(text: str, end: int, number_ends: list[int]) -> bool:
     tail = text[number_ends[index - 1] : end].strip()
     # A space may also multiply short unit symbols, as in "kg m/s²".
     compact = re.sub(r" *[/·⋅*^] *", "/", tail)
-    return re.fullmatch(r"(?:[^\W\d_]{1,3} )*\S*", compact) is not None
+    if " " not in compact:
+        return True
+    return all(re.fullmatch(r"[^\W\d_]{1,3}", part) for part in re.split(r"[ /]", compact))
 
 
 def _positions(

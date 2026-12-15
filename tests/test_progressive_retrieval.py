@@ -283,6 +283,7 @@ def test_verify_quotes_and_measurements_against_a_saved_citation(tmp_path: Path)
     [
         ("FOR THE COMMANDING GENERAL /s/ W. D. STYER", "FOR THE COMMANDING GENERAL", True),
         ("* Level the base\n* Tighten the clamp", "Level the base", True),
+        ("At 2 h it was stable¹².", "At 2 h it was stable", True),
         ("The mechanism remains unknown¹² in vivo.", "The mechanism remains unknown", True),
         ("The primary outcome* was survival.", "The primary outcome", True),
         ("The mechanism remains unknown.", "The mechanism remains unk", False),
