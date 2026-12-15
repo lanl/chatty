@@ -60,8 +60,12 @@ def read_claims(path: Path) -> Iterator[Claim]:
 _UNSIGNED = (
     r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?: \d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[.,]\d+)"
 )
+# Whitespace is normalized. Treat 55-60 and 55 - 60 as ranges but preserve
+# the sign in adjacent signed readings such as "10 -60".
+_DIGIT = r"[\d⁰¹²³⁴⁵⁶⁷⁸⁹]"
+_RANGE_DASH = re.compile(rf"(?:(?<={_DIGIT})-|(?<={_DIGIT} )- )(?= *[.,]?\d)")
 _NUMBER = re.compile(
-    rf"(?:[+-] *)?{_UNSIGNED}(?: */ *{_UNSIGNED})?"
+    rf"(?:(?!{_RANGE_DASH.pattern})[+-] *)?{_UNSIGNED}(?: */ *{_UNSIGNED})?"
     r"(?:(?:[eE][+-]?\d+)|(?: *[×·*] *10 *(?:\^ *[+-]?\d+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)))?"
 )
 _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
@@ -110,6 +114,9 @@ def _positions(text: str, quote: str, *, unit_only: bool = False) -> Iterator[in
         if not (
             left in protected
             or end in protected
+            # A cropped quote must not turn a separator into a minus sign,
+            # even when the same negative number appears elsewhere.
+            or _RANGE_DASH.match(text, left)
             or (before.isalnum() and core[0].isalnum() and not (unit_only and left in number_ends))
             or (
                 unit_only

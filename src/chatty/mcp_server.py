@@ -352,7 +352,9 @@ def serve(
         Retrieved passage text is sent to that model endpoint. Set extractive to answer with
         verified source sentences or table cells and list unanswered parts separately. A
         result marked as an error can still carry the full report when a claim or part lacks
-        evidence. Check its citations before relying on the answer.
+        evidence. Check its citations before relying on the answer. For extractive answers,
+        coverage.status reports full, partial or unknown coverage of the indexed text
+        offered as selectable excerpts from a named file. Check abstract_only when present.
         """
         opts = ["--corpus", corpus, "--mode", mode, "--max-chars", str(max_chars)]
         if extractive:
