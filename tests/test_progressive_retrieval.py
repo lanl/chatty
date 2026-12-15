@@ -419,6 +419,39 @@ def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> No
         assert result.exit_code == 7 and not json.loads(result.stdout)["ok"]
 
 
+@pytest.mark.parametrize(
+    ("query", "literal"),
+    [
+        ("7.4", '"7.4"'),
+        ("0.015", '"0.015"'),
+        ("SOS1's", "SOS1"),
+        ("SOS1’s", "SOS1"),
+        ("What's the k_off?", "k_off"),
+        ("U.S. KRAS", "KRAS"),
+        ("U.S KRAS", "KRAS"),
+        ("-7.4", '"-7.4"'),
+        ("0.015s", '"0.015s"'),
+        ("1.5e-3", '"1.5e-3"'),
+    ],
+)
+def test_exact_search_keeps_decimals_and_possessives_whole(query: str, literal: str) -> None:
+    workspace = _seed_corpus("tokens")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", ("-7.4 mV after 0.015s at 1.5e-3 M",))
+        db.commit()
+
+    def matches(text: str) -> tuple[int, list[int]]:
+        response = runner.invoke(
+            app, ["retrieve", "--corpus", "tokens", "--mode", "exact", "--json", "--", text]
+        )
+        assert response.exit_code == 0, response.output
+        data = json.loads(response.stdout)
+        return data["total_matches"], sorted(r["chunk_id"] for r in data["results"])
+
+    assert matches(query) == matches(literal)
+    assert matches(query)[0] > 0
+
+
 def test_batch_exact_keeps_independent_results_order_and_budgets(tmp_path: Path) -> None:
     _seed_corpus("batch")
     queries = ["SH2", "nonexistent-token", "SH2", "Calibrate"]
