@@ -322,6 +322,10 @@ def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("text", "quote", "value", "unit", "supported"),
     [
+        ("Range 55-60 mV, offset −60 V.", "-60 mV", "-60", "mV", False),
+        ("Range 55 - 60 mV, offset − 60 V.", "- 60 mV", "- 60", "mV", False),
+        ("Range 55-60 mV.", "60 mV", "60", "mV", True),
+        ("Range -70--60 mV.", "-60 mV", "-60", "mV", True),
         ("Supply 12V.", "12V", "1", "2V", False),
         ("Set the gauge.", "Set the gauge.", "Set", "the", False),
         ("Display: 1.2.3 V.", "1.2.3 V", "1.2.3", "V", False),
@@ -361,6 +365,38 @@ def test_verify_measurements_require_complete_tokens(
         ],
     )
     assert response.exit_code == (0 if supported else 7)
+    assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "unit", "supported"),
+    [
+        ("About 55-60 beds will be required.", "60", "beds", True),
+        ("About 55-60 beds will be required.", "-60", "beds", False),
+        ("Range 1 × 10⁻⁴-3 × 10⁻⁴ Pa.", "3 × 10⁻⁴", None, True),
+        ("Range 1 × 10⁻⁴ - 3 × 10⁻⁴ Pa.", "- 3 × 10⁻⁴", None, False),
+        ("About 55 - 60 beds.", "60", "beds", True),
+        ("About 55 - 60 beds.", "- 60", "beds", False),
+        ("Offsets in mV: 10 -60 mV.", "-60", "mV", True),
+        ("Participants were aged 18-65 years.", "65", "years", True),
+        ("The interval was 90.3-97.6.", "-97.6", None, False),
+        ("The offset was -60 mV.", "-60", "mV", True),
+        ("The offset was -60 mV.", "60", "mV", False),
+    ],
+)
+def test_verify_reads_the_upper_bound_of_a_hyphenated_range_as_written(
+    text: str, value: str, unit: str | None, supported: bool
+) -> None:
+    workspace = _seed_corpus("ranges")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (text,))
+        db.commit()
+    options = [f"--value={value}", *(["--unit", unit] if unit else [])]
+    response = runner.invoke(
+        app,
+        ["verify", "paper:3#chunk:0", "--quote", text, *options, "--corpus", "ranges", "--json"],
+    )
+    assert response.exit_code == (0 if supported else 7), response.output
     assert json.loads(response.stdout)["claims"][0]["supported"] is supported
 
 

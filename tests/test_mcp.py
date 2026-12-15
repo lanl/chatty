@@ -238,9 +238,12 @@ class _ModelStub(BaseHTTPRequestHandler):
     quote = "Black Beauties"
 
     def do_POST(self) -> None:
-        self.rfile.read(int(self.headers["Content-Length"]))
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        payload = json.loads(request["messages"][-1]["content"])
         claim = {"statement": "Residents called them Black Beauties.", "handle": "S1"}
         content = json.dumps({"claims": [{**claim, "quote": self.quote}]})
+        if "parts" in payload:
+            content = json.dumps({"selections": [[] for _ in payload["parts"]]})
         body = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -294,6 +297,42 @@ async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
             Draft202012Validator(tools["ask"].outputSchema).validate(wrong.structuredContent)
             assert not wrong.structuredContent["verification"]["ok"]
             assert wrong.structuredContent["citations"][0]["quote"] == "invented quotation"
+
+            question = "Which voltage does gosling-los-alamos-excerpt.pdf specify?"
+            missing = await client.call_tool(
+                "ask", {**args, "question": question, "extractive": True}
+            )
+            assert missing.isError and missing.structuredContent is not None
+            command = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "chatty.cli",
+                    "ask",
+                    question,
+                    "--corpus",
+                    "demo",
+                    "--mode",
+                    "exact",
+                    "--extractive",
+                    "--json",
+                ],
+                capture_output=True,
+            )
+            assert command.returncode == 7
+            report = json.loads(command.stdout)
+            assert missing.structuredContent == report
+            coverage = report["coverage"]
+            assert coverage["document"] == "gosling-los-alamos-excerpt.pdf"
+            assert coverage["status"] in {"full", "partial"}
+            assert coverage["passages_shown"] > 0
+            schema = json.loads((files("chatty") / "response-v1.schema.json").read_bytes())
+            for spec in (schema, tools["ask"].outputSchema):
+                validator = Draft202012Validator(spec)
+                validator.validate(report)
+                assert not validator.is_valid(
+                    {**report, "coverage": {**coverage, "status": "invented"}}
+                )
     finally:
         model.shutdown()
         model.server_close()
