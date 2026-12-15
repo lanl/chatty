@@ -103,7 +103,9 @@ def _ends_in_measurement(text: str, end: int, number_ends: list[int]) -> bool:
     # A unit can follow a complete number (including its exponent), with
     # optional spaces around the operators in a compound unit like m / s².
     tail = text[number_ends[index - 1] : end].strip()
-    return " " not in re.sub(r" *[/·⋅*^] *", "/", tail)
+    # A space may also multiply short unit symbols, as in "kg m/s²".
+    compact = re.sub(r" *[/·⋅*^] *", "/", tail)
+    return re.fullmatch(r"(?:[^\W\d_]{1,3} )*\S*", compact) is not None
 
 
 def _positions(
@@ -134,7 +136,10 @@ def _positions(
                         suffix
                         and suffix[0] in _UNIT_OPERATORS
                         and (
-                            unit_only or unit_claim or _ends_in_measurement(text, end, number_ends)
+                            suffix[0] in "·⋅^⁻⁺"
+                            or unit_only
+                            or unit_claim
+                            or _ends_in_measurement(text, end, number_ends)
                         )
                     )
                 )
