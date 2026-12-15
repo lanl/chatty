@@ -20,7 +20,7 @@ from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import Field, StrictBool
 
 from chatty import __version__
-from chatty.cli_json import versioned
+from chatty.cli_json import MCP_MAX_BYTES, versioned
 from chatty.corpora.registry import validate_corpus_name
 from chatty.guides import installed_guides
 from chatty.rag.indexing import ImportPhase
@@ -48,9 +48,6 @@ def _error(code: str, message: str) -> CallToolResult:
     return _result({"error": {"code": code, "message": message}}, failed=True)
 
 
-_MAX_BYTES = 65536
-
-
 class _OutputTooLarge(Exception):
     pass
 
@@ -70,10 +67,10 @@ async def _read_output(
                 if step > reported and phase.marker.encode() in lines:
                     await progress(step, None, phase.value)
                     reported = step
-        if len(buffer) > _MAX_BYTES:
+        if len(buffer) > MCP_MAX_BYTES:
             if not tail:
                 raise _OutputTooLarge
-            del buffer[:-_MAX_BYTES]
+            del buffer[:-MCP_MAX_BYTES]
     return bytes(buffer)
 
 
@@ -82,6 +79,7 @@ async def _cli(
 ) -> CallToolResult:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     env["CHATTY_MCP_PROGRESS"] = "1" if progress else ""
+    env["CHATTY_MCP_ASK"] = "1" if args[:1] == ["ask"] else ""
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -355,6 +353,7 @@ def serve(
         evidence. Check its citations before relying on the answer. For extractive answers,
         coverage.status reports full, partial or unknown coverage of the indexed text
         offered as selectable excerpts from a named file. Check abstract_only when present.
+        If coverage.visible_passages_omitted is true, use chatty ask --json for the full list.
         """
         opts = ["--corpus", corpus, "--mode", mode, "--max-chars", str(max_chars)]
         if extractive:

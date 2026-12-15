@@ -110,7 +110,7 @@ Chatty, text-fetch and LitKit use these statuses for their structured CLI errors
 
 | Exit | Error codes | Action |
 |---|---|---|
-| 1 | `error`, `internal_error`, `checkpoint_unreadable`, `collection_failed`, `corrupt_corpus`, `corrupt_job_record`, `dependency_missing`, `endpoint_error`, `invalid_config`, `invalid_model_response`, `job_record_failed`, `scheduler_error`, `scheduler_unavailable`, `source_error` | Read the message and remedies. For an endpoint or model error, run `chatty doctor`. |
+| 1 | `error`, `internal_error`, `checkpoint_unreadable`, `collection_failed`, `corrupt_corpus`, `corrupt_job_record`, `dependency_missing`, `endpoint_error`, `invalid_config`, `invalid_model_response`, `job_record_failed`, `output_too_large`, `scheduler_error`, `scheduler_unavailable`, `source_error` | Read the message and remedies. For an endpoint or model error, run `chatty doctor`. |
 | 2 | `invalid_argument`, `usage_error`, `cap_required`, `context_too_small` | Correct the arguments. Supply a fetch cap when required. For a short model context, shorten the question or use a model with a larger context window. |
 | 3 | `not_found` | Check the corpus, path, paper handle or chunk ordinal. |
 | 4 | `index_not_built` | Build the missing index. |

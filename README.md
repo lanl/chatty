@@ -500,6 +500,14 @@ Pass a chunk or evidence handle directly to `context` to read its neighbors. A p
 
 Piped JSON output uses one compact line. Add `--provenance` to `corpus status --json` or `corpus create --json` for the document manifest. For local folder imports, `provenance.documents` lists relative filenames and paper IDs from the index, including later additions. Check readiness separately in `modes`. For large manifests that exceed the MCP limit of 64 KiB, use `chatty corpus status NAME --json --provenance`. With `context --json`, request the paper abstract with `--abstract`.
 
+When an MCP `ask` report would exceed 64 KiB, Chatty can omit the individual
+passage handles and lengths. If `coverage.visible_passages_omitted` is true,
+`visible_passages` is empty and the coverage counts still describe what the
+model saw. Check verification and citations even when MCP marks the result
+as an error. For the full list, run `chatty ask QUESTION --corpus NAME --json`
+with the same mode, source budget and `--extractive` setting. This runs a new
+inference. An answer that still exceeds the limit returns `output_too_large`.
+
 Save the passage's `evidence_handle` with a citation. On a later index, `context` and `paper` check it against the full stored passage. A `stale_handle` error includes a replacement when the same passage moved to a unique new ordinal.
 
 Ask the configured model one question with `chatty ask 'What were the Black Beauties?' --corpus demo --json`. The command sends the question and numbered passages to the configured endpoint, then checks each returned quotation locally against its cited passage. It accepts a bare JSON object or a single JSON Markdown block. An invalid reply or citation gets one correction attempt with the same evidence if it fits. The correction requests schema-constrained JSON when the endpoint supports it. When you set an endpoint timeout, both attempts share it. Each can generate up to a quarter of the context window, capped at 2,048 tokens. The JSON contains the numbered answer, its citations, and the same literal verification report used by `chatty verify`. Exit status 7 means a quotation failed verification or the retrieved passages supplied insufficient evidence. Scripts can read the report on stdout in either case. Use `--mode exact` for a keyword search or `--max-chars` to adjust the passage text budget. Each object in `citations` can be saved as one JSONL record for `chatty verify --claims`.
