@@ -363,6 +363,62 @@ def test_doctor_command_exits_with_the_suite_status(
     assert report["ok"] is False
 
 
+@pytest.mark.parametrize("as_json", [True, False], ids=["json", "text"])
+def test_doctor_command_hides_credentials_in_base_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, as_json: bool
+) -> None:
+    """A password or key carried in base_url stays out of a report users paste into issues."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://user:hunter2@api.test.com/v1?api_key=QSECRET")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("CHATTY_RAG_WORKSPACE", str(tmp_path / "workspace"))
+
+    args = ["doctor", "--skip-connectivity", "--verbose"] + (["--json"] if as_json else [])
+    result = CliRunner().invoke(app, args)
+
+    output = result.stdout + result.stderr
+    assert "base_url: ********" in output, output
+    assert "hunter2" not in output
+    assert "QSECRET" not in output
+
+
+@pytest.mark.parametrize("as_json", [True, False], ids=["json", "text"])
+@pytest.mark.parametrize("failure", ["json", "text", "header", "connection", "models"])
+def test_doctor_does_not_echo_credentials_from_connectivity_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str, as_json: bool
+) -> None:
+    url = "https://api.test.com/v1?key=private-query"
+    key = "private-header"
+    monkeypatch.setenv("OPENAI_BASE_URL", url)
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    monkeypatch.setenv("CHATTY_RAG_WORKSPACE", str(tmp_path / "workspace"))
+    with respx.mock as mock:
+        if failure == "connection":
+            mock.get().mock(side_effect=httpx.ConnectError(url))
+        elif failure == "models":
+            mock.get().mock(side_effect=[httpx.Response(200), httpx.ReadError(url)])
+            mock.post().respond(200)
+        else:
+            mock.get().respond(200)
+            if failure == "json":
+                mock.post().respond(400, json={"error": {"message": url}})
+            elif failure == "text":
+                mock.post().respond(400, text=url)
+            else:
+                mock.post().mock(side_effect=httpx.LocalProtocolError(f"Invalid Bearer {key}"))
+
+        args = ["doctor", "--verbose"] + (["--json"] if as_json else [])
+        result = CliRunner().invoke(app, args)
+
+    output = result.stdout + result.stderr
+    api_error = failure in {"json", "text"}
+    assert result.exit_code == (EXIT_API_INCOMPATIBLE if api_error else EXIT_NETWORK_FAILURE)
+    if api_error:
+        assert "API error: 400" in output
+    assert "private-query" not in output
+    assert key not in output
+
+
 def test_run_doctor_skip_connectivity(valid_config: ConfigWithSources) -> None:
     """Test run_doctor with skip_connectivity flag."""
     result = run_doctor(valid_config, skip_connectivity=True)
