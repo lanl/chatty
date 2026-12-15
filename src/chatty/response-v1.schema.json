@@ -126,7 +126,31 @@
         "ok": {"type": "boolean"}, "answer": {"type": "string"},
         "citations": {"type": "array", "items": {"type": "object", "required": ["handle", "quote"]}},
         "verification": {"type": "object", "required": ["ok", "claims"]},
-        "missing_parts": {"type": "array", "items": {"type": "string"}}
+        "missing_parts": {"type": "array", "items": {"type": "string"}},
+        "coverage": {
+          "type": "object",
+          "description": "Indexed passages shown for one named file. Extractive answers count only selectable quote text.",
+          "anyOf": [
+            {"required": ["status"], "properties": {"status": {"const": "unknown"}}},
+            {"required": ["document", "indexed_passages", "passages_shown", "passages_shown_in_full", "visible_passages", "all_indexed_text_shown", "abstract_only"]}
+          ],
+          "properties": {
+            "status": {"enum": ["full", "partial", "unknown"]},
+            "document": {"type": "string"},
+            "indexed_passages": {"type": "integer", "minimum": 0},
+            "passages_shown": {"type": "integer", "minimum": 0},
+            "passages_shown_in_full": {"type": "integer", "minimum": 0},
+            "visible_passages": {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["handle", "characters"],
+                "properties": {"handle": {"type": "string"}, "characters": {"type": "integer", "minimum": 0}}
+              }
+            },
+            "all_indexed_text_shown": {"type": "boolean"},
+            "abstract_only": {"type": "boolean"}
+          }
+        }
       }
     },
     "refs": {

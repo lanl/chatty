@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from itertools import zip_longest
@@ -22,7 +23,13 @@ from chatty.rag.answer import (
     answer_client,
     answer_window,
 )
-from chatty.rag.coverage import SOURCE_ONLY, included_sources
+from chatty.rag.coverage import (
+    SOURCE_ONLY,
+    DocumentCoverage,
+    compact_file,
+    file_mentions,
+    included_sources,
+)
 from chatty.rag.retrieval import (
     _parse_query,
     _score_text_match,
@@ -85,6 +92,9 @@ class _Paper:
     description: str
     identifiers: tuple[str, ...]
     passages: list[dict[str, Any]] = field(default_factory=list)
+    aliases: set[str] = field(default_factory=set)
+    complete: bool = False
+    coverage: DocumentCoverage | None = None
 
     @classmethod
     def from_record(cls, record: dict[str, Any], handle: str) -> _Paper:
@@ -94,7 +104,7 @@ class _Paper:
         return cls(handle, record["title"], record["abstract"], tuple(n for n in names if n))
 
     def mentions(self, part: str) -> Iterator[tuple[int, int]]:
-        for name in self.identifiers:
+        for name in (*self.identifiers, *self.aliases):
             pattern = re.escape(name)
             if name.startswith("PMID:"):
                 value = re.escape(name[5:])
@@ -135,7 +145,10 @@ def _named_reports(papers: list[_Paper], part: str, *, include_titles: bool = Fa
             i not in identified
             and title
             and titles.count(title) == 1
-            and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", part.casefold())
+            and any(
+                not any(a <= match.start() and match.end() <= b for a, b in accepted)
+                for match in re.finditer(r"(?<!\w)" + re.escape(title) + r"(?!\w)", part, re.I)
+            )
         ):
             identified.append(i)
     return identified
@@ -147,10 +160,18 @@ class _SourceScope:
     required: set[int]
 
 
-def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> list[int] | None:
+def _source_allowlist(
+    papers: list[_Paper], directive: re.Match[str] | None, unresolved: set[str]
+) -> list[int] | None:
     if not directive:
         return None
     phrase = included_sources(directive)
+    # An ambiguous manual name must not fall back to a partial title match.
+    if any(
+        re.search(r"(?<![\w./-])" + re.escape(alias) + r"(?![\w/-]|\.\w)", phrase, re.I)
+        for alias in unresolved
+    ):
+        return []
     named = _named_reports(papers, phrase, include_titles=True)
     # "Using only baseline data" describes a method. When a source-like
     # reference is explicit but unavailable, retain the empty allowlist.
@@ -162,12 +183,14 @@ def _source_allowlist(papers: list[_Paper], directive: re.Match[str] | None) -> 
     return named if named or explicit_id else None
 
 
-def _source_scopes(papers: list[_Paper], question: str, parts: list[str]) -> list[_SourceScope]:
-    leading = _source_allowlist(papers, SOURCE_ONLY.match(question.strip()))
+def _source_scopes(
+    papers: list[_Paper], question: str, parts: list[str], unresolved: set[str]
+) -> list[_SourceScope]:
+    leading = _source_allowlist(papers, SOURCE_ONLY.match(question.strip()), unresolved)
     scopes = []
     for part in parts:
         directive = SOURCE_ONLY.search(part)
-        allowed = _source_allowlist(papers, directive)
+        allowed = _source_allowlist(papers, directive, unresolved)
         subject = part
         if allowed is not None and directive:
             subject = part[: directive.start()] + part[directive.end() :]
@@ -250,7 +273,9 @@ class _Prompt:
         raise AssertionError("Unreachable schema repair")
 
 
-def _catalog(config: Config, workspace: Path, question: str, mode: str) -> list[_Paper]:
+def _catalog(
+    config: Config, workspace: Path, question: str, mode: str, max_chars: int
+) -> tuple[list[_Paper], set[str]]:
     limit = min(config.rag_top_papers, 12)
     retrieved = retrieve_passages(
         workspace,
@@ -289,7 +314,33 @@ def _catalog(config: Config, workspace: Path, question: str, mode: str) -> list[
     for hit in passages:
         if hit["paper_id"] in ordered and hit.get("evidence_handle"):
             ordered[hit["paper_id"]].passages.append(hit)
-    return list(ordered.values())[:limit]
+    # A file named by the caller may not contain any query terms. Resolve it
+    # independently of discovery, including basename ambiguity outside the shortlist.
+    named: dict[int, _Paper] = {}
+    mentions = file_mentions(question, metadata + passages)
+    counts = Counter(alias for aliases in mentions.values() for alias in aliases)
+    unresolved = {alias for alias, count in counts.items() if count > 1}
+    for name, aliases in mentions.items():
+        aliases = aliases - unresolved
+        if not aliases:
+            continue
+        resolved = compact_file(workspace, name, max_chars)
+        if resolved is None:
+            unresolved.update(aliases)
+            continue
+        record, whole = resolved.record, resolved.passages
+        pid = record["paper_id"]
+        paper = named.get(pid) or ordered.get(pid) or _Paper.from_record(record, record["handle"])
+        paper.aliases.update(aliases)
+        paper.coverage = resolved.coverage
+        if whole is not None:
+            paper.passages = whole
+            paper.complete = True
+        named[pid] = paper
+    catalog = list(named.values()) + [
+        paper for pid, paper in list(ordered.items())[:limit] if pid not in named
+    ]
+    return catalog, unresolved
 
 
 def _units(handle: str, text: str) -> Iterator[Claim]:
@@ -319,22 +370,34 @@ def _units(handle: str, text: str) -> Iterator[Claim]:
                 yield Claim(handle=handle, quote=sentence)
 
 
-def _excerpts(workspace: Path, paper: _Paper, query: str, limit: int) -> list[Claim]:
+def _excerpts(workspace: Path, paper: _Paper, query: str, limit: int | None) -> list[Claim]:
     phrases, terms = _parse_query(query)
     ranked = []
     seen = set()
-    scoped = search_within_paper(
-        workspace, paper.handle, query, limit, allow_opening=not paper.passages
-    )
+    scoped = []
+    if limit is not None:
+        scoped = search_within_paper(
+            workspace, paper.handle, query, limit, allow_opening=not paper.passages
+        )
     wants_fraction = re.search(r"\b(?:out of|fraction|ratio|numerator|denominator)\b", query, re.I)
     for hit in [*scoped, *paper.passages]:
         if not (handle := hit.get("evidence_handle")):
             continue
-        for claim in _units(handle, hit["text"]):
+        units = list(_units(handle, hit["text"]))
+        if paper.coverage:
+            # Count the quote text needed to cover this passage before ranking
+            # or deduplication. A repeated sentence cannot stand for two copies.
+            # Table cells omit some markup and labels, so stay conservative.
+            content = "".join(hit["text"].split())
+            quotes = "".join(c.quote for c in units)
+            complete = not hit.get("text_truncated") and "".join(quotes.split()) == content
+            paper.coverage.lengths[handle] = len(quotes) if complete else -1
+        for claim in units:
             key = (claim.quote, claim.table_row, claim.table_column)
-            if key in seen:
+            identity = (handle if paper.complete else None, key)
+            if identity in seen:
                 continue
-            seen.add(key)
+            seen.add(identity)
             content = " ".join(v for v in key if v)
             score = _score_text_match(content, phrases, terms)
             # When the question asks for a fraction, give a matching excerpt
@@ -405,17 +468,22 @@ async def _choose_papers(
             shown.add(number)
         else:
             descriptions.pop()
-    if not shown:
-        return [[] for _ in parts]
-    scopes = (await prompt.read(client, request, _Selection)).selections
+    scopes = (
+        (await prompt.read(client, request, _Selection)).selections
+        if shown
+        else [[] for _ in parts]
+    )
     if len(scopes) != len(parts) or any(
         len(ids) != len(set(ids)) or set(ids) - shown for ids in scopes
     ):
         raise _invalid("Choose only displayed paper IDs for each question part.")
+    # The caller can identify a file even if a crowded catalog omitted its
+    # preview. Only the model's own choices must come from the displayed catalog.
+    available = shown | {i for i, paper in enumerate(papers, 1) if paper.aliases}
     for index, constraint in enumerate(requirements):
         if constraint.allowed is not None:
-            scopes[index] = [n for n in constraint.allowed if n in shown]
-            if not constraint.required <= shown:
+            scopes[index] = [n for n in constraint.allowed if n in available]
+            if not constraint.required <= available:
                 scopes[index] = []
     return scopes
 
@@ -450,7 +518,9 @@ def _choices(
     for part, scope in zip(parts, scopes, strict=True):
         for index in scope:
             paper = papers[index - 1]
-            ranked = _excerpts(workspace, paper, part, limit)
+            # Discovery limits apply to ranked hits. A compact named file can
+            # offer every unit subject to the actual character and token checks below.
+            ranked = _excerpts(workspace, paper, part, None if paper.complete else limit)
             pools.append([(index, claim) for claim in ranked])
     entries: dict[int, dict[str, Any]] = {}
     seen = set()
@@ -474,7 +544,13 @@ def _choices(
                 if cost > max_chars:
                     continue
                 title = paper.title[: min(180, max_chars - cost)]
-                description = paper.description[: min(240, max_chars - cost - len(title))]
+                # A catalog abstract can repeat the first page and displace
+                # selectable text from a later page of a compact file.
+                description = (
+                    ""
+                    if paper.complete
+                    else paper.description[: min(240, max_chars - cost - len(title))]
+                )
                 entry = {
                     "paper": index,
                     "title": title,
@@ -497,8 +573,29 @@ def _choices(
     return request, options
 
 
+def _coverage(
+    document: DocumentCoverage | None, options: dict[int, tuple[int, Claim]]
+) -> dict[str, Any]:
+    if document is None:
+        return {"status": "unknown"}
+    # Options contains only the numbered excerpts in the accepted selection
+    # request. A preview, a rejected candidate or a repeated part adds nothing.
+    visible: Counter[str] = Counter()
+    for _, claim in options.values():
+        visible[claim.handle] += len(claim.quote)
+    report = document.report(visible)
+    status = "full" if report["all_indexed_text_shown"] else "partial"
+    report["status"] = status if document.indexed else "unknown"
+    return report
+
+
 def _result(
-    config: Config, corpus: str | None, workspace: Path, parts: list[str], chosen: list[list[Claim]]
+    config: Config,
+    corpus: str | None,
+    workspace: Path,
+    parts: list[str],
+    chosen: list[list[Claim]],
+    coverage: dict[str, Any],
 ) -> dict[str, Any]:
     claims = [claim for group in chosen for claim in group]
     checks = iter(verify_claims(workspace, claims)["claims"] if claims else [])
@@ -520,12 +617,22 @@ def _result(
         rows.append({"part": part, "citations": numbers})
     if missing:
         lines[:0] = [f"Insufficient evidence for: {part}" for part in missing]
+        if coverage["status"] == "unknown":
+            lines.append("Indexed document coverage is unknown.")
+        else:
+            scope = " (abstract only)" if coverage["abstract_only"] else ""
+            lines.append(
+                f"Selectable excerpts covered {coverage['passages_shown_in_full']} of "
+                f"{coverage['indexed_passages']} indexed passages in full for "
+                f"{coverage['document']}{scope}."
+            )
     return {
         "corpus": corpus,
         "model": config.model,
         "ok": not missing,
         "answer": "\n".join(lines),
         "parts": rows,
+        "coverage": coverage,
         "missing_parts": missing,
         "citations": citations,
         "verification": {
@@ -547,12 +654,14 @@ async def ask_extractive(
         )
     parts = _question_parts(question)
     chosen: list[list[Claim]] = [[] for _ in parts]
-    papers = _catalog(config, workspace, question, mode)
+    papers, unresolved = _catalog(config, workspace, question, mode, max_chars)
+    documents = [p.coverage for p in papers if p.coverage is not None]
+    document = documents[0] if len(documents) == 1 and not unresolved else None
     if not papers:
-        return _result(config, corpus, workspace, parts, chosen)
+        return _result(config, corpus, workspace, parts, chosen, _coverage(document, {}))
     async with answer_client(config) as client:
         window = await answer_window(client, config)
-        requirements = _source_scopes(papers, question, parts)
+        requirements = _source_scopes(papers, question, parts, unresolved)
         scopes = await _choose_papers(
             client,
             _Prompt(config, window, _PAPERS, _Selection),
@@ -568,7 +677,7 @@ async def ask_extractive(
             prompt, workspace, papers, scopes, question, parts, max_chars, config.rag_top_chunks
         )
         if not options:
-            return _result(config, corpus, workspace, parts, chosen)
+            return _result(config, corpus, workspace, parts, chosen, _coverage(document, {}))
         selected = (await prompt.read(client, request, _Selection)).selections
         if len(selected) != len(parts) or any(
             len(ids) != len(set(ids))
@@ -610,4 +719,4 @@ async def ask_extractive(
                 ):
                     parts.append(label)
                     chosen.append([])
-        return _result(config, corpus, workspace, parts, chosen)
+        return _result(config, corpus, workspace, parts, chosen, _coverage(document, options))
