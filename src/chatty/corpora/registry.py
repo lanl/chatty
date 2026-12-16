@@ -339,7 +339,10 @@ def _matches_directory_name(entry: Path, manifest_name: object) -> bool:
         # the directory's name. Search access suffices for a known path.
         import fcntl
 
-        fd = os.open(entry, getattr(os, "O_SEARCH", os.O_EVTONLY))
+        # Darwin's <sys/fcntl.h> defines O_SEARCH as O_EXEC | O_DIRECTORY.
+        # Python built against an older SDK may omit both O_SEARCH and O_EXEC.
+        search = getattr(os, "O_SEARCH", 0x40000000 | os.O_DIRECTORY)
+        fd = os.open(entry, search)
         try:
             path = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
             return os.fsdecode(os.path.basename(path.partition(b"\0")[0])) == entry.name

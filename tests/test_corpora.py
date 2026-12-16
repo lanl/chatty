@@ -948,13 +948,19 @@ class TestReviewRegressions:
             assert registry.list_corpora(only=["alpha"]) == []
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Requires POSIX search permissions")
-    def test_search_only_corpus_directory(self, tmp_path: Path) -> None:
+    def test_search_only_corpus_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         registry = CorpusRegistry(tmp_path)
         corpus = registry.create("alpha").path
         mode = corpus.stat().st_mode
         try:
             corpus.chmod(0o100)
             assert registry.get("alpha").path == corpus
+            if sys.platform == "darwin":
+                # Some Python builds omit the flag even on recent macOS.
+                monkeypatch.delattr(os, "O_SEARCH", raising=False)
+                assert registry.get("alpha").path == corpus
         finally:
             corpus.chmod(mode)
 
