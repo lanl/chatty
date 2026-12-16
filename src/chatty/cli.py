@@ -32,7 +32,7 @@ from chatty.cli_json import (
     versioned,
 )
 from chatty.config import ConfigWithSources, format_config_with_sources, load_config
-from chatty.corpora import CorpusMode, CorpusRegistry, resolve_workspace
+from chatty.corpora import CorpusMode, CorpusRegistry, resolve_workspace, validate_corpus_name
 from chatty.diagnostics import (
     check_models,
     doctor_result_to_dict,
@@ -270,6 +270,11 @@ def mcp(
 
 @app.command()
 def skill(
+    shell_hint: Annotated[
+        bool,
+        typer.Option("--shell-hint", help="Print a search example for a shell tool description."),
+    ] = False,
+    corpus: Annotated[str | None, typer.Option(help="Corpus name for --shell-hint.")] = None,
     mode: Annotated[
         CorpusMode | None, typer.Option(help="Print the guidance for this corpus mode.")
     ] = None,
@@ -284,7 +289,23 @@ def skill(
         typer.Option(help="Compare a saved guide or recipe directory with this installation."),
     ] = None,
 ) -> None:
-    """Print, export or check the installed guide or recipe menu."""
+    """Print a shell hint, or print, export or check the installed guide or recipe menu."""
+    if shell_hint or corpus is not None:
+        if not shell_hint or corpus is None:
+            raise typer.BadParameter("Use --shell-hint and --corpus NAME together.")
+        if recipes or mode is not None or out is not None or check is not None:
+            raise typer.BadParameter(
+                "Use --shell-hint without --mode, --recipes, --out or --check."
+            )
+        try:
+            name = validate_corpus_name(corpus)
+        except StructuredCLIError as exc:
+            raise typer.BadParameter(exc.message, param_hint="--corpus") from exc
+        typer.echo(
+            "To search these documents, run the following command. Replace SEARCH_TERMS with words from the question.\n"
+            f'chatty retrieve "SEARCH_TERMS" --corpus {name} --mode exact --limit 1 --max-chars 1400 --json'
+        )
+        return
     if recipes and mode is not None:
         raise typer.BadParameter("Select either --mode or --recipes.")
     if check is not None and out is not None:

@@ -4,7 +4,7 @@ Build a searchable corpus from papers, PDFs, Markdown or plain text. Retrieve pa
 
 Desktop chat clients can search a named corpus and reopen its cited passages through the optional `chatty mcp` stdio server. [Claude Desktop setup](docs/laptop-quickstart.md#use-a-named-corpus-in-claude-desktop)
 
-If your agent has only a shell, include a short search command with the corpus name in its shell tool description. [Example and first-command results](benchmarks/example-checks/README.md#help-a-shell-agent-find-chatty)
+If your agent has only a shell, [add a short search example to its tool description](#shell-tool-example). [First-command results](benchmarks/example-checks/README.md#help-a-shell-agent-find-chatty)
 
 For measured agent performance, see the results for corpus building, CLI discovery, MCP search, source inspection and verified answers. Each study identifies the models and Chatty build it tested. [Agent benchmark results by workflow](benchmarks/README.md#results-by-workflow)
 
@@ -536,6 +536,29 @@ Starting with Chatty 0.7.0, `chatty corpus create` places an `AGENTS.md` in the 
 Run `chatty skill --recipes` for the [recipe menu](docs/recipes/SKILL.md). Export the complete offline library with `chatty skill --recipes --out ~/.agents/skills/chatty-recipes`. Choose a new directory to preserve existing guides. Use `chatty skill --recipes --check DIR` to check a saved library. These options require a build that lists them in `chatty skill --help`.
 
 Run `chatty skill` to print the agent guide for your installed version, or write it to a skill directory with `chatty skill --out ~/.claude/skills/chatty-corpus/SKILL.md`. Laptop suite 2026.12.3 lacks this command. For that release, read the [bundled guide](https://github.com/lanl/chatty/blob/laptop-2026.12.3/docs/agent-skill/SKILL.md).
+
+#### Shell tool example
+
+Run `chatty skill --shell-hint --corpus demo` with your corpus name to get a single
+bounded search command. It validates the name and prints the hint without opening
+the corpus or writing any files. Give the agent access to the same corpus registry.
+
+In a Python host using the Chat Completions tools format, append the hint to the
+existing shell function description before sending the tools to the model.
+
+```python
+import subprocess
+
+hint = subprocess.check_output(
+    ["chatty", "skill", "--shell-hint", "--corpus", "demo"], text=True
+).strip()
+shell = next(tool["function"] for tool in tools if tool["function"]["name"] == "shell")
+shell["description"] += "\n" + hint
+```
+
+If the client fixes its shell description, paste the output into its project
+instructions or your question. The example asks for one passage. Refine the
+terms or follow the evidence handle with `chatty context` to check nearby text.
 
 With `chatty retrieve --mode exact --json`, `total_matches` counts every matching passage. Pass `next_offset` as `--offset` until it is null. Semantic and hybrid searches return ranked shortlists.
 

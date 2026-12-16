@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -86,6 +87,52 @@ class TestChattyHelp:
         )
         for command in ("chatty retrieve", "chatty ask", "chatty skill"):
             assert command in visible
+
+    def test_shell_hint_retrieves_from_another_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        name = "my.demo-1"
+        created = runner.invoke(app, ["corpus", "create", name, "--example", "--json"])
+        assert created.exit_code == 0, created.output
+        elsewhere = tmp_path / "other directory"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        hint = runner.invoke(app, ["skill", "--shell-hint", "--corpus", name])
+        assert hint.exit_code == 0, hint.output
+        instruction, command = hint.stdout.strip().splitlines()
+        assert "Replace SEARCH_TERMS" in instruction
+        assert command == (
+            f'chatty retrieve "SEARCH_TERMS" --corpus {name} --mode exact '
+            "--limit 1 --max-chars 1400 --json"
+        )
+        args = shlex.split(command.replace("SEARCH_TERMS", "Black Beauties"))
+        result = runner.invoke(app, args[1:])
+        assert result.exit_code == 0, result.output
+        (hit,) = json.loads(result.stdout)["results"]
+        assert hit["evidence_handle"] and "hotplates" in hit["text"]
+        assert not list(elsewhere.iterdir())
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["--shell-hint"],
+            ["--corpus", "demo"],
+            ["--shell-hint", "--corpus", "a;echo"],
+            *[
+                ["--shell-hint", "--corpus", "demo", *extra]
+                for extra in (
+                    ["--out", "guide"],
+                    ["--check", "guide"],
+                    ["--mode", "research"],
+                    ["--recipes"],
+                )
+            ],
+        ],
+    )
+    def test_shell_hint_rejects_invalid_combinations(self, args: list[str]) -> None:
+        result = runner.invoke(app, ["skill", *args])
+        assert result.exit_code == 2
+        assert not Path("guide").exists()
 
     def test_skill_reports_unwritable_destination(self, tmp_path: Path) -> None:
         parent = tmp_path / "file"
