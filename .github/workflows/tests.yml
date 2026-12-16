@@ -42,16 +42,20 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
 
-      - name: Install RAG using the README command
+      - name: Install RAG using the retrieval guide
         if: matrix.os == 'macos-latest' && matrix.python == '3.13'
         env:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/chatty-rag
         shell: bash
         run: |
           read -r -a install_command < <(awk '
-            /^### Installing RAG Dependencies$/ { rag = 1 }
+            /^#+ Installing RAG Dependencies$/ { rag = 1; next }
+            rag && /^#/ { exit }
             rag && /^uv sync/ { print; exit }
-          ' README.md)
+          ' docs/retrieval.md) || {
+            echo "::error file=docs/retrieval.md::Missing RAG installation command"
+            exit 1
+          }
           "${install_command[@]}"
           "$UV_PROJECT_ENVIRONMENT/bin/python" - <<'PY'
           import sys
