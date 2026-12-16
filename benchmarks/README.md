@@ -6,6 +6,8 @@ Subsequent development checks exercised fixes for the model and interface failur
 
 On the public two-document example, we checked how a shell tool description affects the first command a model requests. A separate check covered extractive answers and quotations. [December 14 example checks](example-checks/)
 
+In the [December 15 MCP import study](registrations/2026-12-15-mcp-import/results.md), one of four authorized builds completed with the revised preview. All four attempts with the earlier preview stopped before confirmation.
+
 ## Results by workflow
 
 The latest agent-readiness benchmark ran **108 trials on the released laptop suite 2026.12.5** (Chatty 0.7.0, Linux ARM64). Each model received the same six familiar questions twice per interface using an operator-built index of seven documents. A verified final required a complete source-supported answer or a justified abstention. [Three-model study and per-task results](series/2026-12-10-three-model-readiness/)
