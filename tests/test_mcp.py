@@ -357,11 +357,12 @@ def test_ask_pipe_measures_utf8_and_preserves_essential_fields(
     }
     emit_mcp_ask(report)
     size = len(capsysbinary.readouterr().out)
-    report["answer"] += "a" * (65536 - size)
+    answer_at_limit = "温" + "a" * (65536 - size)
+    report["answer"] = answer_at_limit
     emit_mcp_ask(report)
     at_limit = capsysbinary.readouterr().out
     assert len(at_limit) == 65536 and json.loads(at_limit) == versioned(report)
-    report["answer"] += "é"
+    report["answer"] = answer_at_limit + "é"
     emit_mcp_ask(report)
     compact = json.loads(capsysbinary.readouterr().out)
     assert compact.pop("coverage") == {"visible_passages": [], "visible_passages_omitted": True}
