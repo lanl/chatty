@@ -499,6 +499,21 @@ def test_verify_rejects_a_value_cropped_from_its_bound_or_uncertainty(
     assert json.loads(response.stdout)["claims"][0]["supported"] is supported
 
 
+@pytest.mark.parametrize("bound", [">", ">="])
+def test_verify_preserves_the_charge_before_a_bound(bound: str) -> None:
+    workspace = _seed_corpus("water")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute(
+            "UPDATE chunks SET text=? WHERE id=300", (f"Water analysis: Cl−{bound}10 mg/L.",)
+        )
+        db.commit()
+    args = ["verify", "paper:3#chunk:0", "--corpus", "water", "--json", "--quote"]
+    quote = f"{bound}10 mg/L"
+    for fragment, condition, code in [(quote, "Cl−", 0), ("Cl−", quote, 0), ("Cl−", "10 mg/L", 7)]:
+        result = runner.invoke(app, [*args, fragment, "--condition", condition])
+        assert result.exit_code == code, result.output
+
+
 def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> None:
     _seed_corpus("gauges", with_faiss=False)
     path = tmp_path / "bad.jsonl"

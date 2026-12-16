@@ -92,9 +92,6 @@ def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
         elif text.startswith("+/-", i):
             end = i + 3
             part = "±"
-        elif text.startswith("−>", i):
-            # Do not turn a charge before a bound (Cl−>10) into an ASCII arrow.
-            part = "−"
         else:
             while end < len(text) and unicodedata.combining(text[end]):
                 end += 1
@@ -121,7 +118,13 @@ def _ends_in_measurement(text: str, end: int, number_ends: list[int]) -> bool:
 
 
 def _positions(
-    text: str, quote: str, *, unit_only: bool = False, unit_claim: bool = False
+    text: str,
+    quote: str,
+    *,
+    unit_only: bool = False,
+    unit_claim: bool = False,
+    source: str = "",
+    offsets: list[tuple[int, int]] | None = None,
 ) -> Iterator[int]:
     """Exclude fragments of words, numeric tokens and units."""
     numbers = list(_NUMBER.finditer(text))
@@ -135,6 +138,13 @@ def _positions(
         before, after = text[left - 1 : left] if left else "", text[end : end + 1]
         prefix = text[:left].rstrip()
         suffix = text[end:].lstrip()
+        # Normalization maps a minus to a hyphen. Consult the original
+        # character so the charge in "Cl−>10" cannot create an ASCII arrow.
+        charge_before_bound = (
+            prefix.endswith("->")
+            and offsets is not None
+            and source[offsets[len(prefix) - 2][0]] == "−"
+        )
         if not (
             left in protected
             or end in protected
@@ -142,7 +152,10 @@ def _positions(
             # even when the same negative number appears elsewhere.
             or _RANGE_DASH.match(text, left)
             # A bound like "> 10 µM" or the error in "0.6 ± 0.2 µM" is not the measured value.
-            or ((core[0].isdigit() or core[0] in "+-.,") and _QUALIFIER_AT_END.search(prefix))
+            or (
+                (core[0].isdigit() or core[0] in "+-.,")
+                and (charge_before_bound or _QUALIFIER_AT_END.search(prefix))
+            )
             or (core[0] in "=＝" and prefix.endswith(("<", ">", "＜", "＞")))
             or (before.isalnum() and core[0].isalnum() and not (unit_only and left in number_ends))
             or (
@@ -179,7 +192,9 @@ def _spans(
     source: str, quote: str, normalized_quote: str, *, unit_claim: bool
 ) -> Iterator[tuple[str, list[int]]]:
     normalized, offsets = _normalize(source)
-    for at in _positions(normalized, normalized_quote, unit_claim=unit_claim):
+    for at in _positions(
+        normalized, normalized_quote, unit_claim=unit_claim, source=source, offsets=offsets
+    ):
         start, end = offsets[at][0], offsets[at + len(normalized_quote) - 1][1]
         original = source[start:end]
         literal = original.find(quote)
@@ -390,14 +405,17 @@ def _conditions(
             min(2**63 - 1, ordinal + 1) if ordinal >= 0 else ordinal,
         ),
     )
-    texts = [(row["ord"], _normalize(row["text"])[0]) for row in nearby]
+    texts = [(row["ord"], row["text"], *_normalize(row["text"])) for row in nearby]
     return [
         {
             "condition": c,
             "chunk_ords": [
                 n
-                for n, t in texts
-                if next(_positions(t, _normalize(c)[0].strip()), None) is not None
+                for n, source, t, offsets in texts
+                if next(
+                    _positions(t, _normalize(c)[0].strip(), source=source, offsets=offsets), None
+                )
+                is not None
             ],
         }
         for c in conditions
