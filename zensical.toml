@@ -1,0 +1,57 @@
+[project]
+site_name = "Chatty Suite"
+site_url = "https://lanl.github.io/chatty/"
+site_description = "Collect, index, search, and explore scientific literature and other documents with verifiable citations."
+repo_url = "https://github.com/lanl/chatty"
+repo_name = "lanl/chatty"
+site_dir = "build/site"
+exclude_docs = """
+adr/
+ARCHITECTURE.md
+DEVELOPER_GUIDE.md
+agent-benchmark-v1.md
+recipes/TEMPLATE.md
+"""
+extra_css = ["assets/suite.css"]
+nav = [
+  { "Overview" = "index.md" },
+  { "Getting started" = [
+    { "Install Chatty Suite" = "install.md" },
+    { "Find your first passage" = "laptop-quickstart.md" },
+    { "Configure Chatty" = "configuration.md" },
+  ] },
+  { "Using the suite" = [
+    { "Collect papers" = "collect.md" },
+    { "Search and cite" = "retrieval.md" },
+    { "Chatty TUI" = "terminal.md" },
+    { "Use LitKit directly" = "litkit.md" },
+  ] },
+  { "For AI agents" = [
+    { "Shell and MCP" = "agents.md" },
+    { "Corpus guide" = "agent-skill/SKILL.md" },
+    { "Recipes" = "recipes/SKILL.md" },
+    { "Build a collection" = "recipes/build-corpus.md" },
+    { "Take a census" = "recipes/census.md" },
+    { "Check references" = "recipes/reference-check.md" },
+    { "Weigh a claim" = "recipes/for-and-against.md" },
+  ] },
+  { "Deployment and releases" = [
+    { "Linux, HPC and source" = "deployment.md" },
+    { "Releases and benchmarks" = "releases.md" },
+  ] },
+]
+
+[project.theme]
+logo = "assets/chatty-suite.svg"
+favicon = "assets/chatty-suite.svg"
+font = false
+features = ["content.code.copy", "navigation.footer", "navigation.sections", "search.highlight"]
+
+[project.markdown_extensions]
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.highlight = {}
+pymdownx.superfences = {}
+pymdownx.snippets = { base_path = ["."], check_paths = true, url_download = false }

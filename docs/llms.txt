@@ -1,0 +1,18 @@
+# Chatty Suite
+
+> Collect, index, search, and explore scientific literature and other documents with verifiable citations. Run `chatty skill` for your installed version.
+
+## Start here
+
+- [Install the suite](https://github.com/lanl/chatty#installation)
+- [Try an offline search](https://raw.githubusercontent.com/lanl/chatty/main/docs/laptop-quickstart.md)
+- [Corpus guide and suite exit statuses](https://raw.githubusercontent.com/lanl/chatty/main/docs/agent-skill/SKILL.md)
+- [Recipes](https://raw.githubusercontent.com/lanl/chatty/main/docs/recipes/SKILL.md)
+
+## Tools
+
+- [Chatty CLI and citation checks](https://raw.githubusercontent.com/lanl/chatty/main/docs/retrieval.md)
+- [JSON response schema](https://raw.githubusercontent.com/lanl/chatty/main/src/chatty/response-v1.schema.json)
+- [text-fetch](https://raw.githubusercontent.com/lanl/text-fetch/main/README.md)
+- [LitKit](https://raw.githubusercontent.com/lanl/litkit/main/README.md)
+- [Agent benchmarks](https://raw.githubusercontent.com/lanl/chatty/main/benchmarks/README.md)
