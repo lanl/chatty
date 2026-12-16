@@ -312,22 +312,22 @@ def _repair_conditions(original: CitedStatement, fix: CitedStatement) -> list[st
     for condition in original.conditions:
         label, sep, value = condition.partition("=")
         prose = f"{label.strip()} of {value.strip()}"
-        # Verification can find conditions in neighboring passages. For a
-        # rewrite, require a single visible phrase such as "12 W at a wind
-        # speed of 6 m/s" so another reading cannot supply the condition.
+        # Conditions can be verified in neighboring passages. Only relax an
+        # equation for a verbatim statement with one reading. Require the
+        # introductory words and final period so a cropped quote cannot drop
+        # a sign, an uncertainty marker or the end of a compound unit.
         if (
             sep
             and label.strip()
             and value.strip()
             and original.value is not None
             and original.unit
+            and original.statement.strip() == fix.quote.strip()
             and any(
                 wording in fix.conditions
-                and re.search(
-                    r"(?<![\w.,+−-])"
-                    + re.escape(f"{original.value} {original.unit} {wording}")
-                    + r"(?=[.,;:!?]?(?:\s|$))",
-                    fix.quote,
+                and re.fullmatch(
+                    r"(?:[^\W\d_]+ )+" + re.escape(f"{original.value} {original.unit} {wording}."),
+                    fix.quote.strip(),
                 )
                 for wording in (f"at {prose}", f"at a {prose}", f"at an {prose}", f"at the {prose}")
             )

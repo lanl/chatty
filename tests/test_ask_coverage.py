@@ -86,6 +86,42 @@ def test_repair_cannot_borrow_or_discard_a_measurement_condition(
         assert not report["verification"]["ok"]
 
 
+@pytest.mark.parametrize(
+    ("reading", "rate", "crop"),
+    [
+        ("12 W at a flow rate of 8 liters. It reads − 12 W", "6 liters", False),
+        ("120 ± 12 W", "6 liters", False),
+        ("120 ± 12 W", "6 liters", True),
+        ("12 W", "6 liters per minute", False),
+        ("12 W", "6 liters per minute", True),
+    ],
+)
+def test_condition_rewrite_cannot_change_a_sign_uncertainty_or_unit(
+    workspace: Path, reading: str, rate: str, crop: bool
+) -> None:
+    source = f"The meter reads {reading} at a flow rate of {rate}."
+    with sqlite3.connect(workspace) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=2", (source,))
+    claim = {
+        "statement": "The meter reads 12 W at a flow rate of 6 liters.",
+        "handle": "S1",
+        "quote": "12 W at a flow rate of 6 liters" if crop else source,
+        "value": 12,
+        "unit": "W",
+    }
+    replies = []
+    for condition in ("flow rate = 6 liters", "at a flow rate of 6 liters"):
+        content = json.dumps({"claims": [{**claim, "conditions": [condition]}]})
+        replies.append(httpx.Response(200, json={"choices": [{"message": {"content": content}}]}))
+    with respx.mock() as router:
+        router.post("https://model.test/v1/chat/completions").mock(side_effect=replies)
+        result = CliRunner().invoke(
+            app, ["ask", "What does the meter read?", "--mode", "exact", "--json"]
+        )
+    assert result.exit_code == 7, result.output
+    assert json.loads(result.stdout)["repair"]["status"] == "unresolved"
+
+
 @pytest.mark.parametrize("expect_answer", [True, False])
 @pytest.mark.usefixtures("workspace")
 def test_named_manual_reaches_last_page(expect_answer: bool) -> None:
