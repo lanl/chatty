@@ -336,10 +336,10 @@ def _matches_directory_name(entry: Path, manifest_name: object) -> bool:
     """Check the stored spelling without requiring a listing of the registry."""
     if sys.platform == "darwin":
         # realpath preserves the caller's case on APFS. Ask the kernel for
-        # the directory's name, without requiring read access to its parent.
+        # the directory's name. Search access suffices for a known path.
         import fcntl
 
-        fd = os.open(entry, os.O_EVTONLY)
+        fd = os.open(entry, getattr(os, "O_SEARCH", os.O_EVTONLY))
         try:
             path = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
             return os.fsdecode(os.path.basename(path.partition(b"\0")[0])) == entry.name
@@ -610,13 +610,17 @@ class CorpusRegistry:
         return sorted(records.values(), key=lambda r: r.name.lower())
 
     def _unknown_name(self, name: str) -> CorpusNotFoundError:
+        # A search-only registry permits direct lookups but no suggestions.
+        matches: list[str] = []
+        with suppress(PermissionError):
+            matches = close_names(name, (record.name for record in self.list_corpora()))
         return CorpusNotFoundError(
             f"Corpus {name!r} not found. Run `chatty corpus list` to see available corpora. "
             f"To build a new corpus from local files, run `chatty corpus create {name} "
             "--from-folder FOLDER`. Use the directory containing "
             "the files for FOLDER.",
             corpus=name,
-            close_matches=close_names(name, (record.name for record in self.list_corpora())),
+            close_matches=matches,
         )
 
     def _is_managed(self, name: str) -> bool:

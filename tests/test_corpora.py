@@ -937,6 +937,27 @@ class TestReviewRegressions:
         ):
             assert registry.get("known").path == record.path
 
+    def test_renamed_corpus_without_directory_listing(self, tmp_path: Path) -> None:
+        registry = CorpusRegistry(tmp_path)
+        registry.create("alpha").path.rename(tmp_path / "ALPHA")
+        with patch.object(Path, "iterdir", side_effect=PermissionError):
+            with pytest.raises(CorpusError) as error:
+                registry.get("alpha")
+            assert error.value.code == "not_found"
+            assert error.value.details["close_matches"] == []
+            assert registry.list_corpora(only=["alpha"]) == []
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Requires POSIX search permissions")
+    def test_search_only_corpus_directory(self, tmp_path: Path) -> None:
+        registry = CorpusRegistry(tmp_path)
+        corpus = registry.create("alpha").path
+        mode = corpus.stat().st_mode
+        try:
+            corpus.chmod(0o100)
+            assert registry.get("alpha").path == corpus
+        finally:
+            corpus.chmod(mode)
+
     def test_case_only_manual_rename_invalidates_the_old_name(self, tmp_path: Path) -> None:
         registry = CorpusRegistry(tmp_path)
         original = registry.create("alpha").path
