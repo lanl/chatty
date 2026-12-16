@@ -450,6 +450,44 @@ def test_verify_reads_the_upper_bound_of_a_hyphenated_range_as_written(
     assert json.loads(response.stdout)["claims"][0]["supported"] is supported
 
 
+@pytest.mark.parametrize(
+    ("text", "quote", "value", "unit", "supported"),
+    [
+        ("IC50 > 10 µM in all lines.", "10 µM", "10", "µM", False),
+        ("IC50 > 10 µM in all lines.", "IC50 > 10 µM", "10", "µM", True),
+        ("Levels >3 mg/L at 12 weeks.", "3 mg/L at 12 weeks", "3", "mg/L", False),
+        ("Doses of ≤ 2 mg/kg were excluded.", "2 mg/kg", "2", "mg/kg", False),
+        ("Doses of <= 2 mg/kg were excluded.", "2 mg/kg", "2", "mg/kg", False),
+        ("Kd = 0.6 ± 0.2 µM here.", "0.2 µM", "0.2", "µM", False),
+        ("Kd = 0.6 +/- 0.2 µM here.", "0.2 µM", "0.2", "µM", False),
+        ("Kd = 0.6 ± 0.2 µM here.", "0.6 ± 0.2 µM", "0.6", "µM", True),
+        ("The drift was <-5 mV.", "-5 mV", "-5", "mV", False),
+        ("The drift was 5 mV.", "5 mV", "5", "mV", True),
+        ("Doses >= 10 mg were excluded.", "= 10 mg", "10", "mg", False),
+        ("IC50 ≦ 10 µM in all lines.", "10 µM", "10", "µM", False),
+        ("IC50 ＞ 10 µM in all lines.", "10 µM", "10", "µM", False),
+        ("Dose > １０ mg daily.", "１０ mg", "１０", "mg", False),
+        ("Kd = 0.6 ∓ 0.2 µM here.", "0.2 µM", "0.2", "µM", False),
+        ("The dose was raised 5->10 mg in week 2.", "10 mg", "10", "mg", True),
+        ("The dose was raised 5 => 10 mg in week 2.", "10 mg", "10", "mg", True),
+        ("Held within ±2 °C of target.", "±2 °C", "2", "°C", True),
+    ],
+)
+def test_verify_rejects_a_value_cropped_from_its_bound_or_uncertainty(
+    text: str, quote: str, value: str, unit: str, supported: bool
+) -> None:
+    workspace = _seed_corpus("bounds")
+    with closing(sqlite3.connect(workspace / "sqlite/litkit.sqlite3")) as db:
+        db.execute("UPDATE chunks SET text=? WHERE id=300", (text,))
+        db.commit()
+    options = ["--quote", quote, f"--value={value}", "--unit", unit]
+    response = runner.invoke(
+        app, ["verify", "paper:3#chunk:0", *options, "--corpus", "bounds", "--json"]
+    )
+    assert response.exit_code == (0 if supported else 7), response.output
+    assert json.loads(response.stdout)["claims"][0]["supported"] is supported
+
+
 def test_verify_refuses_malformed_batch_and_wrong_location(tmp_path: Path) -> None:
     _seed_corpus("gauges", with_faiss=False)
     path = tmp_path / "bad.jsonl"
