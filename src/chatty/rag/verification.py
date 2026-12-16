@@ -73,8 +73,9 @@ _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
 _UNIT_OPERATORS = "/·⋅*^⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹"
 _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
-# "->" and "=>" are arrows, not bounds.
-_QUALIFIER_AT_END = re.compile(r"(?:(?<![-=])[<>＜＞]|[≤≥⩽⩾≦≧≲≳≪≫±∓])=?$")
+# Only > can finish an ASCII arrow (-> or =>). A minus may instead
+# belong to an ion before a bound, as in "Cl−<10 mg/L".
+_QUALIFIER_AT_END = re.compile(r"(?:(?<![-=])>|[<＜＞≤≥⩽⩾≦≧≲≳≪≫±∓])(?: ?[=＝])?$")
 
 
 def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
@@ -138,7 +139,7 @@ def _positions(
             # even when the same negative number appears elsewhere.
             or _RANGE_DASH.match(text, left)
             # A bound like "> 10 µM" or the error in "0.6 ± 0.2 µM" is not the measured value.
-            or ((core[0].isdigit() or core[0] in "+-.,=") and _QUALIFIER_AT_END.search(prefix))
+            or ((core[0].isdigit() or core[0] in "+-.,=＝") and _QUALIFIER_AT_END.search(prefix))
             or (before.isalnum() and core[0].isalnum() and not (unit_only and left in number_ends))
             or (
                 unit_only

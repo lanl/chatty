@@ -471,6 +471,11 @@ def test_verify_reads_the_upper_bound_of_a_hyphenated_range_as_written(
         ("The dose was raised 5->10 mg in week 2.", "10 mg", "10", "mg", True),
         ("The dose was raised 5 => 10 mg in week 2.", "10 mg", "10", "mg", True),
         ("Held within ±2 °C of target.", "±2 °C", "2", "°C", True),
+        ("Water analysis: Cl−<10 mg/L.", "10 mg/L", "10", "mg/L", False),
+        ("Water analysis: Cl−<10 mg/L.", "<10 mg/L", "10", "mg/L", True),
+        ("Doses > = 10 mg were excluded.", "10 mg", "10", "mg", False),
+        ("Doses ＞＝ 10 mg were excluded.", "10 mg", "10", "mg", False),
+        ("Doses ＞＝ 10 mg were excluded.", "＝ 10 mg", "10", "mg", False),
     ],
 )
 def test_verify_rejects_a_value_cropped_from_its_bound_or_uncertainty(
