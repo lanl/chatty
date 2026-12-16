@@ -75,7 +75,7 @@ _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
 # Only > can finish an ASCII arrow (-> or =>). A minus may instead
 # belong to an ion before a bound, as in "Cl−<10 mg/L".
-_QUALIFIER_AT_END = re.compile(r"(?:(?<![-=])>|[<＜＞≤≥⩽⩾≦≧≲≳≪≫±∓])(?: ?[=＝])?$")
+_QUALIFIER_AT_END = re.compile(r"(?:(?<![-=])>|[<＜＞≤≥⩽⩾≦≧≲≳≪≫±∓]|[<>＜＞] ?[=＝])$")
 
 
 def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
@@ -92,6 +92,9 @@ def _normalize(text: str) -> tuple[str, list[tuple[int, int]]]:
         elif text.startswith("+/-", i):
             end = i + 3
             part = "±"
+        elif text.startswith("−>", i):
+            # Do not turn a charge before a bound (Cl−>10) into an ASCII arrow.
+            part = "−"
         else:
             while end < len(text) and unicodedata.combining(text[end]):
                 end += 1
@@ -139,7 +142,8 @@ def _positions(
             # even when the same negative number appears elsewhere.
             or _RANGE_DASH.match(text, left)
             # A bound like "> 10 µM" or the error in "0.6 ± 0.2 µM" is not the measured value.
-            or ((core[0].isdigit() or core[0] in "+-.,=＝") and _QUALIFIER_AT_END.search(prefix))
+            or ((core[0].isdigit() or core[0] in "+-.,") and _QUALIFIER_AT_END.search(prefix))
+            or (core[0] in "=＝" and prefix.endswith(("<", ">", "＜", "＞")))
             or (before.isalnum() and core[0].isalnum() and not (unit_only and left in number_ends))
             or (
                 unit_only
