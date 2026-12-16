@@ -231,6 +231,11 @@ def start(
                     f"Index worker exited with status {process.returncode} before confirming the import."
                 )
             time.sleep(0.1)
+        if os.name != "nt":
+            # A long-lived caller must reap the supervisor without blocking
+            # the handoff. Otherwise its zombie keeps the process group alive
+            # even after the last writer exits.
+            Thread(target=process.wait, daemon=True).start()
         status: dict[str, Any] = json.loads(reply.read_bytes())
     if status.get("state") == "failed":
         if status.get("code") == "offline_mode":

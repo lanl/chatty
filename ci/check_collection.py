@@ -13,13 +13,39 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from text_fetch.europepmc import EuropePMCClient
 from typer.testing import CliRunner
 
 from chatty.cli import app
+from chatty.rag.background import read_job
+
+
+def wait_for_vectors(workspace: Path, stage: str, *, timeout: float = 240) -> None:
+    deadline = time.monotonic() + timeout
+    while True:
+        job = read_job(workspace)
+        if job.get("state") == "interrupted":
+            # The terminal write could have landed between reading the old
+            # record and observing the supervisor exit.
+            job = read_job(workspace)
+        state = job.get("state")
+        if state == "complete":
+            return
+        if state in ("failed", "interrupted") or time.monotonic() >= deadline:
+            if state not in ("importing", "building", "failed", "interrupted"):
+                state = "unknown"
+            progress = " ".join(
+                f"{key}={job[key]}"
+                for key in ("exact_ready", "papers", "chunks", "done", "total")
+                if isinstance(job.get(key), int)
+            )
+            reason = "stopped" if state in ("failed", "interrupted") else "timed out"
+            raise AssertionError(f"{stage} vector build {reason} (state={state} {progress})")
+        time.sleep(0.2)
 
 
 def check(root: Path) -> None:
+    from text_fetch.europepmc import EuropePMCClient
+
     cli = CliRunner()
     papers = {"PMC101": "Rain gauge calibration", "PMC102": "Precipitation records"}
     calls: Counter[str] = Counter()
@@ -133,15 +159,7 @@ def check(root: Path) -> None:
             assert run("retrieve", "gauge", "--mode", "exact", "--corpus", "weather")["results"]
             previous = calls.copy()
             assert run(*args, "--yes")["downloaded"] == 0 and calls == previous
-            deadline = time.monotonic() + 240
-            while time.monotonic() < deadline:
-                job = json.loads((workspace / "job_status.json").read_bytes())
-                if job["state"] in {"complete", "failed"}:
-                    assert job["state"] == "complete", job
-                    break
-                time.sleep(0.2)
-            else:
-                raise AssertionError("Collection vector build did not finish")
+            wait_for_vectors(workspace, "Collection")
             added = run(
                 "corpus", "add", "weather", "--topic", "gauge", "--max-papers", "2", "--yes"
             )
@@ -192,15 +210,7 @@ def check(root: Path) -> None:
             collected = run(*fetch_args, "--yes")
             assert collected["papers"] == 3 and collected["downloaded"] == 1
             assert calls["/PMC103/fullTextXML"] == 1
-            deadline = time.monotonic() + 240
-            while time.monotonic() < deadline:
-                job = json.loads((workspace / "job_status.json").read_bytes())
-                if job["state"] in {"complete", "failed"}:
-                    assert job["state"] == "complete", job
-                    break
-                time.sleep(0.2)
-            else:
-                raise AssertionError("Missing-reference indexing did not finish")
+            wait_for_vectors(workspace, "Missing-reference")
         finally:
             server.shutdown()
             worker.join()
