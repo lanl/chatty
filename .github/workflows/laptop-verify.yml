@@ -1,4 +1,4 @@
-name: Verify published laptop wheels
+name: Verify published Chatty Suite wheels
 
 on:
   workflow_dispatch:

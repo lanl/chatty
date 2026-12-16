@@ -1,4 +1,4 @@
-name: Prepare laptop release
+name: Prepare Chatty Suite release
 
 on:
   workflow_dispatch:
@@ -82,7 +82,7 @@ jobs:
       - run: python release/prepare.py assemble dist
       - uses: actions/upload-artifact@v7
         with:
-          name: laptop-release
+          name: suite-release
           path: |
             dist/*.whl
             dist/manifest.json
