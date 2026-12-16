@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field, replace
@@ -191,7 +192,16 @@ def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
             json.dump(payload, stream, indent=2, ensure_ascii=False)
             stream.write("\n")
         _chmod_private(tmp_path, 0o600)
-        os.replace(tmp_path, path)
+        # A Windows reader can briefly deny replacement of an open file.
+        # Retry the same complete temp file, never unlinking the old record.
+        for delay in (0.01, 0.02, 0.04, 0.08, 0.16, None):
+            try:
+                os.replace(tmp_path, path)
+                break
+            except PermissionError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32):
+                    raise
+                time.sleep(delay)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise

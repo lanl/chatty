@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from chatty.corpora.registry import _write_json_atomic
 from chatty.rag.background import BackgroundJob, read_job, start
 
 
@@ -93,4 +94,35 @@ def test_terminal_status_survives_an_overlapping_reader(
     assert report["state"] == terminal
     assert report["exact_ready"]
     assert report["done"] == (2 if terminal == "complete" else 0)
+    assert not list(tmp_path.glob(".job_status.json.*.tmp"))
+
+
+@pytest.mark.parametrize("winerror", [5, 32, None])
+def test_status_replacement_has_a_bounded_wait_for_windows_readers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, winerror: int | None
+) -> None:
+    path = tmp_path / "job_status.json"
+    original = {"state": "building"}
+    _write_json_atomic(path, original)
+    error = PermissionError("cannot replace")
+    if winerror is not None:
+        monkeypatch.setattr(error, "winerror", winerror, raising=False)
+    delays: list[float] = []
+
+    def blocked(source: Path, target: Path) -> None:
+        assert json.loads(source.read_bytes())["state"] == "complete"
+        assert json.loads(target.read_bytes()) == original
+        raise error
+
+    def pause(seconds: float) -> None:
+        delays.append(seconds)
+        assert len(delays) <= 10 and sum(delays) < 1
+
+    monkeypatch.setattr(os, "replace", blocked)
+    monkeypatch.setattr(time, "sleep", pause)
+    with pytest.raises(PermissionError) as failure:
+        _write_json_atomic(path, {"state": "complete"})
+    assert failure.value is error
+    assert bool(delays) == (winerror is not None)
+    assert json.loads(path.read_bytes()) == original
     assert not list(tmp_path.glob(".job_status.json.*.tmp"))
