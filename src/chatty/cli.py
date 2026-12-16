@@ -28,6 +28,7 @@ from chatty.cli_json import (
     StructuredCLIError,
     emit_error,
     emit_json,
+    emit_mcp_ask,
     is_interactive_stdin,
     versioned,
 )
@@ -1088,7 +1089,10 @@ def ask(
     except (StructuredCLIError, sqlite3.Error, OSError) as exc:
         _handle_runtime_error(exc, as_json=as_json)
     if as_json:
-        emit_json(result)
+        if os.environ.get("CHATTY_MCP_ASK") == "1":
+            emit_mcp_ask(result)
+        else:
+            emit_json(result)
     else:
         typer.echo(result["answer"])
         for n, (citation, check) in enumerate(

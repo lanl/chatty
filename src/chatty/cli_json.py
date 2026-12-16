@@ -54,6 +54,7 @@ SUITE_EXIT_CODES: dict[str, int] = {
     "invalid_config": EXIT_ERROR,
     "invalid_model_response": EXIT_ERROR,
     "job_record_failed": EXIT_ERROR,
+    "output_too_large": EXIT_ERROR,
     "scheduler_error": EXIT_ERROR,
     "scheduler_unavailable": EXIT_ERROR,
     "source_error": EXIT_ERROR,
@@ -121,6 +122,30 @@ class StructuredCLIError(Exception):
 def versioned(payload: dict[str, Any]) -> dict[str, Any]:
     """Version the response independently of any on-disk corpus schema_version."""
     return {**payload, "response_schema_version": 1}
+
+
+MCP_MAX_BYTES = 64 * 1024
+
+
+def emit_mcp_ask(report: dict[str, Any]) -> None:
+    """Fit a single generated answer into the MCP subprocess pipe, if possible."""
+
+    def encode(payload: dict[str, Any]) -> bytes:
+        return json.dumps(versioned(payload), ensure_ascii=False, separators=(",", ":")).encode()
+
+    data = encode(report)
+    coverage = report.get("coverage")
+    if len(data) > MCP_MAX_BYTES and coverage and coverage.get("visible_passages"):
+        summary = {**coverage, "visible_passages": [], "visible_passages_omitted": True}
+        data = encode({**report, "coverage": summary})
+    if len(data) > MCP_MAX_BYTES:
+        emit_error(
+            "output_too_large",
+            "The answer exceeds 64 KiB. Use chatty ask --json to export the full record.",
+            as_json=True,
+        )
+    # Avoid platform-specific newline translation at the exact byte limit.
+    typer.echo(data, nl=False)
 
 
 def emit_json(payload: dict[str, Any]) -> None:

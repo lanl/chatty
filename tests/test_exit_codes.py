@@ -166,6 +166,7 @@ def test_statuses_are_not_renumbered() -> None:
         "invalid_config": 1,
         "invalid_model_response": 1,
         "job_record_failed": 1,
+        "output_too_large": 1,
         "scheduler_error": 1,
         "scheduler_unavailable": 1,
         "source_error": 1,

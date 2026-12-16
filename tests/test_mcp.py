@@ -8,6 +8,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -242,6 +243,8 @@ class _ModelStub(BaseHTTPRequestHandler):
         payload = json.loads(request["messages"][-1]["content"])
         claim = {"statement": "Residents called them Black Beauties.", "handle": "S1"}
         content = json.dumps({"claims": [{**claim, "quote": self.quote}]})
+        if "weather-log.txt" in payload.get("question", ""):
+            content = '{"claims":[]}'
         if "parts" in payload:
             content = json.dumps({"selections": [[] for _ in payload["parts"]]})
         body = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
@@ -336,6 +339,132 @@ async def test_ask_tool_matches_cli_and_reports_unsupported_claims(
     finally:
         model.shutdown()
         model.server_close()
+
+
+def test_ask_pipe_measures_utf8_and_preserves_essential_fields(
+    capsysbinary: pytest.CaptureFixture[bytes],
+) -> None:
+    import typer
+
+    from chatty.cli_json import emit_mcp_ask, versioned
+
+    report = {
+        "answer": "温",
+        "ok": True,
+        "citations": [{"handle": "S1", "quote": "温"}],
+        "verification": {"ok": True, "claims": [{"supported": True}]},
+        "coverage": {"visible_passages": [{"handle": "h" * 120, "characters": 1}]},
+    }
+    emit_mcp_ask(report)
+    size = len(capsysbinary.readouterr().out)
+    answer_at_limit = "温" + "a" * (65536 - size)
+    report["answer"] = answer_at_limit
+    emit_mcp_ask(report)
+    at_limit = capsysbinary.readouterr().out
+    assert len(at_limit) == 65536 and json.loads(at_limit) == versioned(report)
+    report["answer"] = answer_at_limit + "é"
+    emit_mcp_ask(report)
+    compact = json.loads(capsysbinary.readouterr().out)
+    assert compact.pop("coverage") == {"visible_passages": [], "visible_passages_omitted": True}
+    report.pop("coverage")
+    assert compact == versioned(report)
+    report["answer"] = "温" * 24000
+    with pytest.raises(typer.Exit):
+        emit_mcp_ask(report)
+    pipes = capsysbinary.readouterr()
+    assert not pipes.out and len(pipes.err) < 65536
+    assert json.loads(pipes.err)["error"]["code"] == "output_too_large"
+
+
+async def test_ask_summarizes_only_oversized_passage_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from chatty.rag.litkit_provider import database_path
+
+    workspace = Path(cli("corpus", "create", "logs", "--json")["path"])
+    with closing(sqlite3.connect(database_path(workspace))) as db:
+        db.executescript("""
+            CREATE TABLE papers(id INTEGER PRIMARY KEY, title TEXT, source_path TEXT);
+            CREATE TABLE chunks(id INTEGER PRIMARY KEY, paper_id INTEGER, ord INTEGER, text TEXT);
+            INSERT INTO papers VALUES(1,'Weather log','weather-log.txt');
+        """)
+        db.executemany(
+            "INSERT INTO chunks VALUES(?,1,?,?)", [(n + 1, n, f"Log {n:05d}.") for n in range(700)]
+        )
+        db.commit()
+    requests = []
+
+    class WeatherStub(_ModelStub):
+        def do_POST(self) -> None:
+            requests.append(self.path)
+            super().do_POST()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), WeatherStub) as model:
+        Thread(target=model.serve_forever, daemon=True).start()
+        monkeypatch.setenv("OPENAI_BASE_URL", f"http://127.0.0.1:{model.server_port}/v1")
+        monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+        monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "131072")
+        monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "chatty.cli", "mcp", "--allow-ask", "--corpus", "logs"],
+            env=dict(os.environ),
+        )
+        try:
+            async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+                await client.initialize()
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                schema = json.loads((files("chatty") / "response-v1.schema.json").read_bytes())
+                question = "What voltage does weather-log.txt specify?"
+                for extractive in (False, True):
+                    requests.clear()
+                    full = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "chatty.cli",
+                            "ask",
+                            question,
+                            "--corpus",
+                            "logs",
+                            "--mode",
+                            "exact",
+                            "--json",
+                            *(["--extractive"] if extractive else []),
+                        ],
+                        capture_output=True,
+                    )
+                    assert full.returncode == 7, full.stderr
+                    expected = json.loads(full.stdout)
+                    coverage = expected["coverage"]
+                    assert len(coverage["visible_passages"]) == coverage["passages_shown"] == 700
+                    assert len(full.stdout) > 65536
+                    before = len(requests)
+                    result = await client.call_tool(
+                        "ask",
+                        {
+                            "corpus": "logs",
+                            "question": question,
+                            "mode": "exact",
+                            "extractive": extractive,
+                        },
+                    )
+                    # Extractive mode can split the question before selection.
+                    assert before > 0 and requests[before:] == requests[:before]
+                    assert result.isError
+                    coverage.update(visible_passages=[], visible_passages_omitted=True)
+                    assert result.structuredContent == expected
+                    for spec in (schema, tools["ask"].outputSchema):
+                        validator = Draft202012Validator(spec)
+                        validator.validate(expected)
+                        assert not validator.is_valid(
+                            {
+                                **expected,
+                                "coverage": {**coverage, "visible_passages_omitted": "yes"},
+                            }
+                        )
+        finally:
+            model.shutdown()
 
 
 @pytest.mark.parametrize("timeout", [None, 37, 120])

@@ -134,7 +134,13 @@
             {"required": ["status"], "properties": {"status": {"const": "unknown"}}},
             {"required": ["document", "indexed_passages", "passages_shown", "passages_shown_in_full", "visible_passages", "all_indexed_text_shown", "abstract_only"]}
           ],
+          "if": {"required": ["visible_passages_omitted"]},
+          "then": {"required": ["visible_passages"], "properties": {"visible_passages": {"maxItems": 0}}},
           "properties": {
+            "visible_passages_omitted": {
+              "const": true,
+              "description": "MCP omitted the list to fit 64 KiB. Counts still describe the full prompt."
+            },
             "status": {"enum": ["full", "partial", "unknown"]},
             "document": {"type": "string"},
             "indexed_passages": {"type": "integer", "minimum": 0},
