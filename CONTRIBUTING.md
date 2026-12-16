@@ -184,3 +184,21 @@ for a PR (replace `NUMBER` with its number), or `python3 ci/contributors.py chec
 to audit the default branch against your local copy of the list. GitHub's PR
 endpoint returns up to 250 commits. Check additional commits and
 `Co-authored-by` trailers manually when assigning credit.
+
+## Suite documentation
+
+Edit user guides in `docs/`. The installation pages include sections of
+`README.md` with the same pinned commands the release workflow tests. Preserve
+the snippet markers and run the following command from the repository root.
+
+```sh
+uv run --no-project --python 3.12 --with zensical==0.1.6 zensical build --clean --strict
+```
+
+Replace `build --clean --strict` with `serve` to preview locally. Pull requests
+build the site. The documentation workflow publishes `build/site` to
+[GitHub Pages](https://lanl.github.io/chatty/) after merge to `main`.
+
+The editable SVGs in `docs/assets/` show a Steller’s jay for Chatty Suite,
+a greater roadrunner for text-fetch and a great horned owl for LitKit.
+Keep the marks and README cards in sync with the two component repositories.

@@ -53,8 +53,8 @@ def problems(series: dict[str, Record], features: Record, latest: Record) -> lis
         found += [f"{name}: versions lacks {k}" for k in VERSION_KEYS if k not in versions]
         found += [f"{name}: post_hoc_summary lacks {k}" for k in SUMMARY_KEYS if k not in summary]
         if versions.get("released") is True:
-            if not str(versions.get("suite", "")).startswith("laptop-"):
-                found.append(f"{name}: a released build needs its laptop suite tag")
+            if not str(versions.get("suite", "")).startswith(("laptop-", "suite-")):
+                found.append(f"{name}: a released build needs its Chatty Suite tag")
             registered = spec.get("projects", {}).get("chatty", {}).get("version")
             if registered is not None and registered != versions.get("chatty"):
                 found.append(f"{name}: versions.chatty differs from the registered {registered}")
@@ -90,7 +90,7 @@ def problems(series: dict[str, Record], features: Record, latest: Record) -> lis
 
 
 def suite_label(tag: str) -> str:
-    return "laptop suite " + tag.removeprefix("laptop-")
+    return "Chatty Suite " + tag.removeprefix("laptop-").removeprefix("suite-")
 
 
 def describe(versions: Record) -> str:

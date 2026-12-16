@@ -24,7 +24,7 @@ api_key = "local"
 context_window = 8192
 ```
 
-For an authenticated endpoint, use your provider’s model ID, base URL and `api_key_file` pointing to a file containing your key on its own line. On Linux or macOS, restrict access with `chmod 600 /path/to/your/key-file`. Set the context window to the loaded model’s limit. You can set `reasoning_effort` to override the endpoint’s default. [Endpoint configuration](../README.md#configuration)
+For an authenticated endpoint, use your provider’s model ID, base URL and `api_key_file` pointing to a file containing your key on its own line. On Linux or macOS, restrict access with `chmod 600 /path/to/your/key-file`. Set the context window to the loaded model’s limit. You can set `reasoning_effort` to override the endpoint’s default. [Endpoint configuration](configuration.md)
 
 ```sh
 chatty ask "What were the Black Beauties in Los Alamos kitchens?" --corpus demo --mode exact --extractive
@@ -34,7 +34,7 @@ Look for **“antiquated stoves, nicknamed Black Beauties”**, a numbered citat
 
 ## Index your own folder
 
-Run the single command below from the directory containing a folder named `papers`. Laptop suites 2026.12.5 and earlier lack `--from-folder`, so with those run `chatty corpus create my-papers` followed by `chatty index ./papers --corpus my-papers` instead. Put a searchable PDF, Markdown or text file in that folder first, or copy the Gosling PDF from the demo to reproduce the counts below. Use your actual folder path if it has another name. The first build downloads two embedding models (about 880 MB total). It works independently of the chat endpoint.
+Run the single command below from the directory containing a folder named `papers`. Chatty Suite releases 2026.12.5 and earlier lack `--from-folder`, so with those run `chatty corpus create my-papers` followed by `chatty index ./papers --corpus my-papers` instead. Put a searchable PDF, Markdown or text file in that folder first, or copy the Gosling PDF from the demo to reproduce the counts below. Use your actual folder path if it has another name. The first build downloads two embedding models (about 880 MB total). It works independently of the chat endpoint.
 
 ```sh
 chatty corpus create my-papers --from-folder ./papers
@@ -52,11 +52,11 @@ F. G. Gosling’s 31-page selection covers the Einstein letter, daily life at Oa
 | `chatty retrieve '"ice skating pond"' --corpus demo --mode exact` | Two campsites that came with the Ranch School. Truslow selection p. 59, original PDF p. 105. |
 | `chatty retrieve '"Pee Wee PX"' --corpus demo --mode exact` | What the town’s smaller post exchange sold. Truslow selection p. 43, original PDF p. 87. |
 
-The prepared Los Alamos collection is included starting with laptop suite 2026.12.4. Suite 2026.12.3 has the [rain-gauge quickstart](https://github.com/lanl/chatty/blob/3612d5be0421546940b5701525a4d8cb9f212e5a/docs/laptop-quickstart.md).
+The prepared Los Alamos collection is included starting with Chatty Suite 2026.12.4. Suite 2026.12.3 has the [rain-gauge quickstart](https://github.com/lanl/chatty/blob/3612d5be0421546940b5701525a4d8cb9f212e5a/docs/laptop-quickstart.md).
 
 ## Rebuild the demo with OCR
 
-The [laptop installer](../README.md#laptop-release-chatty-text-fetch-and-litkit) includes the indexing tools. From a checkout, install them with `uv sync --locked --python 3.12 --extra index` and activate the environment. Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
+The [suite installer](https://github.com/lanl/chatty#installation) includes the indexing tools. From a checkout, install them with `uv sync --locked --python 3.12 --extra index` and activate the environment. Install Tesseract with English language data. Run the commands below from a fresh workspace. Chatty reads Gosling’s digital PDF, then runs OCR on the original page images in the Truslow selection. That scan already has an old text layer that mixes columns and splits words. The import reports the engine and number of pages on which it recognized text. On a supported Mac you can also try `chatty index --example --ocr-engine vision` in a fresh workspace.
 
 ```sh
 chatty index --example
@@ -72,14 +72,27 @@ Chatty stores SPECTER2 and all-MPNet-base-v2 in a shared Hugging Face cache unde
 - For scientific PDFs, use `chatty index YOUR_FOLDER --rich` to download IBM Granite-Docling and extract equations, tables and scans. The managed model uses PyTorch. With the pinned PyTorch 2.6 runtime on macOS, PDF conversion runs on CPU and LitKit can still use MPS for embeddings. To prefetch it and both embedding models, run `chatty models --download --with-pdf`. Set `HF_HUB_OFFLINE=1` to require cached models.
 - For fast conversion and per-page OCR, use `--pdf-backend fast`. Apple Vision is available on supported Macs. Tesseract requires a local executable and language data. Select an engine with `--ocr-engine vision`, `tesseract`, `auto` or `off`. The importer reports unreadable files and skipped scans.
 - To append new documents, run `chatty index YOUR_FOLDER --update`. You can also add a different folder. Keep each source folder at its original path. Existing documents and their citations stay in the index. To index edits or remove deleted documents, build in a fresh workspace.
-- Chatty indexes extracted table headers and cells by default, starting with laptop suite 2026.12.4. With suite 2026.12.3, set `LITKIT_INCLUDE_TABLES=1` before indexing to enable them. Use `chatty paper <paper-id> --tables --json` to read them. For documents indexed before tables were enabled, build a fresh workspace from the originals. To skip tables in a new build, set `LITKIT_INCLUDE_TABLES=0`.
+- Chatty indexes extracted table headers and cells by default, starting with Chatty Suite 2026.12.4. With suite 2026.12.3, set `LITKIT_INCLUDE_TABLES=1` before indexing to enable them. Use `chatty paper <paper-id> --tables --json` to read them. For documents indexed before tables were enabled, build a fresh workspace from the originals. To skip tables in a new build, set `LITKIT_INCLUDE_TABLES=0`.
 - Run `chatty doctor --retrieval` to inspect OCR, models and indices offline. `chatty doctor` also checks the configured LLM and, if configured, the text-fetch GROBID endpoint.
 
 ## Use a named corpus in Claude Desktop
 
-New laptop builds include MCP. Check the `chatty[mcp]` dependency by running `chatty mcp` in a terminal. If the server waits for input, stop it with Ctrl+C. Laptop suite 2026.12.6 and earlier omit the extra. For those releases use a checkout with `uv sync --locked --python 3.12 --extra mcp --extra index`. Create and index a named corpus with the same Chatty installation.
+Chatty Suite 2026.12.6 and earlier omit the MCP dependency. Older builds
+may suggest installing `chatty[mcp]` from PyPI. That project is unrelated.
+For a source installation, install [uv](https://docs.astral.sh/uv/) and
+run these commands in a fresh directory.
 
-Download and open the [Chatty desktop extension](../integrations/chatty.mcpb?raw=1) in Claude Desktop. Select the absolute path of the installed Chatty command, or the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage.
+```sh
+git clone https://github.com/lanl/chatty.git
+cd chatty
+uv sync --locked --python 3.12 --extra mcp --extra index
+```
+
+Run `.venv/bin/chatty mcp` on macOS or `.venv\Scripts\chatty.exe mcp` in
+Windows PowerShell. If the server waits for input, stop it with Ctrl+C.
+Create and index a named corpus with that same Chatty installation.
+
+Download and open the [Chatty desktop extension](https://github.com/lanl/chatty/raw/main/integrations/chatty.mcpb) in Claude Desktop. Select the absolute path of the installed Chatty command, or the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage.
 
 For a client that accepts an MCP configuration file, use an absolute command path. This example limits the server to the corpus named `manuals`.
 

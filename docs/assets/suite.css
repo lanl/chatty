@@ -1,0 +1,37 @@
+:root {
+  --md-primary-fg-color: #193a68;
+  --md-accent-fg-color: #126976;
+  --md-text-font: system-ui;
+  --md-code-font: ui-monospace;
+}
+
+.md-header .md-logo img {
+  background: #e6f0fa;
+  border-radius: 50%;
+  padding: 0.1rem;
+}
+
+/* The illustrated title already names the suite. Keep the h1 for screen readers. */
+.md-typeset h1#chatty-suite {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.suite-tools p {
+  display: flow-root;
+  min-height: 4rem;
+}
+
+.suite-tools img {
+  float: left;
+  width: 4rem;
+  margin: 0 1rem 0 0;
+}
+
+@media (max-width: 32rem) {
+  .suite-tools img { width: 3rem; }
+  .md-typeset .md-button { margin-bottom: 0.5rem; }
+}

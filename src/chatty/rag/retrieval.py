@@ -131,7 +131,7 @@ class DependencyMissingError(RetrievalError):
     def __init__(self) -> None:
         super().__init__(
             "dependency_missing",
-            "Semantic search requires LitKit. Install the laptop suite or use --mode exact.",
+            "Semantic search requires LitKit. Install Chatty Suite or use --mode exact.",
             exit_code=EXIT_ERROR,
             remedies=[{"kind": "use_value", "option": "--mode", "value": "exact"}],
         )

@@ -1,5 +1,6 @@
 """Smoke tests for the CLI commands."""
 
+import builtins
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from click.testing import Result
@@ -39,6 +41,22 @@ def test_response_version_covers_success_parser_and_command_errors() -> None:
         assert result.exit_code != 0 and result.stdout == ""
         error = json.loads(result.stderr)
         assert error["response_schema_version"] == 1 and error["error"]["code"]
+
+
+def test_missing_mcp_sdk_points_to_lanl_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_import = builtins.__import__
+
+    def without_sdk(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "chatty.mcp_server":
+            raise ModuleNotFoundError("No module named 'mcp'", name="mcp")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_sdk)
+    result = runner.invoke(app, ["mcp"])
+    assert result.exit_code == 1
+    assert "pip install" not in result.stderr
+    assert "github.com/lanl/chatty" in result.stderr
+    assert "--extra mcp" in result.stderr
 
 
 class TestChattyHelp:

@@ -1,12 +1,16 @@
-# Laptop suite releases
+# Chatty Suite releases
 
 Chatty hosts the three application wheels, six pip requirements files (one for each installer
 platform, plus two for an existing CPython 3.14 on Linux x86_64 and arm64), the JSON
 manifest, the self-contained installers (`install.sh`, `install.ps1`) and runner
-evidence together. A suite tag such as `laptop-2026.11.1`
+evidence together. A suite tag such as `suite-YYYY.MM.N`
 identifies one set of bytes independently of the three Python package versions.
 The tag points at the Chatty application revision in the manifest. Each release's
 notes link the revision of the release tooling and the build and verification runs.
+
+Releases through 2026.12.6 retain their original `laptop-` tags and download
+URLs. Use **Chatty Suite YYYY.MM.N** for the display title of either tag format.
+Keep published manifests and assets intact.
 
 ## Reproduce a published release
 
@@ -42,14 +46,21 @@ today's package index is only part of cutting a **new** set.
    Update the application versions and full SHAs in `sources.json`. In `upgrade_from`,
    record the previous tag, manifest digest, and a README commit containing its published
    installer commands. Allocate a new
-   `laptop-YYYY.MM.N` tag and update the manifest link and both system-Python lock URLs
+   `suite-YYYY.MM.N` tag and update the manifest link and both system-Python lock URLs
    in the top-level README.
+   For the first `suite-` release, change both installers’ log ownership checks
+   to recognize both `=== Chatty Suite laptop-` and `=== Chatty Suite suite-`.
+   Update installer help and platform messages to say **Chatty Suite**. Keep
+   recognizing the existing shell profile comments so upgrades preserve PATH
+   and uninstall removes only managed entries. Test an upgrade from the last
+   `laptop-` tag and uninstall with each log prefix. The README pins the
+   current installer bytes, so make those changes when updating its pins.
    If Python changes, update `.python-version`, the POSIX bootstrap's `python_version`, and the README version. Review the starter
    constraints against the upstream locks, especially the Windows FAISS and CPU
    Torch requirements. `SYSTEM_PYTHON` and the `-cp314` CPU Torch wheels in `prepare.py`
    set the system-Python locks; keep `SYSTEM_PYTHON` equal to the `python` entries in
    the preparation workflow.
-2. Run **Prepare laptop release** on the release branch. It runs on PRs that
+2. Run **Prepare Chatty Suite release** on the release branch. It runs on PRs that
    change the build inputs and can also be dispatched after the workflow lands
    on main. Linux builds the wheels once. Native runners for Linux x86_64, Linux arm64, macOS arm64 and Windows x64 resolve from
    those wheels with binary-only pip. Linux uses the SHA-256-pinned CPU Torch wheels from PyTorch.
@@ -57,7 +68,7 @@ today's package index is only part of cutting a **new** set.
    (`linux-x86_64-cp314.txt`, `linux-arm64-cp314.txt`).
    Check that the locked manylinux wheel tags support the glibc minimums in the installer and README.
    The assemble job checks all six reports
-   against the built wheels and emits `laptop-release`.
+   against the built wheels and emits `suite-release`.
 3. Download that artifact to a new directory. Set the suite tag and manifest
    SHA-256 in `release/install.sh` and `release/install.ps1` (and update uv's
    version and archive SHA-256 if changing uv). Record the manifest digest in
@@ -67,14 +78,14 @@ today's package index is only part of cutting a **new** set.
    use Bash with `prepare_run` set to the successful Actions run ID:
 
    ```bash
-   gh run download "$prepare_run" -R lanl/chatty -n laptop-release -D candidate
+   gh run download "$prepare_run" -R lanl/chatty -n suite-release -D candidate
    (cd candidate && shasum -a 256 manifest.json) > release/manifest.sha256
    tag=$(jq -r .tag candidate/manifest.json)
    revision=$(jq -r '.projects.chatty.revision' candidate/manifest.json)
    gh release create "$tag" candidate/*.whl candidate/*.txt candidate/manifest.json \
      release/install.sh release/install.ps1 \
-     -R lanl/chatty --target "$revision" --prerelease --title "Laptop suite $tag" \
-     --notes "Candidate for the Python 3.12 laptop suite. Build run $prepare_run."
+     -R lanl/chatty --target "$revision" --prerelease --title "Chatty Suite ${tag#suite-}" \
+     --notes "Chatty Suite release candidate. Build run $prepare_run."
    ```
 
 4. Commit the updated installers and manifest digest with `git commit -s`.
@@ -83,7 +94,7 @@ today's package index is only part of cutting a **new** set.
    Keep the manifest URL on the suite tag. If the installers change during
    review, repeat the pin update and refresh both copies on the candidate
    prerelease before promotion.
-   **Verify published laptop wheels** runs the literal commands from outside a
+   **Verify published Chatty Suite wheels** runs the literal commands from outside a
    checkout as standard users on all four targets. Only OS tools are on the install
    PATH. The workflow installs Tesseract with English data, as a user would for scanned
    PDFs, and adds only Tesseract to the PATH of the quickstart check. The verifier checks the published installer bytes, all reported wheels,

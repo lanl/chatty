@@ -15,3 +15,4 @@ Each ADR lists the affected repositories (`lanl/chatty`, `lanl/text-fetch`, `lan
 | [0007](0007-progressive-retrieval.md) | Progressive retrieval in the Chatty suite | Proposed | `chatty`, `litkit` |
 | [0008](0008-corpus-modes.md) | Corpus modes and research guidance | Proposed | `chatty` |
 | [0009](0009-chatty-recipes-job-library.md) | Chatty Recipes, a Library of Agent Job Guides | Partially implemented | `chatty`, `litkit`, `text-fetch` |
+| [0010](0010-suite-identity-and-distribution.md) | Chatty Suite naming and distribution | Proposed | `chatty`, `text-fetch`, `litkit` |

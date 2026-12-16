@@ -1,4 +1,4 @@
-name: Laptop quickstart
+name: Chatty Suite quickstart
 
 on:
   workflow_dispatch:
