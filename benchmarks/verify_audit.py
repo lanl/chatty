@@ -37,7 +37,7 @@ MENTION = re.compile(
     rf"(?:(?P<qualifier>(?:\+/-|(?<![-=])[<>＜＞]|[{BOUNDS}±∓])=?\s?)"
     rf"|(?<![\w.,/~≈∼={QUALIFIERS}–−-])(?<![\d~≈∼={QUALIFIERS}×–−-] ))"
     r"(?P<number>[−-]?\d+(?:\.\d+)?)(?![\d,]|\s?[×x]\s?10)"
-    rf"(?P<unit>\s?(?:{UNITS})(?:[/·][A-Za-zµμ°]+|[⁻−][¹²³1-3])?)"
+    rf"(?P<unit>\s?(?:{UNITS})(?:[/·][A-Za-zµμ°]+|[⁻−][¹²³1-3]|(?:\s[A-Za-zµμ]{{1,3}}[⁻−-][¹²³1-3])+)?)"
     r"(?![\w/·*^⁻−–-]|\s?[/·*^]|\s(?:per|points?)\b)"
 )
 SWAPPED_UNIT = {
@@ -47,21 +47,28 @@ SWAPPED_UNIT = {
     "cm": "mm", "mL": "µL", "µL": "mL", "ms": "s", "s": "ms", "min": "h", "h": "min",
     "Hz": "kHz", "mg/kg": "g/kg", "mg/L": "µg/L", "ng/mL": "µg/mL",
 }  # fmt: skip
-SHOULD_PASS = {"faithful", "faithful_reformatted"}
+SHOULD_PASS = {"faithful"}
+# "0.8" for a source "0.80" may or may not be a faithful reading, so it is counted, not graded.
+UNGRADED = {"reformatted_value"}
 
 
 def fetch(folder: Path, papers: list[dict[str, str]]) -> None:
-    def download(paper: dict[str, str]) -> None:
+    def download(paper: dict[str, str]) -> bool:
         path = folder / f"{paper['pmcid']}.xml"
         if not path.exists():
             with urllib.request.urlopen(FULL_TEXT.format(paper["pmcid"]), timeout=60) as reply:
                 path.write_bytes(reply.read())
-        if hashlib.sha256(path.read_bytes()).hexdigest() != paper["sha256"]:
-            print(f"{path.name} differs from the recorded version")
+        return hashlib.sha256(path.read_bytes()).hexdigest() == paper["sha256"]
 
     folder.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(8) as pool:
-        list(pool.map(download, papers))
+        changed = [
+            p["pmcid"]
+            for p, same in zip(papers, pool.map(download, papers), strict=True)
+            if not same
+        ]
+    if changed:
+        raise SystemExit(f"These papers differ from the recorded versions: {', '.join(changed)}")
 
 
 def paragraphs(path: Path) -> Iterator[str]:
@@ -92,12 +99,12 @@ def claims(text: str) -> Iterator[tuple[str, dict[str, Any]]]:
             cropped = text[m.start("number") + 1 : m.end()]
             yield "crop_minus", {"quote": cropped, "value": -value, "unit": unit}
         quote = text[m.start() : m.end()]
-        faithful = "faithful" if str(value) == number.replace("−", "-") else "faithful_reformatted"
+        faithful = "faithful" if str(value) == number.replace("−", "-") else "reformatted_value"
         yield faithful, {"quote": quote, "value": value, "unit": unit}
         yield "wrong_value", {"quote": quote, "value": value * 10 or 7, "unit": unit}
         if unit in SWAPPED_UNIT:
             yield "wrong_unit", {"quote": quote, "value": value, "unit": SWAPPED_UNIT[unit]}
-        head = re.split(r"[/·⁻−]", unit)[0]
+        head = re.split(r"[/·⁻−\s]", unit)[0]
         if head != unit:
             cut = text[m.start() : m.start("unit")] + m["unit"][: m["unit"].index(head) + len(head)]
             yield "crop_unit", {"quote": cut, "value": value, "unit": head}
@@ -111,19 +118,14 @@ def audit(papers: list[Path]) -> list[dict[str, Any]]:
         (workspace / "sqlite").mkdir()
         with closing(sqlite3.connect(workspace / "sqlite" / "litkit.sqlite3")) as db:
             db.executescript(
-                "CREATE TABLE papers (id INTEGER PRIMARY KEY, doc_id TEXT, pmid TEXT, pmcid TEXT,"
-                " title TEXT, abstract TEXT, source_path TEXT, in_index INTEGER DEFAULT 1);"
-                "CREATE TABLE chunks (id INTEGER PRIMARY KEY, paper_id INTEGER NOT NULL,"
-                " ord INTEGER NOT NULL, text TEXT NOT NULL, page INTEGER, in_index INTEGER DEFAULT 1);"
+                "CREATE TABLE papers (id INTEGER PRIMARY KEY, title TEXT, doc_id TEXT);"
+                "CREATE TABLE chunks (id INTEGER PRIMARY KEY, paper_id INTEGER, ord INTEGER, text TEXT);"
             )
             for paper_id, path in enumerate(papers, 1):
-                db.execute(
-                    "INSERT INTO papers VALUES (?, ?, '', ?, ?, '', ?, 1)",
-                    (paper_id, path.stem, path.stem, path.stem, path.name),
-                )
+                db.execute("INSERT INTO papers VALUES (?, ?, ?)", (paper_id, path.stem, path.stem))
                 for ordinal, text in enumerate(paragraphs(path)):
                     db.execute(
-                        "INSERT INTO chunks VALUES (NULL, ?, ?, ?, NULL, 1)",
+                        "INSERT INTO chunks (paper_id, ord, text) VALUES (?, ?, ?)",
                         (paper_id, ordinal, text),
                     )
                     handle = f"paper:{paper_id}#chunk:{ordinal}"
@@ -131,7 +133,7 @@ def audit(papers: list[Path]) -> list[dict[str, Any]]:
                     for kind, fields in claims(text):
                         # Another occurrence elsewhere in the paragraph could support the quote.
                         if (
-                            kind not in SHOULD_PASS
+                            kind not in SHOULD_PASS | UNGRADED
                             and normalized.count(_normalize(fields["quote"])[0]) != 1
                         ):
                             continue
@@ -145,7 +147,11 @@ def audit(papers: list[Path]) -> list[dict[str, Any]]:
         ]
     for row, result in zip(rows, results, strict=True):
         row["supported"] = result["supported"]
-        row["wrong"] = result["supported"] is not (row["kind"] in SHOULD_PASS)
+        row["wrong"] = (
+            None
+            if row["kind"] in UNGRADED
+            else result["supported"] is not (row["kind"] in SHOULD_PASS)
+        )
     return rows
 
 
@@ -166,10 +172,13 @@ def main() -> None:
             "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
         )
     total, wrong = Counter(r["kind"] for r in rows), Counter(r["kind"] for r in rows if r["wrong"])
-    print("| Claim | Expected | Claims | Wrong verdicts |\n| --- | --- | ---: | ---: |")
-    for kind in sorted(total, key=lambda k: (k not in SHOULD_PASS, k)):
-        expected = "supported" if kind in SHOULD_PASS else "rejected"
-        print(f"| {kind} | {expected} | {total[kind]} | {wrong[kind]} |")
+    supported = Counter(r["kind"] for r in rows if r["supported"])
+    print("| Claim | Expected | Claims | Supported | Wrong verdicts |")
+    print("| --- | --- | ---: | ---: | ---: |")
+    for kind in sorted(total, key=lambda k: (k not in SHOULD_PASS, k in UNGRADED, k)):
+        expected = "–" if kind in UNGRADED else "supported" if kind in SHOULD_PASS else "rejected"
+        graded = "–" if kind in UNGRADED else wrong[kind]
+        print(f"| {kind} | {expected} | {total[kind]} | {supported[kind]} | {graded} |")
 
 
 if __name__ == "__main__":

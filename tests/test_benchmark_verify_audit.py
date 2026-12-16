@@ -61,3 +61,9 @@ def test_audit_labels_no_measurement_faithful_unless_quoted_whole(
     text: str, verify_audit: Any
 ) -> None:
     assert [q for kind, q in verify_audit.claims(text) if kind.startswith("faithful")] == []
+
+
+def test_audit_quotes_a_spaced_compound_unit_whole(verify_audit: Any) -> None:
+    claims = list(verify_audit.claims("The dose was 5 mg kg−1 daily."))
+    assert ("faithful", {"quote": "5 mg kg−1", "value": 5, "unit": "mg kg−1"}) in claims
+    assert ("crop_unit", {"quote": "5 mg", "value": 5, "unit": "mg"}) in claims
