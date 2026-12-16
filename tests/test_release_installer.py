@@ -296,6 +296,7 @@ shutil.copyfile(src, out)
         env: dict[str, str] | None = None,
         script: Path | None = None,
         via_sh_c: bool = False,
+        umask: int = -1,
     ) -> subprocess.CompletedProcess[str]:
         target_script = script or self.script
         if via_sh_c:
@@ -306,6 +307,7 @@ shutil.copyfile(src, out)
             cmd,
             cwd=self.tmp_path,
             env=env if env is not None else self.env(),
+            umask=umask,
             capture_output=True,
             text=True,
         )
@@ -506,7 +508,7 @@ def test_nfs_lifecycle_interruption_and_reinstall(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
 def test_fresh_install_xdg_layout_and_summary(harness: FakeInstallerHarness) -> None:
-    res = harness.run()
+    res = harness.run(umask=0o022)
     assert res.returncode == 0, res.stderr
 
     # 5 structured progress steps + actionable summary
@@ -543,15 +545,24 @@ def test_fresh_install_xdg_layout_and_summary(harness: FakeInstallerHarness) -> 
         out = subprocess.check_output([str(link), "--version"], text=True).strip()
         assert out == f"{cmd} {harness.versions[cmd]}"
 
-    # Shell hygiene: zsh-only Mac must not create unsolicited bash dotfiles or 0600 .zshrc
+    # Shell files and command directory follow the caller's mask.
     assert not (harness.home / ".bash_profile").exists()
     assert not (harness.home / ".bashrc").exists()
     assert not (harness.home / ".config/fish/conf.d/chatty-suite.fish").exists()
     zshrc = harness.home / ".zshrc"
     assert zshrc.is_file()
-    assert stat.S_IMODE(zshrc.stat().st_mode) & 0o077 != 0
-    assert stat.S_IMODE(bin_dir.stat().st_mode) & 0o077 != 0
+    assert stat.S_IMODE(zshrc.stat().st_mode) == 0o644
+    assert stat.S_IMODE(bin_dir.stat().st_mode) == 0o755
     assert "$HOME/.local/bin" in zshrc.read_text()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_install_preserves_private_shell_permissions(harness: FakeInstallerHarness) -> None:
+    # Create private files, then upgrade with a less restrictive mask.
+    for mask in (0o077, 0o022):
+        harness.run(umask=mask).check_returncode()
+        assert stat.S_IMODE((harness.home / ".zshrc").stat().st_mode) == 0o600
+        assert stat.S_IMODE((harness.home / ".local/bin").stat().st_mode) == 0o700
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
