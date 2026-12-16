@@ -147,6 +147,16 @@ def _response_allowance(window: int) -> int:
     return min(2048, max(1, window // 4))
 
 
+class _EmptyAtLimit(StructuredCLIError):
+    def __init__(self, limit: int, prompt_tokens: int) -> None:
+        super().__init__(
+            "invalid_model_response",
+            f"The model reached the {limit} token limit without returning an answer. "
+            "Reduce --max-chars to leave more room or use a model that needs fewer reasoning tokens.",
+        )
+        self.prompt_tokens = prompt_tokens
+
+
 def _prompt_encoding(model: str) -> Encoding | None:
     """Return tiktoken's encoding to size prompts with, or None to size them by bytes."""
     # Offline, don't start tiktoken's vocabulary download, which has no time limit.
@@ -354,14 +364,26 @@ async def _answer_from_sources(
             if visible_text is not None:
                 visible_text.update({handles[s["handle"]]: len(s["text"]) for s in shown})
 
-            async def request(prompt: list[Message], *, repair: bool = False) -> Reply:
+            allowance = _response_allowance(window)
+
+            async def request(
+                prompt: list[Message], *, repair: bool = False, limit: int = allowance
+            ) -> Reply:
                 # Some local models lose their reasoning channel under a grammar.
                 response = await client.complete(
                     prompt,
                     response_format=_response_format(shown) if repair else None,
-                    max_tokens=_response_allowance(window),
+                    max_tokens=limit,
                     max_retries=0,
                 )
+                if (
+                    response.finish_reason == "length"
+                    and isinstance(response.content, str)
+                    and not response.content.strip()
+                ):
+                    usage = response.usage
+                    reported = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+                    raise _EmptyAtLimit(limit, reported if isinstance(reported, int) else 0)
                 if not isinstance(response.content, str):
                     raise StructuredCLIError(
                         "invalid_model_response", "Return a JSON object with claims."
@@ -383,6 +405,17 @@ async def _answer_from_sources(
                         if row["supported"]
                     ],
                 }
+            except _EmptyAtLimit as exc:
+                # Spend the one retry on output space, keeping the entire prompt
+                # unchanged. Respect a larger provider count (e.g. chat template).
+                used = max(
+                    exc.prompt_tokens, _prompt_tokens(messages, _prompt_encoding(config.model))
+                )
+                limit = min(window - used, 2 * allowance)
+                if limit <= allowance:
+                    raise
+                reply = await request(messages, limit=limit)
+                return _checked_answer(config, workspace, corpus, handles, shown, reply)
             except StructuredCLIError as exc:
                 if exc.code != "invalid_model_response":
                     raise
@@ -414,6 +447,8 @@ async def _answer_from_sources(
         if previous is None or exc.code not in {"invalid_model_response", "endpoint_error"}:
             raise
         previous["repair"]["status"] = exc.code
+        if isinstance(exc, _EmptyAtLimit):
+            previous["repair"]["message"] = exc.message
         return previous
 
 

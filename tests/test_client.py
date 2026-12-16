@@ -97,8 +97,28 @@ class TestOpenAIClientNonStreaming:
         assert isinstance(result, AssistantMessage)
         assert result.content == "Hello back!"
         assert result.usage == {"total_tokens": 15}
+        assert result.finish_reason is None
 
         await client.close()
+
+    @respx.mock
+    async def test_complete_preserves_length_finish_reason(
+        self, client: OpenAIClient, sample_messages: list[Message]
+    ) -> None:
+        usage = {"completion_tokens": 2048, "completion_tokens_details": {"reasoning_tokens": 2045}}
+        respx.post("https://api.test.com/v1/chat/completions").respond(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "", "reasoning": "private"}, "finish_reason": "length"}
+                ],
+                "usage": usage,
+            },
+        )
+        result = await client.complete(sample_messages)
+        await client.close()
+        assert result.finish_reason == "length" and result.content == ""
+        assert result.usage == usage and "private" not in repr(result)
 
     @pytest.mark.parametrize("effort", [None, "none"])
     @respx.mock
