@@ -5,13 +5,13 @@ import asyncio
 import json
 import shlex
 import time
-from contextlib import AsyncExitStack
+from contextlib import AbstractContextManager, AsyncExitStack
 from pathlib import Path
 from typing import Any
 
 import httpx
 from discovery import observe_job, prepare_job
-from lab import shell, workspace
+from lab import Record, shell, workspace
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from readiness_panel import QUOTES, VERIFY_HANDLE
@@ -58,7 +58,7 @@ def question(task: str, repeat: int) -> str:
     )
 
 
-async def native(stack: AsyncExitStack, container: str) -> tuple[ClientSession, list[dict]]:
+async def native(stack: AsyncExitStack, container: str) -> tuple[ClientSession, list[Record]]:
     params = StdioServerParameters(
         command="docker", args=["exec", "-i", container, "chatty", "mcp", "--corpus", "pilot"]
     )
@@ -81,9 +81,9 @@ async def control(container: str) -> None:
     async with AsyncExitStack() as stack:
         session, _ = await native(stack, container)
 
-        async def check(name: str, command: str, negative: bool = False, **args: Any) -> dict:
+        async def check(name: str, command: str, negative: bool = False, **args: Any) -> Record:
             result = await session.call_tool(name, {"corpus": "pilot", **args})
-            data = result.structuredContent
+            data: Record | None = result.structuredContent
             assert result.isError == negative and data
             output = shell(container, "chatty " + command + " --json", 20)
             code, raw = output.split("\n", 1)
@@ -126,8 +126,11 @@ async def control(container: str) -> None:
                 assert verdict["code"] == "claim_not_supported"
 
 
-async def assignment(container: str, arm: str, query: str, record: dict, deadline: float) -> None:
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": query}]
+async def assignment(container: str, arm: str, query: str, record: Record, deadline: float) -> None:
+    messages: list[Record] = [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": query},
+    ]
     async with AsyncExitStack() as stack:
         if arm == "mcp":
             session, tools = await native(stack, container)
@@ -202,6 +205,8 @@ async def assignment(container: str, arm: str, query: str, record: dict, deadlin
 
 
 def main() -> None:
+    if not __debug__:
+        raise SystemExit("Run without Python optimization so the benchmark controls are checked.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("index", type=Path)
     parser.add_argument("models", type=Path)
@@ -210,7 +215,7 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(mode=0o700, exist_ok=True)
 
-    def fresh():
+    def fresh() -> AbstractContextManager[str]:
         return workspace(
             "suite",
             IMAGE,
@@ -237,7 +242,7 @@ def main() -> None:
             if dest.exists():
                 continue
             start = time.monotonic()
-            record = {"id": key, "events": [], "usage": [], "status": "interrupted"}
+            record: Record = {"id": key, "events": [], "usage": [], "status": "interrupted"}
             dest.write_text(json.dumps(record))
             try:
                 with fresh() as container:
