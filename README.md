@@ -472,6 +472,10 @@ chatty index ./papers --corpus kras-signaling --json
 chatty corpus delete kras-signaling --yes --json
 ```
 
+Use the exact spelling of a managed corpus name. If you rename its directory by hand,
+`corpus list` skips the mismatched entry and `corpus status` on the new name reports
+`corrupt_corpus`. Restore the directory name recorded in `corpus.json` to use it again.
+
 On builds that list `--from-folder` in `chatty corpus create --help`, create and index a new named corpus in one command with `chatty corpus create my-papers --from-folder ./papers --json`. On a local executor it waits for indexing and reports paper and passage counts and hybrid readiness. On SLURM it returns the submitted job ID.
 
 For a local build, add `--background` to `chatty index` to return when the imported text is searchable. The response gives the job ID and passage count. Check `chatty corpus status NAME --json` for exact, semantic and hybrid readiness and vector progress. Hybrid retrieval uses exact matches while the vectors build. The workspace's `job_status.json` records completion or an error. Repeat the indexing command after an interruption to resume the existing batches.

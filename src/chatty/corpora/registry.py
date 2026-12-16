@@ -332,6 +332,37 @@ def validate_corpus_name(name: str) -> str:
     return cleaned
 
 
+def _matches_directory_name(entry: Path, manifest_name: object) -> bool:
+    """Check the stored spelling without requiring a listing of the registry."""
+    if sys.platform == "darwin":
+        # realpath preserves the caller's case on APFS. Ask the kernel for
+        # the directory's name. Search access suffices for a known path.
+        import fcntl
+
+        # Darwin's <sys/fcntl.h> defines O_SEARCH as O_EXEC | O_DIRECTORY.
+        # Python built against an older SDK may omit both O_SEARCH and O_EXEC.
+        search = getattr(os, "O_SEARCH", 0x40000000 | os.O_DIRECTORY)
+        fd = os.open(entry, search)
+        try:
+            path = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+            return os.fsdecode(os.path.basename(path.partition(b"\0")[0])) == entry.name
+        finally:
+            os.close(fd)
+    if sys.platform == "win32":
+        return entry.resolve().name == entry.name
+    if sys.platform == "linux" and hasattr(os, "O_PATH"):
+        # Case-folded Linux directories also preserve spelling in the dentry.
+        fd = os.open(entry, os.O_PATH)
+        try:
+            with suppress(OSError):  # procfs may be unavailable.
+                return os.path.basename(os.readlink(f"/proc/self/fd/{fd}")) == entry.name
+        finally:
+            os.close(fd)
+    # Without a canonical name API, keep the manifest fast path and only
+    # enumerate the parent to disambiguate mismatches.
+    return manifest_name == entry.name or entry.name in os.listdir(entry.parent)
+
+
 def _read_manifest(manifest_path: Path) -> dict[str, Any]:
     try:
         raw = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -503,14 +534,8 @@ class CorpusRegistry:
     def _managed_record_from_dir(self, entry: Path, *, lookup: bool = False) -> CorpusRecord:
         manifest_path = entry / CORPUS_MANIFEST_FILE
         data = _read_manifest(manifest_path)
-        # A normal exact lookup only needs the manifest. If it names another
-        # corpus (or omits its name), check the spelling on disk before
-        # treating the record as corrupt on a case-insensitive filesystem.
-        if (
-            lookup
-            and data.get("name") != entry.name
-            and entry.name not in os.listdir(self.corpora_dir)
-        ):
+        # Even a matching manifest can be stale after a case-only rename.
+        if lookup and not _matches_directory_name(entry, data.get("name")):
             raise self._unknown_name(entry.name)
         raw_name = str(data.get("name") or entry.name)
         if raw_name != entry.name:
@@ -588,13 +613,17 @@ class CorpusRegistry:
         return sorted(records.values(), key=lambda r: r.name.lower())
 
     def _unknown_name(self, name: str) -> CorpusNotFoundError:
+        # A search-only registry permits direct lookups but no suggestions.
+        matches: list[str] = []
+        with suppress(PermissionError):
+            matches = close_names(name, (record.name for record in self.list_corpora()))
         return CorpusNotFoundError(
             f"Corpus {name!r} not found. Run `chatty corpus list` to see available corpora. "
             f"To build a new corpus from local files, run `chatty corpus create {name} "
             "--from-folder FOLDER`. Use the directory containing "
             "the files for FOLDER.",
             corpus=name,
-            close_matches=close_names(name, (record.name for record in self.list_corpora())),
+            close_matches=matches,
         )
 
     def _is_managed(self, name: str) -> bool:
