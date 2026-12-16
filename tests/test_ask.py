@@ -582,6 +582,7 @@ def test_ask_repairs_verbatim_measurements_without_changing_the_claim(
         else:
             assert check["conditions"][0]["chunk_ords"] == [0]
     elif field == "conditions":
+        assert isinstance(wrong, list)
         assert all(item in citation[field] for item in wrong)
     else:
         assert str(citation[field]) == str(wrong)

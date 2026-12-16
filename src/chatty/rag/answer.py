@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections import Counter
 from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
@@ -305,42 +306,54 @@ def _citation_error(result: dict[str, Any], reply: Reply) -> str:
     return ""
 
 
-def _repair_conditions(original: list[str], proposed: list[str]) -> list[str]:
-    """Allow 'label = value' to be quoted as prose with the same label and value."""
+def _repair_conditions(original: CitedStatement, fix: CitedStatement) -> list[str]:
+    """Replace an equation only when the quote ties its prose to this reading."""
     retained = []
-    for condition in original:
+    for condition in original.conditions:
         label, sep, value = condition.partition("=")
         prose = f"{label.strip()} of {value.strip()}"
+        # Verification can find conditions in neighboring passages. For a
+        # rewrite, require a single visible phrase such as "12 W at a wind
+        # speed of 6 m/s" so another reading cannot supply the condition.
         if (
             sep
             and label.strip()
             and value.strip()
+            and original.value is not None
+            and original.unit
             and any(
-                prefix + prose in proposed for prefix in ("", "at ", "at a ", "at an ", "at the ")
+                wording in fix.conditions
+                and re.search(
+                    r"(?<![\w.,+−-])"
+                    + re.escape(f"{original.value} {original.unit} {wording}")
+                    + r"(?=[.,;:!?]?(?:\s|$))",
+                    fix.quote,
+                )
+                for wording in (f"at {prose}", f"at a {prose}", f"at an {prose}", f"at the {prose}")
             )
         ):
             continue
         retained.append(condition)
-    return list(dict.fromkeys([*retained, *proposed]))
+    return list(dict.fromkeys([*retained, *fix.conditions]))
 
 
-def _repair_citations(original: Reply, previous: dict[str, Any], repair: Reply) -> Reply:
+def _repair_citations(original: Reply, supported: Collection[int], repair: Reply) -> Reply:
     """Bind corrections to their original statement and keep all outstanding claims."""
     counts = Counter(c.statement.strip() for c in original.claims)
     candidates: dict[str, list[CitedStatement]] = {}
     for item in repair.claims:
         candidates.setdefault(item.statement.strip(), []).append(item)
     claims = []
-    for claim, check in zip(original.claims, previous["verification"]["claims"], strict=True):
+    for number, claim in enumerate(original.claims, 1):
         statement = claim.statement.strip()
         fixes = candidates.get(statement, [])
-        if check["supported"] or counts[statement] != 1 or len(fixes) != 1:
+        if number in supported or counts[statement] != 1 or len(fixes) != 1:
             claims.append(claim)
             continue
         # The repair changes the citation. Keep substantive constraints from the
         # original claim so a different value, unit or cell cannot satisfy it.
         fields = claim.model_dump(exclude_none=True, exclude={"handle", "quote", "conditions"})
-        conditions = _repair_conditions(claim.conditions, fixes[0].conditions)
+        conditions = _repair_conditions(claim, fixes[0])
         claims.append(fixes[0].model_copy(update={**fields, "conditions": conditions}))
     return Reply(claims=claims)
 
@@ -427,8 +440,11 @@ async def _answer_from_sources(
                     return previous
                 raise StructuredCLIError("invalid_model_response", correction)
             reply = await request(messages, repair=True)
-            if original is not None and previous is not None:
-                reply = _repair_citations(original, previous, reply)
+            # A parsed answer with only invalid IDs has no verification
+            # report. A new citation must still answer the original claim.
+            if original is not None and (previous is not None or reply.claims):
+                supported = previous["repair"]["retained_supported_claims"] if previous else []
+                reply = _repair_citations(original, supported, reply)
             result = _checked_answer(config, workspace, corpus, handles, shown, reply)
             if previous is not None:
                 result["repair"] = {
