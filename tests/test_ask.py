@@ -707,7 +707,7 @@ def test_ask_empty_length_limited_completion(
     calls: int,
 ) -> None:
     monkeypatch.setenv("CHATTY_CONTEXT_WINDOW", "8192")
-    body = {
+    body: dict[str, object] = {
         "choices": [
             {
                 "finish_reason": "length",
