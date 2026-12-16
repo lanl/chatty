@@ -252,7 +252,12 @@ def mcp(
     except ModuleNotFoundError as exc:
         if exc.name != "mcp":
             raise
-        typer.echo("Install the optional SDK with pip install 'chatty[mcp]'.", err=True)
+        typer.echo(
+            "The MCP SDK is missing. In a checkout of https://github.com/lanl/chatty, run "
+            "'uv sync --locked --python 3.12 --extra mcp --extra index' "
+            "and use the checkout's .venv Chatty executable.",
+            err=True,
+        )
         raise typer.Exit(1) from exc
     try:
         if allow_folder and not allow_writes:

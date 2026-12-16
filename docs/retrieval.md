@@ -56,29 +56,15 @@ export CHATTY_RAG_WORKSPACE="~/litkit/workspace"
 
 ## Building a Vector Store
 
-chatty requires a pre-built vector store. Build one using litkit:
+For a named collection, use `chatty corpus create NAME --from-folder ./papers`.
+Chatty imports the documents and builds the index in that collection’s workspace.
 
-```bash
-# 1. Prepare your papers (JATS/NXML XML in tar archives)
-mkdir -p ~/litkit/workspace/tar_shards
-cp your-papers.tar ~/litkit/workspace/tar_shards/
+For standalone indexes, follow the [custom pipeline example](laptop-quickstart.md#advanced-custom-pipelines).
+It sets `LITKIT_WORKSPACE`, converts two PDFs to archives in that workspace,
+builds the indexes and verifies retrieval. To use your own JATS archives,
+point `--tar-dir` at their containing directory. Use the same workspace path
+for `LITKIT_WORKSPACE` during the build and `rag_workspace` in Chatty.
 
-# 2. Build the index (Mac/workstation)
-cd ~/Code/litkit
-source .venv/bin/activate
-litkit --build-only --faiss-writer \
-       --tar-dir workspace/tar_shards \
-       --papers-index flat \
-       --chunks-index flat
-
-# 3. Verify the build
-ls ~/litkit/workspace/indices/
-# Should show: papers.faiss, chunks.faiss
-ls ~/litkit/workspace/sqlite/
-# Should show: litkit.sqlite3
-```
-
-For detailed litkit documentation, see:
 - [LITKIT_MAC_GUIDE.md](https://github.com/lanl/litkit/blob/main/LITKIT_MAC_GUIDE.md) — Mac/workstation setup
 - [LITKIT_CLUSTER_GUIDE.md](https://github.com/lanl/litkit/blob/main/LITKIT_CLUSTER_GUIDE.md) — HPC cluster deployment
 
@@ -96,20 +82,32 @@ chatty chat --corpus kras-signaling
 
 Manage multiple isolated topic corpora under `~/Chatty/corpora/<name>/` (configurable via `corpora_dir` / `CHATTY_CORPORA_DIR`) while sharing a single global Hugging Face model cache (`~/.cache/chatty-suite/hf_cache`, unless `HF_HOME` is explicitly set):
 
+Choose a new collection name and put your documents in `./papers`. Check
+the result of each step before continuing. If the name is already in use,
+choose another name or inspect the existing collection first.
+
 ```bash
-chatty corpus create kras-signaling --description "Mutant KRAS MAPK/PI3K signaling"
-chatty corpus attach pmc-oa --path /mnt/pmc-oa --read-only
+chatty corpus create kras-signaling --from-folder ./papers --json
+```
+
+```bash
 chatty corpus list --json
 chatty corpus status kras-signaling --json
-chatty index ./papers --corpus kras-signaling --json
-chatty corpus delete kras-signaling --yes --json
 ```
+
+To add documents later, use `chatty index ./more-papers --corpus kras-signaling --json`.
+For a shared index, attach its directory with `chatty corpus attach pmc-oa --path /mnt/pmc-oa --read-only`.
+
+**Removing a collection** is a separate operation. Run `chatty corpus delete NAME`
+interactively and check the name and path before confirming. Deleting a managed
+collection removes its workspace and files. Detaching an external collection
+leaves its files in place.
 
 Use the exact spelling of a managed corpus name. If you rename its directory by hand,
 `corpus list` skips the mismatched entry and `corpus status` on the new name reports
 `corrupt_corpus`. Restore the directory name recorded in `corpus.json` to use it again.
 
-On builds that list `--from-folder` in `chatty corpus create --help`, create and index a new named corpus in one command with `chatty corpus create my-papers --from-folder ./papers --json`. On a local executor it waits for indexing and reports paper and passage counts and hybrid readiness. On SLURM it returns the submitted job ID.
+A local build waits for indexing and reports paper and passage counts and hybrid readiness. A SLURM build returns the submitted job ID.
 
 For a local build, add `--background` to `chatty index` to return when the imported text is searchable. The response gives the job ID and passage count. Check `chatty corpus status NAME --json` for exact, semantic and hybrid readiness and vector progress. Hybrid retrieval uses exact matches while the vectors build. The workspace's `job_status.json` records completion or an error. Repeat the indexing command after an interruption to resume the existing batches.
 

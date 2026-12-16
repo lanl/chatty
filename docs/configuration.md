@@ -4,25 +4,38 @@
 
 Exact searches of the example collection work offline. To use `chatty chat` or `chatty ask`, configure an OpenAI-compatible endpoint. These commands send the prompt and selected context to the configured service.
 
-Set environment variables for your shell.
+Store the key in a private file outside your project. On macOS or Linux,
+prepare the file before entering the key. These commands refuse to replace
+an existing key file.
 
 ```bash
-export OPENAI_BASE_URL="https://your-endpoint/v1"
-export OPENAI_API_KEY="your-api-key"
-export CHATTY_MODEL="gpt-4.1"  # optional
+(
+  umask 077
+  set -C
+  mkdir -p "$HOME/.config/chatty/keys" &&
+    : > "$HOME/.config/chatty/keys/endpoint"
+)
 ```
 
-> **Note:** Environment variables are fine for personal laptops. On shared systems (HPC, servers), use `api_key_file` instead—see HPC section below.
+Check that only your account can read the file (mode `600` on macOS or Linux).
+Use a local editor to save the key on a single line. Keep the key out of
+shell commands, history and job scripts. On Windows, use a file in your
+user profile that only your account can read.
 
-Or create `~/.config/chatty/config.toml`:
+Set your provider’s URL, model and key file path in `~/.config/chatty/config.toml`.
+An existing key file can also be used directly.
 
 ```toml
 base_url = "https://your-endpoint/v1"
+api_key_file = "~/.config/chatty/keys/endpoint"
 model = "gpt-4.1"
 temperature = 0.2
 stream = true
 system_prompt = "You are a helpful assistant."
 ```
+
+For a single shell, you can override the endpoint and model with
+`OPENAI_BASE_URL` and `CHATTY_MODEL`.
 
 Chatty defaults to `context_window = "auto"`. It asks your endpoint's `/models`
 for the selected model's token limit at startup and when you switch models with
@@ -67,7 +80,7 @@ On shared systems, **do not use environment variables for API keys** (they appea
 # ~/.config/chatty/config.toml
 
 # Use api_key_file instead of api_key
-api_key_file = "/home/user/.secrets/chatty-api-key"  # chmod 600
+api_key_file = "~/.config/chatty/keys/endpoint"
 
 # TLS: custom CA bundle for institutional endpoints
 ca_bundle = "/etc/pki/tls/certs/institutional-ca.pem"
@@ -76,12 +89,6 @@ verify_tls = true  # default; set false only for controlled dev
 # Proxy (if required by network)
 http_proxy = "http://proxy.internal:8080"
 no_proxy = "localhost,127.0.0.1"
-```
-
-Create the key file:
-```bash
-echo "your-api-key" > ~/.secrets/chatty-api-key
-chmod 600 ~/.secrets/chatty-api-key
 ```
 
 ## Local Endpoints (LM Studio, Ollama)
@@ -118,12 +125,8 @@ Create `chatty.toml` in your project directory or `~/.config/chatty/config.toml`
 # Base URL for OpenAI-compatible API
 base_url = "https://your-endpoint/v1"
 
-# API Key (use ONE of these methods):
-# Option 1: Direct key (OK for personal laptop, not for shared systems)
-api_key = "your-api-key-here"
-
-# Option 2: Key file (recommended for HPC/shared systems)
-# api_key_file = "/home/user/.secrets/chatty-api-key"
+# Store the key in a private file outside the project.
+api_key_file = "~/.config/chatty/keys/endpoint"
 
 # ===============================================================
 # MODEL SETTINGS

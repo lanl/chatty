@@ -171,11 +171,11 @@ Use the [Windows x64 installer](https://github.com/lanl/chatty#installation). To
 
 ### Configuration
 
-**Environment variables** (PowerShell syntax):
+Set `api_key_file` as described in [Configure Chatty](configuration.md).
+To override the endpoint and model in PowerShell, use the following variables.
 
 ```powershell
 $env:OPENAI_BASE_URL = "https://your-endpoint/v1"
-$env:OPENAI_API_KEY = "your-api-key"
 $env:CHATTY_MODEL = "gpt-4.1"
 ```
 
@@ -189,15 +189,14 @@ Or use `chatty.toml` in the project directory.
 
 ### Known Caveats
 
-1. **Not tested** — There may be edge cases with terminal I/O, keyboard shortcuts, or clipboard handling
-2. **Offline install scripts are bash-only** — For air-gapped Windows systems, use WSL or use a wheelhouse built for native Windows and the same Python minor version:
+1. **Offline install scripts are bash-only** — For air-gapped Windows systems, use WSL or use a wheelhouse built for native Windows and the same Python minor version:
    ```powershell
    $bundle = Join-Path wheelhouse (Get-Content wheelhouse/current)
    python -m pip install --no-index --find-links="$bundle" --require-hashes --force-reinstall -r "$bundle/requirements.lock"
    python -c "import shutil, sys; shutil.copytree(sys.argv[1], sys.prefix + '/share/chatty/tiktoken', dirs_exist_ok=True)" "$bundle/tiktoken"
    ```
-3. **Keyboard shortcuts** — Some shortcuts may conflict with PowerShell defaults (e.g., `Ctrl+C` for copy vs interrupt)
-4. **Path separators** — Config file paths in `chatty.toml` should use forward slashes (`/`) or escaped backslashes (`\\`)
+2. **Keyboard shortcuts** — Some shortcuts may conflict with PowerShell defaults (e.g., `Ctrl+C` for copy vs interrupt)
+3. **Path separators** — Config file paths in `chatty.toml` should use forward slashes (`/`) or escaped backslashes (`\\`)
 
 ### Troubleshooting
 

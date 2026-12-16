@@ -77,7 +77,20 @@ Chatty stores SPECTER2 and all-MPNet-base-v2 in a shared Hugging Face cache unde
 
 ## Use a named corpus in Claude Desktop
 
-Check the `chatty[mcp]` dependency by running `chatty mcp` in a terminal. If the server waits for input, stop it with Ctrl+C. Chatty Suite 2026.12.6 and earlier omit the extra. For those releases use a checkout with `uv sync --locked --python 3.12 --extra mcp --extra index`. Create and index a named corpus with the same Chatty installation.
+Chatty Suite 2026.12.6 and earlier omit the MCP dependency. Older builds
+may suggest installing `chatty[mcp]` from PyPI. That project is unrelated.
+For a source installation, install [uv](https://docs.astral.sh/uv/) and
+run these commands in a fresh directory.
+
+```sh
+git clone https://github.com/lanl/chatty.git
+cd chatty
+uv sync --locked --python 3.12 --extra mcp --extra index
+```
+
+Run `.venv/bin/chatty mcp` on macOS or `.venv\Scripts\chatty.exe mcp` in
+Windows PowerShell. If the server waits for input, stop it with Ctrl+C.
+Create and index a named corpus with that same Chatty installation.
 
 Download and open the [Chatty desktop extension](https://github.com/lanl/chatty/raw/main/integrations/chatty.mcpb) in Claude Desktop. Select the absolute path of the installed Chatty command, or the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage.
 
