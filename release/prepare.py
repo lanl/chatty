@@ -224,6 +224,8 @@ def write_lock(out: Path, name: str, projects: dict[str, dict[str, str]]) -> dic
         if any(source[key] != packages[project][key] for key in ("url", "sha256", "version")):
             raise ValueError(f"{name} resolved a different {project} wheel")
     lock = out / f"{name}.txt"
+    if SOURCES["tag"].startswith(PREFIX) and "mcp" not in packages:
+        raise ValueError(f"{name} is missing MCP")
     chatty_extras = "[rag,mcp]" if "mcp" in packages else "[rag]"
     lock.write_text(
         "".join(

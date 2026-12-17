@@ -42,8 +42,8 @@ A missing index calls for a different response from a search with no matches.
 - **Shell** — Give the agent a [worked command](retrieval.md#shell-tool-example).
   Set `--limit` and `--max-chars` to bound what it reads.
 - **MCP** — Follow the [desktop setup](laptop-quickstart.md#use-a-named-corpus-in-claude-desktop).
-  The 2026.12.6 installer omits the MCP dependency. The guide shows how to
-  install it from source. Start with read-only access and select the corpus
-  you intend to share.
+  Chatty Suite 1.0.0 includes MCP. Run `chatty mcp --corpus demo` to give
+  the client read-only access to the example. Replace `demo` with the
+  name of the collection you intend to share.
 - **Evaluation** — Review [agent benchmarks by workflow](https://github.com/lanl/chatty/blob/main/benchmarks/README.md#results-by-workflow)
   for the exact model, tool access and suite version tested.

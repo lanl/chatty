@@ -33,7 +33,7 @@ calendar versions to Semantic Versioning.
   before quoting. Check `error.code` against the [suite exit statuses](docs/agent-skill/SKILL.md#suite-exit-statuses).
 - For agents with a shell, see the [worked search example](docs/retrieval.md#shell-tool-example).
   For desktop clients, see [MCP setup](docs/laptop-quickstart.md#use-a-named-corpus-in-claude-desktop).
-  The 2026.12.6 installer omits the MCP extra. The setup guide covers a source installation.
+  Chatty Suite 1.0.0 includes MCP. Run `chatty mcp --corpus demo` for read-only access to the demo.
 - Browse the [recipes](docs/recipes/SKILL.md), [documentation index for agents](docs/llms.txt)
   and [benchmark results by workflow](benchmarks/README.md#results-by-workflow).
   Check `chatty skill --help` for options supported by your build.
@@ -60,19 +60,19 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 <!-- install-macos-arm64 linux-x86_64 linux-arm64 -->
 ```bash
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/d8d710e86bf96a813df455a5aacf5ac042d41e4f/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/8ff34924355d841698ab40b3b724c70d2d2b45f4/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh
 ```
 
 **Windows x64** (64-bit Windows PowerShell 5.1 or PowerShell 7)
 
 <!-- install-windows-x64 -->
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/d8d710e86bf96a813df455a5aacf5ac042d41e4f/release/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/8ff34924355d841698ab40b3b724c70d2d2b45f4/release/install.ps1)))
 ```
 
 ### Try it offline
 
-The 2026.12.6 installer supplies Chatty 0.9.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow its PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
+Chatty Suite 1.0.0 supplies Chatty 0.10.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow the installer's PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
 
 ```sh
 chatty corpus create demo --example
@@ -97,22 +97,26 @@ If the installer detects Claude Code, Codex, or Gemini CLI, it offers the Chatty
 Append `--install-agent-guides` to the install command on macOS or Linux, or `-InstallAgentGuides` on Windows, to accept.
 Claude Code uses its configuration directory's `skills/chatty-corpus/SKILL.md`. Codex and Gemini CLI share
 `~/.agents/skills/chatty-corpus/SKILL.md`. The installer preserves existing copies, including your edits.
-The 2026.12.6 suite exports an unversioned guide. On newer builds that list `--check` in
-`chatty skill --help`, exported guides identify the Chatty version. After an upgrade, run
+Exported guides now identify the Chatty version. After an upgrade, run
 `chatty skill --check PATH` with the displayed filename. It exits 1 for a missing or different copy.
 Compare any edits before replacing a saved copy with `chatty skill --out PATH`.
+
+If a Windows desktop client stores the absolute path to `chatty.exe`, close all terminal windows after an
+upgrade or repair, open PowerShell and use `(Get-Command chatty.exe).Source` to update the client.
+With `-NoModifyPath`, use the commands directory printed by the installer instead.
+Restart the client before running `-Clean`.
 
 Pass `--status`, `--clean`, or `--uninstall` to inspect the installation, remove inactive runtimes,
 or uninstall suite-owned files while preserving other files in the installation prefix, `~/.config/chatty` and user workspaces:
 
 ```bash
 # Linux and macOS (replace --status with --clean or --uninstall)
-/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/d8d710e86bf96a813df455a5aacf5ac042d41e4f/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
+/bin/sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/lanl/chatty/8ff34924355d841698ab40b3b724c70d2d2b45f4/release/install.sh) && /bin/sh -c "$installer" sh "$@"' sh --status
 ```
 
 ```powershell
 # Windows (replace -Status with -Clean or -Uninstall)
-& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/d8d710e86bf96a813df455a5aacf5ac042d41e4f/release/install.ps1))) -Status
+& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop https://raw.githubusercontent.com/lanl/chatty/8ff34924355d841698ab40b3b724c70d2d2b45f4/release/install.ps1))) -Status
 ```
 
 Keep your corpus and LitKit workspace (including its indices) in your own working
@@ -121,7 +125,7 @@ sessions in `./sessions` by default. To share sessions across working directorie
 set `session_path = "~/.config/chatty/sessions"` in that config. These locations
 are independent of the installed runtime.
 
-The [Chatty Suite 2026.12.6 manifest](https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/manifest.json)
+The [Chatty Suite 1.0.0 manifest](https://github.com/lanl/chatty/releases/download/chatty-suite-1.0.0/manifest.json)
 records the source revisions and wheel hashes. See the [maintainer release guide](https://github.com/lanl/chatty/blob/main/release/README.md)
 to reproduce the suite.
 
@@ -140,7 +144,7 @@ Starting with Chatty Suite 2026.12.6, each release also publishes requirements f
 <!-- system-python-linux-x86_64 -->
 ```bash
 python3 -m venv /opt/chatty-suite
-/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-x86_64-cp314.txt
+/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/chatty-suite-1.0.0/linux-x86_64-cp314.txt
 ```
 
 **Linux arm64**
@@ -148,7 +152,7 @@ python3 -m venv /opt/chatty-suite
 <!-- system-python-linux-arm64 -->
 ```bash
 python3 -m venv /opt/chatty-suite
-/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/laptop-2026.12.6/linux-arm64-cp314.txt
+/opt/chatty-suite/bin/pip install --no-index --no-deps --require-hashes -r https://github.com/lanl/chatty/releases/download/chatty-suite-1.0.0/linux-arm64-cp314.txt
 ```
 
 Put `/opt/chatty-suite/bin` on `PATH`. Searching an existing corpus needs no network after that. Semantic search and vector indexing need the embedding models, so download them while you still have a network:

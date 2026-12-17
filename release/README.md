@@ -22,8 +22,9 @@ Use the copy of this directory linked in the release notes. The SHA-256 in
 wheel URL and digest of every application, and the exact wheel of every runtime
 dependency on each platform. The README pins both self-contained installers to a full Git commit. The release also carries copies whose digests are checked before promotion. Each installer verifies its uv archive, the suite manifest
 and its platform requirements file before invoking pip. `--no-index` and explicit
-wheel URLs select the intended projects even when the same names exist on PyPI. The suite requests
-`chatty[rag,mcp]` when the wheel offers the MCP extra, and `chatty[rag]` for older wheels. It supplies the suite's LitKit wheel explicitly. For Chatty wheels that provide the indexing command, the resolver enables the pinned
+wheel URLs select the intended projects even when the same names exist on PyPI. From 1.0.0 onward,
+all six locks must include MCP. The suite requests `chatty[rag,mcp]` and supplies
+the suite's LitKit wheel explicitly. For Chatty wheels that provide the indexing command, the resolver enables the pinned
 text-fetch wheel’s Docling and OCR extras. The source-development extras use Git.
 
 To rebuild the application wheels on Ubuntu 24.04, start in the Chatty repository
@@ -108,7 +109,9 @@ today's package index is only part of cutting a **new** set.
    the previous published suite, creates a separate index, user settings and a
    session, and retrieves the same passage before and after upgrade (including
    macOS migration from `~/Library/Application Support/ChattySuite`). It checks
-   the file hashes, reopens the session, exercises retrieval with an IVF-PQ
+   the file hashes, reopens the session and checks the paths, document counts and
+   citations in a managed collection and a read-only attachment. It checks that
+   a differently cased name fails and the attachment refuses indexing. It exercises retrieval with an IVF-PQ
    index, and checks reinstall, repair, automatic runtime pruning, and `--clean`. For the first Linux release, the verifier uses the verified candidate with a synthetic prior
    manifest marker to exercise upgrade and data preservation. Evidence identifies this fixture.
    Future releases use the published baseline once it contains the target. All four jobs retain their logs
@@ -120,6 +123,9 @@ today's package index is only part of cutting a **new** set.
    the container's network, checks that the network is unreachable, and runs the Torch,
    FAISS and LitKit import probe and the bundled-example check (exact and semantic
    retrieval, a quotation check and an index update).
+   All six installations run an MCP client over stdio. Each client checks the
+   server version, read-only tools and output schemas, verifies a quotation
+   found by exact search and checks that a disallowed corpus is refused.
 
 5. Add release notes to the prerelease with the installer instructions, quickstart,
    manifest digest, source revisions and preparation run URL. Review the release PR
@@ -134,7 +140,8 @@ today's package index is only part of cutting a **new** set.
    system-Python checks pass.
    It checks the public asset digests (wheels, locks, manifest, and both
    `install.sh` and `install.ps1`) against the manifest and repository files,
-   and checks the six evidence files against this run before attaching them and
+   confirms that the public tag resolves to the Chatty source commit, and
+   checks the six evidence files against this run before attaching them and
    marking the suite as latest. It adds the UTC release date and the three
    application versions to the notes, then checks GitHub's latest release.
    If that last check fails, inspect `gh api repos/lanl/chatty/releases/latest --jq .tag_name`

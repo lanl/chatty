@@ -1,7 +1,10 @@
 # Releases and benchmarks
 
 A [Chatty Suite release](https://github.com/lanl/chatty/releases) identifies
-one tested set of tools. Each application also has its own version.
+one tested set of tools. [Chatty Suite 1.0.0](https://github.com/lanl/chatty/releases/tag/chatty-suite-1.0.0)
+combines Chatty 0.10.0, text-fetch 0.6.0 and LitKit 0.6.0.
+Each application also has its own version.
+
 [Chatty Suite 2026.12.6](https://github.com/lanl/chatty/releases/tag/laptop-2026.12.6)
 shipped on December 12, 2026 with Chatty 0.9.0, text-fetch 0.6.0 and LitKit
 0.6.0. The final `6` counts releases that month. All existing `laptop-` tags,
@@ -20,13 +23,31 @@ the suite tag, upgrades and removal. Each release manifest records the
 source revisions and hashes. The [release guide](https://github.com/lanl/chatty/blob/main/release/README.md)
 describes how to reproduce a build.
 
-## Moving to Semantic Versioning
+## Upgrading from 2026.12.6
 
-Future releases will use [Semantic Versioning](https://semver.org/).
-**Chatty Suite 1.0.0** is an example of the first stable release, with Git
+Run the new [installer](install.md) and reopen your terminal. Your settings,
+sessions and collections carry over. Check a saved agent guide with
+`chatty skill --check PATH` before replacing it. The suite now includes MCP.
+On Windows, update any saved executable path after an upgrade or repair.
+See [desktop setup](laptop-quickstart.md#use-a-named-corpus-in-claude-desktop).
+
+If you maintain a script or agent, check these changes in Chatty 0.10.0.
+
+- CLI reports, errors and MCP structured results carry `response_schema_version`
+  equal to `1`. Read the report on stdout even when verification exits with
+  status 7. A quotation that drops a unit exponent can now fail verification.
+- The default text budget is 8,000 characters for `retrieve`, `context` and
+  `search papers` and 16,000 for `paper`. Check for truncation, raise
+  `--max-chars` if needed and use `next_offset` to page through exact matches.
+- If LitKit is unavailable, hybrid search can fall back to exact matches.
+  Check `effective_mode` and `warnings`. Large MCP `ask` reports can set
+  `coverage.visible_passages_omitted`. See the [retrieval guide](retrieval.md).
+
+## Semantic Versioning
+
+The suite uses [Semantic Versioning](https://semver.org/) starting with Git
 tag `chatty-suite-1.0.0` and manifest version `1.0.0`. The release notes
-give the date separately. Until that transition, keep using the
-[published installer](install.md). To find the newest release, use
+give the date separately. To find the newest stable release, use
 [GitHub’s latest release](https://github.com/lanl/chatty/releases/latest).
 Sorting tags numerically would put `2026` ahead of `1`.
 

@@ -400,6 +400,7 @@ def build_prior_fixture(
         workspace / "indices/papers.faiss",
         workspace / "indices/chunks.faiss",
         workspace / "sqlite/litkit.sqlite3",
+        work / "named-corpora.json",
         config,
         session_file,
     )
@@ -683,6 +684,7 @@ def exercise_upgrade(
         "passage": passage,
         "retrieved_before_and_after": True,
         "ivfpq_retrieval": "passed",
+        "named_corpora": "passed",
         "migrated_legacy_layout": baseline_root == legacy_root,
         "pruning": "auto-pruned to active + 1 previous; --clean removed inactive",
         "preserved_sha256": {p.name: digest for p, digest in digests.items()},

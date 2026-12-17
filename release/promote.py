@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
-from suite_version import check_manifest_version, suite_version
+from suite_version import PREFIX, check_manifest_version, suite_version
 
 HERE = Path(__file__).resolve().parent
 
@@ -22,6 +22,7 @@ def promote(evidence_dir: Path) -> None:
     run = f"https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     tag = sources["tag"]
     version = suite_version(tag)
+    semver = tag.startswith(PREFIX)
     release = ["gh", "release"]
     metadata = json.loads(
         subprocess.check_output(
@@ -82,11 +83,14 @@ def promote(evidence_dir: Path) -> None:
             or upgrade["from"] != (None if fixture else baseline["tag"])
             or upgrade["retrieved_before_and_after"] is not True
             or upgrade["ivfpq_retrieval"] != "passed"
+            or (semver and upgrade.get("named_corpora") != "passed")
         ):
             raise ValueError(
                 f"Missing verified upgrade from {sources['upgrade_from']['tag']} on {target}"
             )
         evidence.append(path)
+        if semver and record.get("runtime", {}).get("mcp_stdio") != "passed":
+            raise ValueError(f"Missing installed MCP evidence for {path.name}")
     # Requirements for an existing CPython, verified in Ubuntu's own Python with no network.
     system = manifest["system_python"]
     minor = ".".join(system["python"].split(".")[:2])
@@ -114,10 +118,18 @@ def promote(evidence_dir: Path) -> None:
                 raise ValueError(f"{path.name} has the wrong {key}")
         if not record["python"].startswith(minor + "."):
             raise ValueError(f"{path.name} did not run Python {minor}")
+        if semver and record.get("runtime", {}).get("mcp_stdio") != "passed":
+            raise ValueError(f"Missing installed MCP evidence for {path.name}")
         evidence.append(path)
     for filename, digest in locked.items():
         if public.get(filename) != f"sha256:{digest}":
             raise ValueError(f"Public release asset differs from the tested release: {filename}")
+
+    commit = json.loads(
+        subprocess.check_output(["gh", "api", f"repos/{repo}/commits/refs/tags/{tag}"])
+    )
+    if commit["sha"] != manifest["projects"]["chatty"]["revision"]:
+        raise ValueError(f"{tag} tag points to the wrong Chatty source commit")
 
     subprocess.run(
         [*release, "upload", tag, *map(str, evidence), "--clobber", "-R", repo], check=True

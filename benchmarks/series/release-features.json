@@ -1,8 +1,20 @@
 {
-  "annotation": "Maintained by hand, post hoc. Lists the user-facing features of the latest laptop release and the series that measured each one. Update it with every release; tests/test_benchmark_series_index.py fails until it names the release in release/sources.json.",
-  "release": "laptop-2026.12.6",
-  "chatty": "0.9.0",
+  "annotation": "Maintained by hand, post hoc. Lists features of the latest suite release and the series that measured each one. Measurements retain their original versions. Update this file with release/sources.json.",
+  "release": "chatty-suite-1.0.0",
+  "chatty": "0.10.0",
   "features": [
+    {
+      "feature": "Versioned JSON responses, MCP tool output schemas and the bundled MCP runtime",
+      "measured_by": []
+    },
+    {
+      "feature": "Installed guide updates with `chatty skill --check`, recipes and shell hints",
+      "measured_by": []
+    },
+    {
+      "feature": "Verification of quotations with powered units and measurement bounds",
+      "measured_by": []
+    },
     {
       "feature": "`chatty ask` cited answers (the `ask_corpus` path) with fixed evidence",
       "measured_by": ["2026-12-08-laptop-followups"],

@@ -988,8 +988,7 @@ def test_promote_checks_published_installer_digests(
 
     sources = json.loads((RELEASE_DIR / "sources.json").read_text(encoding="utf-8"))
     sources["tag"] = tag
-    if tag == SEMVER_TAG:
-        sources["upgrade_from"]["tag"] = "laptop-2026.12.6"
+    sources["upgrade_from"]["tag"] = "laptop-2026.12.6" if tag == SEMVER_TAG else "laptop-2026.12.5"
     repo = "lanl/chatty"
     run_id = "123456"
     sha = "a" * 40
@@ -1065,6 +1064,7 @@ def test_promote_checks_published_installer_digests(
             "manifest_sha256": manifest_sha,
             "packages": manifest["platforms"][target]["packages"],
             "requirements_sha256": manifest["platforms"][target]["requirements"]["sha256"],
+            "runtime": {"mcp_stdio": "passed"},
             "upgrade": {
                 "baseline": "first-platform fixture" if first_linux else "published release",
                 "from": None if first_linux else sources["upgrade_from"]["tag"],
@@ -1073,6 +1073,7 @@ def test_promote_checks_published_installer_digests(
                 else sources["upgrade_from"]["manifest_sha256"],
                 "retrieved_before_and_after": True,
                 "ivfpq_retrieval": "passed",
+                "named_corpora": "passed",
             },
         }
         p = evidence_dir / f"{target}.evidence.json"
@@ -1089,6 +1090,7 @@ def test_promote_checks_published_installer_digests(
             "packages": lock["packages"],
             "requirements_sha256": lock["requirements"]["sha256"],
             "offline_example": "passed",
+            "runtime": {"mcp_stdio": "passed"},
         }
         p = evidence_dir / f"{target}-cp314.evidence.json"
         p.write_text(json.dumps(rec), encoding="utf-8")
@@ -1177,10 +1179,13 @@ def test_promote_checks_published_installer_digests(
     # Case 3: Matching install.sh & install.ps1 assets succeed end-to-end
     view_calls = 0
     latest_tag = tag
+    tag_revision = sources["projects"]["chatty"]["revision"]
 
     def fake_check_output(cmd: list[str], **_kw: object) -> bytes:
         nonlocal view_calls
         if cmd[:2] == ["gh", "api"]:
+            if f"repos/{repo}/commits/refs/tags/{tag}" in cmd:
+                return json.dumps({"sha": tag_revision}).encode()
             assert f"repos/{repo}/releases/latest" in cmd
             return json.dumps({"tag_name": latest_tag}).encode()
         view_calls += 1
@@ -1219,6 +1224,27 @@ def test_promote_checks_published_installer_digests(
     with pytest.raises(ValueError, match="did not run Python 3.14"):
         promote_mod.promote(evidence_dir)
     system.write_bytes(original)
+    if tag == SEMVER_TAG:
+        tag_revision = "f" * 40
+        with pytest.raises(ValueError, match="tag points"):
+            promote_mod.promote(evidence_dir)
+        tag_revision = sources["projects"]["chatty"]["revision"]
+        for path in (arm, system):
+            saved = path.read_bytes()
+            damaged = json.loads(saved)
+            damaged["runtime"].clear()
+            path.write_text(json.dumps(damaged), encoding="utf-8")
+            with pytest.raises(ValueError, match="MCP"):
+                promote_mod.promote(evidence_dir)
+            path.write_bytes(saved)
+        saved = arm.read_bytes()
+        damaged = json.loads(saved)
+        del damaged["upgrade"]["named_corpora"]
+        arm.write_text(json.dumps(damaged), encoding="utf-8")
+        with pytest.raises(ValueError, match="verified upgrade"):
+            promote_mod.promote(evidence_dir)
+        arm.write_bytes(saved)
+        assert not run_calls
     view_calls = 0
     promote_mod.promote(evidence_dir)
     assert len(run_calls) == 2
@@ -1355,6 +1381,11 @@ def test_assemble_publishes_system_python_locks(tmp_path: Path, tag: str) -> Non
         )
     # The installer platforms keep their own locks, separate from the system-Python ones.
     assert manifest["platforms"]["linux-arm64"]["packages"]["numpy"]["version"] == "linux-arm64"
+
+    if tag == SEMVER_TAG:
+        (tmp_path / "linux-arm64-cp314.json").write_text(json.dumps(rows))
+        with pytest.raises(ValueError, match="missing MCP"):
+            prepare.assemble(tmp_path)
 
     (tmp_path / "linux-arm64-cp314.json").write_text(json.dumps({**rows, "chatty": rows["litkit"]}))
     with pytest.raises(ValueError, match="linux-arm64-cp314 resolved a different chatty wheel"):
