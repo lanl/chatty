@@ -50,6 +50,37 @@ def test_fetch_only_publishes_verified_downloads(
     assert download.call_count == 2
 
 
+def test_fetch_preserves_a_file_created_during_download(
+    tmp_path: Path, verify_audit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"<article/>"
+    papers = [{"pmcid": "PMC123", "sha256": hashlib.sha256(payload).hexdigest()}]
+    cached = tmp_path / "PMC123.xml"
+
+    def download(*_args: Any, **_kwargs: Any) -> io.BytesIO:
+        cached.write_bytes(b"local work")
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr(verify_audit.urllib.request, "urlopen", download)
+    with pytest.raises(SystemExit, match="PMC123"):
+        verify_audit.fetch(tmp_path, papers)
+    assert cached.read_bytes() == b"local work"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks can require elevated permissions")
+def test_fetch_preserves_a_dangling_symlink(
+    tmp_path: Path, verify_audit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = tmp_path / "PMC123.xml"
+    cached.symlink_to(tmp_path / "missing")
+    download = Mock()
+    monkeypatch.setattr(verify_audit.urllib.request, "urlopen", download)
+    with pytest.raises(SystemExit, match="PMC123"):
+        verify_audit.fetch(tmp_path, [{"pmcid": "PMC123", "sha256": "0" * 64}])
+    assert cached.is_symlink()
+    download.assert_not_called()
+
+
 def test_audit_alters_each_measurement_and_reports_no_wrong_verdicts(
     tmp_path: Path, verify_audit: Any
 ) -> None:
@@ -83,6 +114,11 @@ def test_audit_alters_each_measurement_and_reports_no_wrong_verdicts(
         "It rose by 11.52% points.",
         "The dose was 5 mg/kg*week.",
         "The value was 1 × 105 µM.",
+        "The value was 1.2e+5 µM.",
+        "The voltage was +5 mV.",
+        "The volume was + 8 µL.",
+        "The mass was 1 / 5 kg.",
+        "Rats got 5 mg⋅kg⁻¹ orally.",
         "The dose was raised 5->10 mg.",
         "The reduction was 44%−72%.",
         "It was spun at 14’000 g for 15 minutes.",
@@ -103,6 +139,8 @@ def test_audit_quotes_a_spaced_compound_unit_whole(verify_audit: Any) -> None:
     claims = list(verify_audit.claims("The dose was 5 mg kg−1 daily."))
     assert ("faithful", {"quote": "5 mg kg−1", "value": 5, "unit": "mg kg−1"}) in claims
     assert ("crop_unit", {"quote": "5 mg", "value": 5, "unit": "mg"}) in claims
+    claims = list(verify_audit.claims("The concentration was 5 mg mL-1."))
+    assert ("faithful", {"quote": "5 mg mL-1", "value": 5, "unit": "mg mL-1"}) in claims
 
 
 @pytest.mark.parametrize(

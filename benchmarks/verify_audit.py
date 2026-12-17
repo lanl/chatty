@@ -32,17 +32,17 @@ UNITS = (
     "ms|min|h|kHz|MHz|Hz|mg|µg|μg|ng|kg|g|%|mV|V|mW|W|K|s"
 )
 BOUNDS = "≤≥⩽⩾≦≧≲≳≪≫"
-# A lowercase or single-capital unit symbol such as min, mL or K, not a name like IL-1.
-UNIT_FACTOR = "(?:[a-zµμ]{1,3}|[A-Z][a-z]{0,2})"
+# Include mixed-case factors like mL while leaving names like IL-1 alone.
+UNIT_FACTOR = "(?:[a-zµμ][A-Za-z]{0,2}|[A-Z][a-z]{0,2})"
 QUALIFIERS = f"<>＜＞{BOUNDS}±∓"
 MENTION = re.compile(
     rf"(?:(?P<qualifier>(?:\+/-|(?<![-=])[<>＜＞]|[{BOUNDS}±∓])=?\s?)"
-    rf"|(?<![\w.,/~≈∼={QUALIFIERS}–−%'’-])(?<![\d~≈∼={QUALIFIERS}×–−-] ))"
+    rf"|(?<![\w.,/+~≈∼={QUALIFIERS}–−%'’-])(?<![\d/+~≈∼={QUALIFIERS}×–−-] ))"
     r"(?P<number>[−-]?\d+(?:\.\d+)?)(?![\d,'’]|\s?[×x]\s?10)"
     rf"(?P<unit>\s?(?:{UNITS})(?:[/·][A-Za-zµμ°]+|[⁻−][¹²³1-3]|(?:\s{UNIT_FACTOR}[⁻−-][¹²³1-3])+)?)"
-    r"(?![\w/·*^⁻−–-]|\s?[/·*^]|\s(?:per|points?)\b"
+    r"(?![\w/·⋅*^⁻−–-]|\s?[/·⋅*^]|\s(?:per|points?)\b"
     # Another unit factor follows, as in "kg bw−1", "kg^-1" or "(kg−1)".
-    r"|\s\(?[A-Za-zµμ]{1,4}(?:\s?[A-Za-z]{1,3})?\)?[⁻−^·¹²³])"
+    r"|\s\(?[A-Za-zµμ]{1,4}(?:\s?[A-Za-z]{1,3})?\)?[⁻−^·⋅¹²³])"
 )
 SWAPPED_UNIT = {
     "nM": "µM", "µM": "nM", "μM": "nM", "mM": "µM", "pM": "nM", "mg": "g", "g": "mg",
@@ -58,10 +58,13 @@ UNGRADED = {"reformatted_value"}
 
 
 def fetch(folder: Path, papers: list[dict[str, str]]) -> None:
+    def matches(path: Path, digest: str) -> bool:
+        return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+
     def download(paper: dict[str, str]) -> bool:
         path = folder / f"{paper['pmcid']}.xml"
-        if path.exists():
-            return hashlib.sha256(path.read_bytes()).hexdigest() == paper["sha256"]
+        if path.exists() or path.is_symlink():
+            return matches(path, paper["sha256"])
         with urllib.request.urlopen(FULL_TEXT.format(paper["pmcid"]), timeout=60) as reply:
             data = reply.read()
         if hashlib.sha256(data).hexdigest() != paper["sha256"]:
@@ -69,7 +72,11 @@ def fetch(folder: Path, papers: list[dict[str, str]]) -> None:
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             pending = Path(tmp) / path.name
             pending.write_bytes(data)
-            pending.replace(path)
+            # Publish atomically without replacing a file created during the download.
+            try:
+                path.hardlink_to(pending)
+            except FileExistsError:
+                return matches(path, paper["sha256"])
         return True
 
     folder.mkdir(parents=True, exist_ok=True)
