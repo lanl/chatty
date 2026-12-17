@@ -1,0 +1,34 @@
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+chatty @ https://github.com/lanl/chatty/archive/7433f1c97e606248e98e614f644c3d82b0e8ed84.tar.gz#sha256=d52e3c66aea6cb3b38beb58447a8ee548be0291779e67fea94f122a021b08f7e
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.29.0
+httpx-sse==0.4.3
+idna==3.22
+linkify-it-py==2.2.1
+markdown-it-py==4.4.0
+mdit-py-plugins==0.8.0
+mdurl==0.1.2
+platformdirs==4.15.1
+pydantic==2.14.4
+pydantic-settings==2.16.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+pyperclip==1.11.0
+python-dotenv==1.2.4
+regex==2026.12.10
+requests==2.34.2
+rich==15.0.0
+shellingham==1.5.4
+textual==8.2.8
+tiktoken==0.14.0
+typer==0.29.4
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+urllib3==2.8.1
+Python 3.13.18
+codex-cli 0.177.4
