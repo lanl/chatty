@@ -437,6 +437,9 @@ def test_verify_does_not_accept_numeric_or_unit_fragments(tmp_path: Path) -> Non
         ("Range was 20 Hz-20 kHz.", "20 Hz-20 kHz", "20", "Hz", True),
         ("Range was 10 nM-1 µM.", "10 nM", "10", "nM", True),
         ("Range was 5 μg-2 mg.", "5 μg", "5", "μg", True),
+        ("Range was 1e-3 M-1 M.", "1e-3 M", "1e-3", "M", True),
+        ("Range was 1e-3 M-1 M.", "1e-3 M-1 M", "1e-3", "M", True),
+        ("Range was 1e-3 V-2 kV.", "1e-3 V", "1e-3", "V", True),
         (
             "Range was 5 mg kg−1 day−1-10 mg kg−1 day−1.",
             "5 mg kg−1 day−1",

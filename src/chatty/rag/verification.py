@@ -83,7 +83,7 @@ _UPPER_ENDPOINT = re.compile(rf"-{_UNSIGNED} *")
 _METRIC_SYMBOL = re.compile(
     r"[qryzafpnμmcdhkMGTPEZYRQ]?(Hz|mol|Pa|W|V|A|L|M|J|N|K|g|m|s)(?![A-Za-z])"
 )
-_POWER_END = re.compile(r"[A-Za-zμΩ°](?:-\d+| *\^ *[+-]?\d+)$")
+_POWER_END = re.compile(r"[A-Za-zμΩ°](?<!\d[eE])(?:-\d+| *\^ *[+-]?\d+)$")
 _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
 # Only > can finish an ASCII arrow (-> or =>). A minus may instead
