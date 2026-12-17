@@ -116,6 +116,9 @@ The driver also changed after registration:
 - After review, it counts each `chatty retrieve` and each returned passage,
   takes the answer from the final-answer message, stops the container on a
   timeout and refuses to mix configurations in one output folder.
+- A later review added private, atomic writes for new records. The driver
+  now runs the inspected image by ID and rebuilds summaries from saved
+  sessions on restart. These changes did not rerun any study sessions.
 
 Operator checks used neutral prompts and are outside the counts.
 

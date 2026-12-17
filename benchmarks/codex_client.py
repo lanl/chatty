@@ -13,7 +13,9 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -38,7 +40,8 @@ def run(
     name = f"chatty-codex-211-{uuid.uuid4().hex[:12]}"
     codex = (
         "codex exec --json --ephemeral --skip-git-repo-check --sandbox read-only "
-        f"--model {model} -c model_reasoning_effort={effort} -c web_search=disabled -c approval_policy=never "
+        f"--model {shlex.quote(model)} -c model_reasoning_effort={shlex.quote(effort)} "
+        "-c web_search=disabled -c approval_policy=never "
         "-c 'shell_environment_policy.exclude=[\"CODEX_API_KEY\"]' "
         '"$PROMPT"'
     )
@@ -129,6 +132,28 @@ def _order(events: list[dict[str, Any]], item_id: str) -> int:
     return next(n for n, e in enumerate(events) if e.get("item", {}).get("id") == item_id)
 
 
+def _write_private(path: Path, record: dict[str, Any]) -> None:
+    """Publish complete JSON with owner-only permissions, even in an existing folder."""
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    pending = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(record, stream, indent=1, ensure_ascii=False)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def _read_record(path: Path) -> dict[str, Any]:
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise SystemExit(f"Cannot resume from invalid JSON in {path}.") from error
+    if not isinstance(record, dict):
+        raise SystemExit(f"Expected a JSON object in {path}.")
+    return record
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="private folder for raw event streams")
@@ -139,7 +164,7 @@ def main() -> None:
     args = parser.parse_args()
     if not os.environ.get("CODEX_API_KEY"):
         raise SystemExit("Set CODEX_API_KEY to an API key for this study.")
-    args.output.mkdir(parents=True, exist_ok=True)
+    args.output.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = {
         "image": subprocess.run(
             ["docker", "image", "inspect", args.image, "--format", "{{.Id}}"],
@@ -150,19 +175,32 @@ def main() -> None:
         "timeout": args.timeout,
     }  # fmt: skip
     manifest = args.output / "config.json"
-    if manifest.exists() and json.loads(manifest.read_text(encoding="utf-8")) != config:
-        raise SystemExit(f"{args.output} holds sessions from a different configuration.")
-    manifest.write_text(json.dumps(config, indent=1), encoding="utf-8")
+    if manifest.exists():
+        if _read_record(manifest) != config:
+            raise SystemExit(f"{args.output} holds sessions from a different configuration.")
+    elif any(args.output.glob("[0-9]*-*.json")):
+        raise SystemExit(f"Cannot resume sessions without {manifest}.")
+    else:
+        _write_private(manifest, config)
     for number, (task, condition) in enumerate(SESSIONS, 1):
         path = args.output / f"{number}-{task}-{condition}.json"
+        summary_path = path.with_suffix(".summary.json")
         if path.exists():
-            continue
-        session = run(args.image, task, condition, args.model, args.effort, args.timeout)
-        path.write_text(json.dumps(session, indent=1, ensure_ascii=False), encoding="utf-8")
+            session = _read_record(path)
+            if (session.get("task"), session.get("condition")) != (task, condition):
+                raise SystemExit(f"Session does not match {path}.")
+            if (
+                not isinstance(session.get("events"), list)
+                or not {"exit", "elapsed"} <= session.keys()
+            ):
+                raise SystemExit(f"Incomplete session in {path}.")
+        elif summary_path.exists():
+            raise SystemExit(f"Cannot resume without the original session {path}.")
+        else:
+            session = run(config["image"], task, condition, args.model, args.effort, args.timeout)
+            _write_private(path, session)
         summary = summarize(session)
-        (args.output / f"{number}-{task}-{condition}.summary.json").write_text(
-            json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8"
-        )
+        _write_private(summary_path, summary)
         print(json.dumps(summary, ensure_ascii=False))
 
 
