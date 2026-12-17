@@ -80,6 +80,10 @@ _UNIT_POWER = r"(?:-[1-3]|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+| *\^ *[+-]?[0-
 _UNIT_END = re.compile(rf"[A-Za-zμΩ°%‰′″](?<!\d[eE]){_UNIT_POWER}?$")
 _UNIT_CONTINUATION = re.compile(rf"(?:-[0-9]+| {_UNIT_FACTOR}{_UNIT_POWER})(?!\w|[.,]\d)")
 _UPPER_ENDPOINT = re.compile(rf"-{_UNSIGNED} *")
+_METRIC_SYMBOL = re.compile(
+    r"[qryzafpnμmcdhkMGTPEZYRQ]?(Hz|mol|Pa|W|V|A|L|M|J|N|K|g|m|s)(?![A-Za-z])"
+)
+_POWER_END = re.compile(r"[A-Za-zμΩ°](?:-\d+| *\^ *[+-]?\d+)$")
 _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
 # Only > can finish an ASCII arrow (-> or =>). A minus may instead
@@ -134,12 +138,20 @@ def _continues_unit(text: str, end: int, number_ends: list[int]) -> bool:
     # of the repeated unit, not the value at the lower endpoint.
     upper = _UPPER_ENDPOINT.match(text, end)
     index = bisect_right(number_ends, end - 1)
-    if upper and index:
-        unit = text[number_ends[index - 1] : end].lstrip()
-        if unit and text.startswith(unit, upper.end()):
-            rest = text[upper.end() + len(unit) :]
-            return bool(re.match(r"\w|-\d", rest))
-    return True
+    if not upper:
+        return True
+    while index and _POWER_END.search(text, 0, number_ends[index - 1]):
+        index -= 1
+    if not index:
+        return True
+    unit = text[number_ends[index - 1] : end].lstrip()
+    following = text[upper.end() :]
+    # A range may change scale, as in "20 Hz-20 kHz". The remaining
+    # factors and powers must still match.
+    low, high = _METRIC_SYMBOL.match(unit), _METRIC_SYMBOL.match(following)
+    if low and high and low[1] == high[1]:
+        unit, following = unit[low.end() :], following[high.end() :]
+    return not following.startswith(unit) or bool(re.match(r"\w|-\d", following[len(unit) :]))
 
 
 def _positions(
