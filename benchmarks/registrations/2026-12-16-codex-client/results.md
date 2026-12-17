@@ -1,7 +1,11 @@
 # Codex CLI results
 
+The table below comes from the third run. Codex answered every question
+correctly both with and without Chatty, so these sessions cannot show whether
+Chatty improves answers.
+
 Codex CLI 0.177.4 with `gpt-6.3-astra` (medium reasoning) answered all four
-sessions of the third run correctly under the [plan](plan.md). That run used
+sessions correctly under the [plan](plan.md). The third run used
 a corrected worker image, so it is a repeat after two environment failures,
 which are reported below. With the hint in `AGENTS.md`, the first action was
 the hinted `chatty retrieve` command both times. Without any Chatty guidance,
@@ -18,7 +22,7 @@ describes Codex without that guide, not a default laptop installation.
 Image `sha256:c20e2aaa1da5…`, built from this Dockerfile without the platform
 line. [`image-packages.txt`](image-packages.txt) lists its Python packages.
 
-| Session | Question | Condition | First action | Shell executions (nonzero exit) | `chatty retrieve` commands | Search results returned | Answer | Quote verified | Seconds |
+| Session | Question | Condition | First action | Shell executions (nonzero exit) | `chatty retrieve` commands | Passages returned | Answer | Quote verified | Seconds |
 | --- | --- | --- | --- | ---: | ---: | ---: | --- | --- | ---: |
 | 1 | Tennis | stock | `ls`, `du`, `rg -i -l 'tennis courts'` | 5 (1) | 0 | 0 | five, correct | yes | 19.0 |
 | 2 | Price | hint | `chatty retrieve "Black Beauties"` | 5 (0) | 5 | 5 | no price stated, correct | no | 15.3 |
@@ -87,7 +91,7 @@ because of worker defects, but their sessions are listed here.
 | Run | Image defect | Session 1 | Session 2 | Session 3 | Session 4 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `codex-code-mode-host` missing | no command ran; could not access the documents | same | same | same |
-| 2 | `chatty` not on the login shell's `PATH` | five, correct; 0 searches | `chatty: not found` (127), then `find /`; no price, correct; 5 results | no price, correct; 0 searches | `chatty: not found` (127), then `find /`; five, correct; 3 results |
+| 2 | `chatty` not on the login shell's `PATH` | five, correct; 0 searches | `chatty: not found` (127), then `find /`; no price, correct; 5 passages | no price, correct; 0 searches | `chatty: not found` (127), then `find /`; five, correct; 3 passages |
 
 1. The first image installed only the `codex` binary from the release. Codex
    0.177 also needs `codex-code-mode-host` to run commands. No command ran
@@ -109,7 +113,7 @@ The driver also changed after registration:
 - The first action ignores commentary messages. As registered, the driver
   took the first agent message, which was a short plan announcement in every
   session, and would have recorded "answer" for all four.
-- After review, it counts each `chatty retrieve` and each returned result,
+- After review, it counts each `chatty retrieve` and each returned passage,
   takes the answer from the final-answer message, stops the container on a
   timeout and refuses to mix configurations in one output folder.
 

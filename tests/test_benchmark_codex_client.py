@@ -25,15 +25,16 @@ def _command(number: int, command: str, exit_code: int, output: str = "") -> dic
     return _completed({**item, "exit_code": exit_code, "aggregated_output": output})
 
 
-def test_summary_counts_each_search_in_a_shell_execution(codex_client: Any) -> None:
+def test_summary_counts_searches_and_passages_in_a_shell_execution(codex_client: Any) -> None:
     two = 'chatty retrieve "stove" --corpus demo; chatty retrieve "price" --corpus demo'
-    result = '{"corpus":"demo","results":[]}'
+    empty = '{"corpus":"demo","results":[]}'
+    three = '{"corpus":"demo","results":[{"rank":1},{"rank":2},{"rank":3}]}'
     events = [
         _completed(
             {"id": "item_0", "type": "agent_message", "text": "I'll look.", "phase": "commentary"}
         ),
         _command(1, "ls sources", 0),
-        _command(2, two, 1, result + "\n" + result + "\nsh: pdftotext: not found"),
+        _command(2, two, 1, empty + "\n" + three + "\nsh: pdftotext: not found"),
         _completed(
             {"id": "item_3", "type": "agent_message", "text": "None.", "phase": "final_answer"}
         ),
@@ -43,7 +44,7 @@ def test_summary_counts_each_search_in_a_shell_execution(codex_client: Any) -> N
     summary = codex_client.summarize(session)
     assert summary["first_action"] == "ls sources"
     assert summary["commands"] == [("ls sources", 0), (two, 1)]
-    assert (summary["retrieve_calls"], summary["retrieve_results"]) == (2, 2)
+    assert (summary["retrieve_calls"], summary["passages_returned"]) == (2, 3)
     assert summary["answer"] == "None."
     assert summary["usage"] == {"input_tokens": 10, "output_tokens": 2}
 

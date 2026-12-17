@@ -1,6 +1,6 @@
 # Agent benchmark results
 
-In the [December 16 Codex CLI check](registrations/2026-12-16-codex-client/results.md), Codex CLI answered four demo sessions correctly. With the shell hint in `AGENTS.md`, it searched with Chatty first. Without any Chatty guidance, it parsed the PDFs itself.
+In the third run of the [December 16 Codex CLI check](registrations/2026-12-16-codex-client/results.md), Codex CLI answered four demo sessions correctly. With the shell hint in `AGENTS.md`, it searched with Chatty first. Without any Chatty guidance, it parsed the PDFs itself. Because it answered correctly in both setups, these sessions cannot show whether Chatty improves answers.
 
 In the [December 15 citation comparison](registrations/2026-12-15-citations/results.md), GPT-OSS found the citing passage twice with a shell example and twice with native tools. Neither workflow completed the full graph check.
 

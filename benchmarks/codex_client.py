@@ -103,13 +103,26 @@ def summarize(session: dict[str, Any]) -> dict[str, Any]:
         "first_action": (first or {}).get("command") or ("answer" if first else None),
         "commands": [(c["command"], c.get("exit_code")) for c in commands],
         "retrieve_calls": sum(len(RETRIEVE.findall(c["command"])) for c in commands),
-        "retrieve_results": sum(c.get("aggregated_output", "").count('{"corpus":') for c in commands),
+        "passages_returned": sum(_passages(c.get("aggregated_output", "")) for c in commands),
         "other_items": sorted({i["type"] for i in items} - {"command_execution", "agent_message", "reasoning"}),
         "answer": answers[-1] if answers else None,
         "elapsed": session["elapsed"],
         "exit": session["exit"],
         "usage": usage[-1] if usage else None,
     }  # fmt: skip
+
+
+def _passages(output: str) -> int:
+    """Count the passages in each `chatty retrieve --json` report in a command's output."""
+    count, decoder = 0, json.JSONDecoder()
+    for match in re.finditer(r'\{\s*"corpus"\s*:', output):
+        try:
+            report = decoder.raw_decode(output, match.start())[0]
+        except json.JSONDecodeError:
+            continue  # Codex can cut long output short.
+        results = report.get("results")
+        count += len(results) if isinstance(results, list) else 0
+    return count
 
 
 def _order(events: list[dict[str, Any]], item_id: str) -> int:
