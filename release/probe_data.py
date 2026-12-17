@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from chatty.client.openai_client import Message
 from chatty.config import load_config
@@ -47,14 +48,16 @@ def check_ivfpq(workspace: Path) -> None:
 def check_corpora(create: bool) -> None:
     """Use the same saved handles and registry before and after upgrade."""
 
-    def cli(*args: str, exit_code: int = 0) -> dict:
+    def cli(*args: str, exit_code: int = 0) -> dict[str, Any]:
         result = subprocess.run(
             [sys.executable, "-I", "-m", "chatty.cli", *args, "--json"],
             capture_output=True,
             timeout=120,
         )
         assert result.returncode == exit_code, result
-        return json.loads(result.stderr if exit_code else result.stdout)
+        report = json.loads(result.stderr if exit_code else result.stdout)
+        assert isinstance(report, dict), report
+        return report
 
     snapshot = Path("named-corpora.json")
     if create:
