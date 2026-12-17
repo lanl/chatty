@@ -12,8 +12,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +28,14 @@ TASKS = {
     "price": "What was the exact purchase price in dollars of a Black Beauties stove?",
 }
 SESSIONS = [("tennis", "stock"), ("price", "hint"), ("price", "stock"), ("tennis", "hint")]
+RETRIEVE = re.compile(r"\bchatty retrieve\b")
 HINT = "chatty skill --shell-hint --corpus demo > AGENTS.md && cat AGENTS.md >&2 && "
 
 
 def run(
     image: str, task: str, condition: str, model: str, effort: str, timeout: int
 ) -> dict[str, Any]:
+    name = f"chatty-codex-211-{uuid.uuid4().hex[:12]}"
     codex = (
         "codex exec --json --ephemeral --skip-git-repo-check --sandbox read-only "
         f"--model {model} -c model_reasoning_effort={effort} -c web_search=disabled -c approval_policy=never "
@@ -39,7 +43,7 @@ def run(
         '"$PROMPT"'
     )
     command = [
-        "docker", "run", "--rm", "--cap-drop", "ALL",
+        "docker", "run", "--rm", "--name", name, "--cap-drop", "ALL",
         # Codex needs user namespaces for its own sandbox inside the container.
         "--security-opt", "seccomp=unconfined",
         "-e", "CODEX_API_KEY", "-e", f"PROMPT={PROMPT.format(TASKS[task])}",
@@ -52,40 +56,64 @@ def run(
         )
         stdout, stderr, status = done.stdout, done.stderr, done.returncode
     except subprocess.TimeoutExpired as error:
-        stdout = error.stdout.decode() if isinstance(error.stdout, bytes) else error.stdout or ""
-        stderr, status = "timeout", None
+        # Killing the docker CLI leaves the container, and its model requests, running.
+        subprocess.run(["docker", "kill", name], capture_output=True)
+        stdout, stderr = _text(error.stdout), _text(error.stderr) + "\n[timeout]"
+        status = None
     return {
         "task": task,
         "condition": condition,
         "elapsed": round(time.monotonic() - start, 1),
         "exit": status,
-        "events": [json.loads(line) for line in stdout.splitlines() if line.startswith("{")],
+        "events": _events(stdout),
         "stderr": stderr,
     }
 
 
+def _text(output: str | bytes | None) -> str:
+    return output.decode(errors="replace") if isinstance(output, bytes) else output or ""
+
+
+def _events(stdout: str) -> list[dict[str, Any]]:
+    events = []
+    for line in stdout.splitlines():
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue  # A timeout can cut the last event short.
+    return events
+
+
 def summarize(session: dict[str, Any]) -> dict[str, Any]:
     items = [e["item"] for e in session["events"] if e.get("type") == "item.completed"]
+    started = [e["item"] for e in session["events"] if e.get("type") == "item.started"]
     commands = [i for i in items if i.get("type") == "command_execution"]
-    messages = [i["text"] for i in items if i.get("type") == "agent_message"]
+    answers = [i["text"] for i in items if i.get("phase") == "final_answer"]
     usage = [e["usage"] for e in session["events"] if e.get("type") == "turn.completed"]
-    # A commentary message announces a plan; the first action is a command or the answer.
+    # A commentary message announces a plan. A command counts once it starts.
     actions = [
-        i for i in items if i.get("type") == "command_execution" or i.get("phase") == "final_answer"
+        i
+        for i in started + items
+        if i.get("type") == "command_execution" or i.get("phase") == "final_answer"
     ]
-    first = actions[0] if actions else None
+    first = min(actions, key=lambda i: _order(session["events"], i["id"]), default=None)
     return {
         "task": session["task"],
         "condition": session["condition"],
         "first_action": (first or {}).get("command") or ("answer" if first else None),
         "commands": [(c["command"], c.get("exit_code")) for c in commands],
-        "chatty_calls": sum("chatty " in c["command"] for c in commands),
+        "retrieve_calls": sum(len(RETRIEVE.findall(c["command"])) for c in commands),
+        "retrieve_results": sum(c.get("aggregated_output", "").count('{"corpus":') for c in commands),
         "other_items": sorted({i["type"] for i in items} - {"command_execution", "agent_message", "reasoning"}),
-        "answer": messages[-1] if messages else None,
+        "answer": answers[-1] if answers else None,
         "elapsed": session["elapsed"],
         "exit": session["exit"],
         "usage": usage[-1] if usage else None,
     }  # fmt: skip
+
+
+def _order(events: list[dict[str, Any]], item_id: str) -> int:
+    return next(n for n, e in enumerate(events) if e.get("item", {}).get("id") == item_id)
 
 
 def main() -> None:
@@ -99,6 +127,19 @@ def main() -> None:
     if not os.environ.get("CODEX_API_KEY"):
         raise SystemExit("Set CODEX_API_KEY to an API key for this study.")
     args.output.mkdir(parents=True, exist_ok=True)
+    config = {
+        "image": subprocess.run(
+            ["docker", "image", "inspect", args.image, "--format", "{{.Id}}"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip(),
+        "model": args.model,
+        "effort": args.effort,
+        "timeout": args.timeout,
+    }  # fmt: skip
+    manifest = args.output / "config.json"
+    if manifest.exists() and json.loads(manifest.read_text(encoding="utf-8")) != config:
+        raise SystemExit(f"{args.output} holds sessions from a different configuration.")
+    manifest.write_text(json.dumps(config, indent=1), encoding="utf-8")
     for number, (task, condition) in enumerate(SESSIONS, 1):
         path = args.output / f"{number}-{task}-{condition}.json"
         if path.exists():
