@@ -72,12 +72,15 @@ _NUMBER = re.compile(
 _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
 _UNIT_OPERATORS = "/·⋅*^⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹"
 # In flattened text cm−1 and cm-1 normalize to the same token. A space
-# can also multiply units, as in mg L−1 or mL min⁻¹. Exclude names like
-# IL-1 and CD-1 from the ASCII hyphen case.
+# can also multiply units, as in mg L−1 or mL min⁻¹. For an additional
+# factor, limit ambiguous hyphens to common powers to leave IL-1, B-12
+# and Fe-56 alone. A scientific exponent like 1.7e-5 ends a number.
 _UNIT_FACTOR = r"(?:[a-zμ][A-Za-z]{0,3}|[A-Z][a-z]{0,2}|[°Ω]C?)"
-_UNIT_POWER = r"(?:-[0-9]+|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+| *\^ *[+-]?[0-9]+)"
-_UNIT_END = re.compile(rf"[A-Za-zμΩ°%‰′″]{_UNIT_POWER}?$")
-_UNIT_CONTINUATION = re.compile(rf"(?:-[0-9]+| {_UNIT_FACTOR}{_UNIT_POWER})(?!\w)")
+_UNIT_POWER = r"(?:-[1-3]|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+| *\^ *[+-]?[0-9]+)"
+_SYMBOL = r"[A-Za-zμΩ°%‰′″]"
+_UNIT_END = re.compile(rf"(?<!{_SYMBOL}){_SYMBOL}+(?<!\d[eE]){_UNIT_POWER}?$")
+_UNIT_CONTINUATION = re.compile(rf"(?:-[0-9]+| {_UNIT_FACTOR}{_UNIT_POWER})(?!\w|[.,]\d)")
+_RANGE_UNIT = re.compile(rf"-{_UNSIGNED} *({_SYMBOL}+)")
 _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
 # Only > can finish an ASCII arrow (-> or =>). A minus may instead
@@ -122,6 +125,17 @@ def _ends_in_measurement(text: str, end: int, number_ends: list[int]) -> bool:
     if " " not in compact:
         return True
     return all(re.fullmatch(r"[^\W\d_]{1,3}", part) for part in re.split(r"[ /]", compact))
+
+
+def _continues_unit(text: str, end: int) -> bool:
+    if not _UNIT_CONTINUATION.match(text, end):
+        return False
+    lower = _UNIT_END.search(text, 0, end)
+    if not lower:
+        return False
+    # In "1 mg-2 mg" and "5%-10%" the dash begins the upper endpoint.
+    upper = _RANGE_UNIT.match(text, end)
+    return not (upper and lower[0] == upper[1])
 
 
 def _positions(
@@ -177,9 +191,7 @@ def _positions(
                 and (
                     (after.isalnum() and after not in _UNIT_OPERATORS)
                     or (
-                        _UNIT_CONTINUATION.match(text, end)
-                        # A number alone may precede a powered unit or start a range.
-                        and _UNIT_END.search(text, 0, end)
+                        _continues_unit(text, end)
                         and (
                             unit_only or unit_claim or _ends_in_measurement(text, end, number_ends)
                         )
