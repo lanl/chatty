@@ -77,10 +77,19 @@ Chatty stores SPECTER2 and all-MPNet-base-v2 in a shared Hugging Face cache unde
 
 ## Use a named corpus in Claude Desktop
 
-Chatty Suite 2026.12.6 and earlier omit the MCP dependency. Older builds
-may suggest installing `chatty[mcp]` from PyPI. That project is unrelated.
-For a source installation, install [uv](https://docs.astral.sh/uv/) and
-run these commands in a fresh directory.
+Chatty Suite 1.0.0 includes the MCP server. Run `chatty mcp` in a fresh
+terminal. If the server waits for input, stop it with Ctrl+C. Use the
+same installation to create and search your named corpus.
+
+- On macOS or Linux, use the path from `command -v chatty`. Keep the link
+  in `~/.local/bin` so your client follows upgrades.
+- On Windows, run `(Get-Command chatty.exe).Source` in a new PowerShell
+  window. Upgrades and repairs can change this path. Update the command
+  in your client and restart it before removing old runtimes with `-Clean`.
+
+Chatty Suite 2026.12.6 and earlier omit the MCP dependency. The PyPI
+project named `chatty` is unrelated. For a source installation, install
+[uv](https://docs.astral.sh/uv/) and run these commands in a fresh directory.
 
 ```sh
 git clone https://github.com/lanl/chatty.git
@@ -88,9 +97,8 @@ cd chatty
 uv sync --locked --python 3.12 --extra mcp --extra index
 ```
 
-Run `.venv/bin/chatty mcp` on macOS or `.venv\Scripts\chatty.exe mcp` in
-Windows PowerShell. If the server waits for input, stop it with Ctrl+C.
-Create and index a named corpus with that same Chatty installation.
+For a checkout, test `.venv/bin/chatty mcp` on macOS or Linux, or
+`.venv\Scripts\chatty.exe mcp` in Windows PowerShell.
 
 Download and open the [Chatty desktop extension](https://github.com/lanl/chatty/raw/main/integrations/chatty.mcpb) in Claude Desktop. Select the absolute path of the installed Chatty command, or the checkout's `.venv/bin/chatty` executable on macOS or `.venv\Scripts\chatty.exe` on Windows. The extension uses the read-only tools. Ask the app to search a corpus, verify a quotation against its evidence handle, or identify the earlier papers cited by a passage.
 
