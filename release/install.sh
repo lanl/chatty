@@ -5,8 +5,8 @@ set -eu
 install_suite() (
     orig_umask=$(umask)
 
-    tag=laptop-2026.12.6
-    manifest_sha=92cf9981d6ca89726c94186f9f7740080746a85a7356687ca7d7043aa78f90d3
+    tag=chatty-suite-1.0.0
+    manifest_sha=04b67cff16520066cb6fa6912bc717f20b530ca3c895f4a8a2e11105244f38b0
     python_version=3.12.12
     suite_commands="chatty text-fetch litkit"
 
