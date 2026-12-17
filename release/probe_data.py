@@ -1,6 +1,8 @@
 """Exercise the installed Chatty provider and session format with the upgrade fixture."""
 
+import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -42,6 +44,44 @@ def check_ivfpq(workspace: Path) -> None:
     print("IVF-PQ retrieval returned the source and passage with search settings", settings)
 
 
+def check_corpora(create: bool) -> None:
+    """Use the same saved handles and registry before and after upgrade."""
+
+    def cli(*args: str, exit_code: int = 0) -> dict:
+        result = subprocess.run(
+            [sys.executable, "-I", "-m", "chatty.cli", *args, "--json"],
+            capture_output=True,
+            timeout=120,
+        )
+        assert result.returncode == exit_code, result
+        return json.loads(result.stderr if exit_code else result.stdout)
+
+    snapshot = Path("named-corpora.json")
+    if create:
+        cli("corpus", "create", "History", "--example")
+        cli("corpus", "attach", "Rain", "--path", str(Path("workspace").resolve()), "--read-only")
+    records = {}
+    for name, term, attached in (("History", "hotplates", False), ("Rain", "copper", True)):
+        status = cli("corpus", "status", name)
+        assert status["managed"] is not attached and status["read_only"] is attached
+        result = cli("retrieve", term, "--corpus", name, "--mode", "exact")
+        hit = next(item for item in result["results"] if term in item["text"])
+        records[name] = {
+            "path": status["path"],
+            "handle": hit["handle"],
+            "papers": status["papers_indexed"],
+        }
+        assert cli("verify", hit["handle"], "--corpus", name, "--quote", term)["ok"]
+    if create:
+        snapshot.write_text(json.dumps(records), encoding="utf-8")
+    else:
+        assert records == json.loads(snapshot.read_bytes())
+        wrong_case = cli("corpus", "status", "rain", exit_code=3)
+        assert wrong_case["error"]["code"] == "not_found"
+        refused = cli("index", "--example", "--corpus", "Rain", exit_code=5)
+        assert refused["error"]["code"] == "read_only"
+
+
 def probe(mode: str) -> None:
     config = load_config().config
     workspace = config.get_rag_workspace()
@@ -55,8 +95,10 @@ def probe(mode: str) -> None:
             [Message(role="user", content=QUERY)],
         )
         save_session(session, sessions)
+        check_corpora(create=True)
         print(TITLE, PASSAGE, sep="\n")
     elif mode == "read":
+        check_corpora(create=False)
         (file,) = sessions.glob("*.json")
         session = load_session(file)
         assert session.metadata.name == "Before upgrade" and session.messages[0].content == QUERY
