@@ -24,6 +24,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 RELEASE_DIR = REPO_ROOT / "release"
 INSTALL_SH = RELEASE_DIR / "install.sh"
 INSTALL_PS1 = RELEASE_DIR / "install.ps1"
+SEMVER_TAG = "chatty-suite-1.0.0"
+
+
+@pytest.fixture(autouse=True)
+def _release_imports(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The workflow runs the release scripts directly from release/.
+    monkeypatch.syspath_prepend(str(RELEASE_DIR))
 
 
 def _sha256(data: bytes) -> str:
@@ -161,6 +168,17 @@ print(f"Created virtual environment at {{candidate}}")
         _write_executable(self.script, patched)
 
         self._populate_tools(target)
+
+    def select_release(self, tag: str) -> None:
+        """Repin the disposable installer and its mock assets together."""
+        script = self.script.read_text(encoding="utf-8")
+        self.manifest = json.loads(json.dumps(self.manifest).replace(self.tag, tag))
+        self.manifest_bytes = json.dumps(self.manifest).encode()
+        (self.assets / "manifest.json").write_bytes(self.manifest_bytes)
+        digest = _sha256(self.manifest_bytes)
+        script = script.replace(f"tag={self.tag}", f"tag={tag}").replace(self.manifest_sha, digest)
+        _write_executable(self.script, script)
+        self.tag, self.manifest_sha = tag, digest
 
     def _populate_tools(self, target: str) -> None:
         # Symlink standard POSIX tools
@@ -620,6 +638,41 @@ def test_uninstall_preserves_shared_prefix_and_unowned_entries(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_semver_installer_lifecycle(harness: FakeInstallerHarness, upgrade: bool) -> None:
+    root = harness.home / ".local/share/chatty-suite"
+    profile = harness.home / ".zshrc"
+    profile.write_text("# personal settings\n")
+    if upgrade:
+        harness.select_release("laptop-2026.12.6")
+        harness.run().check_returncode()
+        before = profile.read_bytes()
+        assert b"# Chatty laptop suite commands" in before
+    harness.select_release(SEMVER_TAG)
+    harness.run().check_returncode()
+    if upgrade:
+        assert profile.read_bytes() == before
+    assert f"Suite tag: {SEMVER_TAG}" in harness.run("--status").stdout
+    assert (
+        (root / "install.log").read_text().startswith(f"=== Chatty Suite {SEMVER_TAG} install ===")
+    )
+    harness.run("--clean").check_returncode()
+    harness.run("--uninstall").check_returncode()
+    assert not root.exists()
+    assert profile.read_text() == "# personal settings\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
+def test_uninstall_keeps_unrelated_log_with_suite_text(harness: FakeInstallerHarness) -> None:
+    harness.run().check_returncode()
+    log = harness.home / ".local/share/chatty-suite/install.log"
+    text = "user log\n=== Chatty Suite laptop-2026.12.6 install ===\n"
+    log.write_text(text)
+    harness.run("--uninstall").check_returncode()
+    assert log.read_text() == text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer test")
 def test_overlapping_lifecycle_commands_preserve_install(harness: FakeInstallerHarness) -> None:
     gate = harness.tmp_path
     with subprocess.Popen(
@@ -906,8 +959,27 @@ def test_preflight_rosetta_disk_space_and_download_hint(harness: FakeInstallerHa
     assert "CURL_CA_BUNDLE" in net_fail.stderr
 
 
+@pytest.mark.parametrize("tag", ["suite-1.0.0", "chatty-suite-01.0.0", "chatty-suite-1.0"])
+def test_reject_invalid_release_tags(tag: str) -> None:
+    version = _load_release_module("suite_version")
+    with pytest.raises(ValueError, match="Invalid Chatty Suite tag"):
+        version.suite_version(tag)
+
+
+def test_manifest_identity_must_match_the_tag() -> None:
+    version = _load_release_module("suite_version")
+    for invalid in (
+        {"tag": SEMVER_TAG},
+        {"tag": SEMVER_TAG, "version": "1.0.1"},
+        {"tag": "chatty-suite-2.0.0", "version": "1.0.0"},
+    ):
+        with pytest.raises(ValueError, match="Manifest version mismatch"):
+            version.check_manifest_version(invalid, SEMVER_TAG)
+
+
+@pytest.mark.parametrize("tag", ["laptop-2026.12.6", SEMVER_TAG])
 def test_promote_checks_published_installer_digests(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tag: str
 ) -> None:
     spec = importlib.util.spec_from_file_location("release_promote", RELEASE_DIR / "promote.py")
     assert spec and spec.loader
@@ -915,12 +987,17 @@ def test_promote_checks_published_installer_digests(
     spec.loader.exec_module(promote_mod)
 
     sources = json.loads((RELEASE_DIR / "sources.json").read_text(encoding="utf-8"))
-    tag = sources["tag"]
+    sources["tag"] = tag
+    if tag == SEMVER_TAG:
+        sources["upgrade_from"]["tag"] = "laptop-2026.12.6"
     repo = "lanl/chatty"
     run_id = "123456"
     sha = "a" * 40
     base = f"https://github.com/{repo}/releases/download/{tag}"
-    prior = json.dumps({"platforms": {"macos-arm64": {}, "windows-x64": {}}}).encode()
+    previous_platforms: dict[str, Any] = {"macos-arm64": {}, "windows-x64": {}}
+    if tag == SEMVER_TAG:
+        previous_platforms.update({"linux-x86_64": {}, "linux-arm64": {}})
+    prior = json.dumps({"platforms": previous_platforms}).encode()
     sources["upgrade_from"]["manifest_sha256"] = _sha256(prior)
 
     manifest: dict[str, Any] = {
@@ -963,6 +1040,8 @@ def test_promote_checks_published_installer_digests(
             },
         },
     }
+    if tag == SEMVER_TAG:
+        manifest["version"] = "1.0.0"
     manifest_bytes = json.dumps(manifest).encode("utf-8")
     manifest_sha = _sha256(manifest_bytes)
 
@@ -978,7 +1057,7 @@ def test_promote_checks_published_installer_digests(
     evidence_dir.mkdir()
     evidence_digests: dict[str, str] = {}
     for target in manifest["platforms"]:
-        first_linux = target.startswith("linux-")
+        first_linux = target not in previous_platforms
         rec = {
             "run": f"https://github.com/{repo}/actions/runs/{run_id}",
             "workflow_revision": sha,
@@ -1097,9 +1176,13 @@ def test_promote_checks_published_installer_digests(
 
     # Case 3: Matching install.sh & install.ps1 assets succeed end-to-end
     view_calls = 0
+    latest_tag = tag
 
-    def fake_check_output(*_a: object, **_kw: object) -> bytes:
+    def fake_check_output(cmd: list[str], **_kw: object) -> bytes:
         nonlocal view_calls
+        if cmd[:2] == ["gh", "api"]:
+            assert f"repos/{repo}/releases/latest" in cmd
+            return json.dumps({"tag_name": latest_tag}).encode()
         view_calls += 1
         assets = build_assets(include_installers=True)
         if view_calls == 2:
@@ -1110,9 +1193,16 @@ def test_promote_checks_published_installer_digests(
 
     run_calls: list[list[str]] = []
     monkeypatch.setattr(promote_mod.subprocess, "check_output", fake_check_output)
-    monkeypatch.setattr(
-        promote_mod.subprocess, "run", lambda cmd, **_kw: run_calls.append(list(cmd))
-    )
+
+    def capture_run(cmd: list[str], **_kw: object) -> None:
+        run_calls.append(list(cmd))
+        if "edit" in cmd:
+            notes = Path(cmd[cmd.index("--notes-file") + 1]).read_text(encoding="utf-8")
+            assert re.search(r"Released \d{4}-\d{2}-\d{2}", notes)
+            for name, project in sources["projects"].items():
+                assert f"{name} {project['version']}".lower() in notes.lower()
+
+    monkeypatch.setattr(promote_mod.subprocess, "run", capture_run)
     arm = evidence_dir / "linux-arm64.evidence.json"
     original = arm.read_bytes()
     arm.unlink()
@@ -1133,6 +1223,14 @@ def test_promote_checks_published_installer_digests(
     promote_mod.promote(evidence_dir)
     assert len(run_calls) == 2
     assert "upload" in run_calls[0] and "edit" in run_calls[1]
+    edit = run_calls[1]
+    assert "--latest" in edit and tag in edit
+    assert edit[edit.index("--title") + 1] == f"Chatty Suite {tag.rsplit('-', 1)[1]}"
+    if tag == SEMVER_TAG:
+        latest_tag = "laptop-2026.12.6"
+        view_calls = 0
+        with pytest.raises(RuntimeError, match="GitHub reports laptop-2026.12.6 as latest"):
+            promote_mod.promote(evidence_dir)
 
 
 def test_readme_and_installers_release_contract() -> None:
@@ -1206,8 +1304,11 @@ def _load_release_module(name: str) -> Any:
     return module
 
 
-def test_assemble_publishes_system_python_locks(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tag", ["laptop-2026.12.6", SEMVER_TAG])
+def test_assemble_publishes_system_python_locks(tmp_path: Path, tag: str) -> None:
     prepare = _load_release_module("prepare")
+    prepare.SOURCES["tag"] = tag
+    prepare.BASE = f"https://github.com/lanl/chatty/releases/download/{tag}"
     projects = prepare.SOURCES["projects"]
     rows = {}
     for name in projects:
@@ -1232,6 +1333,11 @@ def test_assemble_publishes_system_python_locks(tmp_path: Path) -> None:
     prepare.assemble(tmp_path)
 
     manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["tag"] == tag
+    if tag == SEMVER_TAG:
+        assert manifest["version"] == "1.0.0"
+    else:
+        assert "version" not in manifest
     system = manifest["system_python"]
     assert system["python"] == prepare.SYSTEM_PYTHON
     assert sorted(system["platforms"]) == sorted(prepare.SYSTEM_TARGETS)
@@ -1276,11 +1382,7 @@ def test_system_python_resolution_names(monkeypatch: pytest.MonkeyPatch) -> None
 def test_readme_system_python_commands_install_the_release_locks() -> None:
     sources = json.loads((RELEASE_DIR / "sources.json").read_text(encoding="utf-8"))
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    sys.path.insert(0, str(RELEASE_DIR))
-    try:
-        verify_system = _load_release_module("verify_system")
-    finally:
-        sys.path.remove(str(RELEASE_DIR))
+    verify_system = _load_release_module("verify_system")
     base = f"https://github.com/lanl/chatty/releases/download/{sources['tag']}"
     for target in ("linux-x86_64", "linux-arm64"):
         command = verify_system.system_command(readme, target)

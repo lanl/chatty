@@ -5,9 +5,12 @@ import json
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
+
+from suite_version import check_manifest_version, suite_version
 
 HERE = Path(__file__).resolve().parent
 
@@ -18,6 +21,7 @@ def promote(evidence_dir: Path) -> None:
     revision = os.environ["GITHUB_SHA"]
     run = f"https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     tag = sources["tag"]
+    version = suite_version(tag)
     release = ["gh", "release"]
     metadata = json.loads(
         subprocess.check_output(
@@ -34,8 +38,9 @@ def promote(evidence_dir: Path) -> None:
         raw = response.read()
     manifest_sha = (HERE / "manifest.sha256").read_text().split()[0]
     manifest = json.loads(raw)
-    if hashlib.sha256(raw).hexdigest() != manifest_sha or manifest["tag"] != tag:
+    if hashlib.sha256(raw).hexdigest() != manifest_sha:
         raise ValueError(f"Manifest mismatch for {tag}")
+    check_manifest_version(manifest, tag)
     locked = {"manifest.json": manifest_sha}
     for installer in ("install.sh", "install.ps1"):
         locked[installer] = hashlib.sha256((HERE / installer).read_bytes()).hexdigest()
@@ -129,9 +134,12 @@ def promote(evidence_dir: Path) -> None:
         )
     with TemporaryDirectory() as temp:
         notes = Path(temp) / "notes.md"
+        projects = sources["projects"]
         notes.write_text(
             metadata["body"].rstrip()
             + "\n\n"
+            + f"Released {datetime.now(UTC).date()} (UTC) with Chatty {projects['chatty']['version']}, "
+            + f"text-fetch {projects['text-fetch']['version']} and LitKit {projects['litkit']['version']}.\n\n"
             + f"[Native installer verification on macOS, Windows and Linux]({run}) · "
             + " · ".join(f"[{p.name.split('.')[0]} evidence]({base}/{p.name})" for p in evidence)
             + "\n",
@@ -146,11 +154,16 @@ def promote(evidence_dir: Path) -> None:
                 repo,
                 "--prerelease=false",
                 "--latest",
+                "--title",
+                f"Chatty Suite {version}",
                 "--notes-file",
                 str(notes),
             ],
             check=True,
         )
+    latest = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/latest"]))
+    if latest["tag_name"] != tag:
+        raise RuntimeError(f"Promoted {tag}, but GitHub reports {latest['tag_name']} as latest")
 
 
 if __name__ == "__main__":

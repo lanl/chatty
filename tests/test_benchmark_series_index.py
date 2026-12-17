@@ -68,12 +68,24 @@ def test_superseded_studies_only_appear_as_rows_in_the_historical_table(index: M
         assert (row in historical, row in current) == (superseded, not superseded)
 
 
-@pytest.mark.parametrize("prefix", ["laptop", "suite"])
-def test_release_tags_share_one_suite_name(index: ModuleType, prefix: str) -> None:
+@pytest.mark.parametrize(
+    ("tag", "title"),
+    [
+        ("laptop-2026.12.6", "Chatty Suite 2026.12.6"),
+        ("suite-2026.12.6", "Chatty Suite 2026.12.6"),
+        ("chatty-suite-1.0.0", "Chatty Suite 1.0.0"),
+    ],
+)
+def test_release_tags_share_one_suite_name(index: ModuleType, tag: str, title: str) -> None:
     series = index.load_series()
     spec = next(s for s in series.values() if s["versions"]["released"])
-    tag = f"{prefix}-2026.12.6"
     spec["versions"]["suite"] = tag
+    dev = next(s for s in series.values() if not s["versions"]["released"])
+    dev["versions"]["shipped_in"] = {"suite": tag, "chatty": "0.9.0"}
     features = json.loads(index.FEATURES.read_text(encoding="utf-8"))
-    assert index.problems(series, features, index.latest_release()) == []
-    assert "Chatty Suite 2026.12.6" in index.describe(spec["versions"])
+    latest = {**index.latest_release(), "tag": tag}
+    features["release"] = tag
+    assert index.problems(series, features, latest) == []
+    assert title in index.describe(spec["versions"])
+    assert title in index.describe(dev["versions"])
+    assert f"The latest release is {title}" in index.render_index(series, features, latest)

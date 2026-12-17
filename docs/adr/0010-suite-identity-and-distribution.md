@@ -21,9 +21,19 @@ the [release process](../../release/README.md), and the
 installation commands in the README and include them in the site from there.
 The component repositories own their detailed command and API references.
 
-Suite releases use **Chatty Suite YYYY.MM.N** with a `suite-YYYY.MM.N` tag.
-Keep all historical `laptop-` tags and assets addressable. Component versions
-are independent. Use the manifest to determine which versions shipped together.
+Use [Semantic Versioning](https://semver.org/) for future suite releases.
+For example, **Chatty Suite 1.0.0** has Git tag `chatty-suite-1.0.0` and
+manifest version `1.0.0`. Record the UTC release date and all three component
+versions separately in the release notes. The full prefix identifies the
+product in download URLs, logs and benchmark records. Keep historical
+`laptop-YYYY.MM.N` tags, assets, digests and benchmark inputs intact.
+
+Choose the bump by the impact on the [suite interfaces](../releases.md#compatibility-from-10).
+The applications retain independent versions. Start at 1.0 when the documented
+compatibility promise is ready, or use 0.x while it evolves. Mark the promoted
+release as latest explicitly because calendar versions sort above 1.x.
+Before publishing a metapackage, check version ordering for that distribution
+on its package index.
 
 ## Possible PyPI distribution
 

@@ -9,6 +9,7 @@ on:
       - 'release/build-requirements.txt'
       - 'release/constraints.txt'
       - 'release/prepare.py'
+      - 'release/suite_version.py'
       - '.github/workflows/laptop-prepare.yml'
 
 concurrency:

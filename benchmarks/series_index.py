@@ -24,6 +24,7 @@ END = "<!-- series-index:end -->"
 BANNER = "> **Post-hoc version note:**"
 VERSION_KEYS = ("annotation", "chatty", "litkit", "text-fetch", "suite", "released", "interface")
 SUMMARY_KEYS = ("annotation", "model", "headline", "status")
+SUITE_PREFIXES = ("chatty-suite-", "laptop-", "suite-")
 
 
 def load_series(root: Path = SERIES) -> dict[str, Record]:
@@ -53,7 +54,7 @@ def problems(series: dict[str, Record], features: Record, latest: Record) -> lis
         found += [f"{name}: versions lacks {k}" for k in VERSION_KEYS if k not in versions]
         found += [f"{name}: post_hoc_summary lacks {k}" for k in SUMMARY_KEYS if k not in summary]
         if versions.get("released") is True:
-            if not str(versions.get("suite", "")).startswith(("laptop-", "suite-")):
+            if not str(versions.get("suite", "")).startswith(SUITE_PREFIXES):
                 found.append(f"{name}: a released build needs its Chatty Suite tag")
             registered = spec.get("projects", {}).get("chatty", {}).get("version")
             if registered is not None and registered != versions.get("chatty"):
@@ -90,7 +91,10 @@ def problems(series: dict[str, Record], features: Record, latest: Record) -> lis
 
 
 def suite_label(tag: str) -> str:
-    return "Chatty Suite " + tag.removeprefix("laptop-").removeprefix("suite-")
+    for prefix in SUITE_PREFIXES:
+        if tag.startswith(prefix):
+            return "Chatty Suite " + tag.removeprefix(prefix)
+    raise ValueError(f"Unknown Chatty Suite tag: {tag}")
 
 
 def describe(versions: Record) -> str:
