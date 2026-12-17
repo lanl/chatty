@@ -1,8 +1,11 @@
 """The verify audit alters invented measurements and expects each verdict to match."""
 
+import hashlib
+import io
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -19,6 +22,32 @@ def verify_audit(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     yield verify_audit
     sys.modules.pop("verify_audit", None)
+
+
+def test_fetch_only_publishes_verified_downloads(
+    tmp_path: Path, verify_audit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"<article/>"
+    papers = [{"pmcid": "PMC123", "sha256": hashlib.sha256(payload).hexdigest()}]
+    download = Mock(side_effect=[io.BytesIO(b"truncated"), io.BytesIO(payload)])
+    monkeypatch.setattr(verify_audit.urllib.request, "urlopen", download)
+    unrelated = tmp_path / "PMC123.part"
+    unrelated.write_bytes(b"other work")
+    cached = tmp_path / "PMC123.xml"
+
+    with pytest.raises(SystemExit, match="PMC123"):
+        verify_audit.fetch(tmp_path, papers)
+    assert unrelated.read_bytes() == b"other work"
+    assert not cached.exists()
+    verify_audit.fetch(tmp_path, papers)
+    assert cached.read_bytes() == payload
+    assert unrelated.read_bytes() == b"other work"
+
+    cached.write_bytes(b"local changes")
+    with pytest.raises(SystemExit, match="PMC123"):
+        verify_audit.fetch(tmp_path, papers)
+    assert cached.read_bytes() == b"local changes"
+    assert download.call_count == 2
 
 
 def test_audit_alters_each_measurement_and_reports_no_wrong_verdicts(

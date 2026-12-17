@@ -60,11 +60,17 @@ UNGRADED = {"reformatted_value"}
 def fetch(folder: Path, papers: list[dict[str, str]]) -> None:
     def download(paper: dict[str, str]) -> bool:
         path = folder / f"{paper['pmcid']}.xml"
-        if not path.exists():
-            with urllib.request.urlopen(FULL_TEXT.format(paper["pmcid"]), timeout=60) as reply:
-                path.with_suffix(".part").write_bytes(reply.read())
-            path.with_suffix(".part").replace(path)
-        return hashlib.sha256(path.read_bytes()).hexdigest() == paper["sha256"]
+        if path.exists():
+            return hashlib.sha256(path.read_bytes()).hexdigest() == paper["sha256"]
+        with urllib.request.urlopen(FULL_TEXT.format(paper["pmcid"]), timeout=60) as reply:
+            data = reply.read()
+        if hashlib.sha256(data).hexdigest() != paper["sha256"]:
+            return False
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            pending = Path(tmp) / path.name
+            pending.write_bytes(data)
+            pending.replace(path)
+        return True
 
     folder.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(8) as pool:
@@ -76,7 +82,7 @@ def fetch(folder: Path, papers: list[dict[str, str]]) -> None:
     if changed:
         raise SystemExit(
             f"These papers differ from the recorded versions: {', '.join(changed)}. "
-            "Delete them to download again."
+            "Check existing files before removing them to retry. Changed downloads were discarded."
         )
 
 
