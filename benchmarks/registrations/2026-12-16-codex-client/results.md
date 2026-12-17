@@ -118,7 +118,9 @@ The driver also changed after registration:
   timeout and refuses to mix configurations in one output folder.
 - A later review added private, atomic writes for new records. The driver
   now runs the inspected image by ID and rebuilds summaries from saved
-  sessions on restart. These changes did not rerun any study sessions.
+  sessions on restart. It locks the output directory during a run and
+  preserves Unicode line separators inside JSON events. No study sessions
+  were repeated for these changes.
 
 Operator checks used neutral prompts and are outside the counts.
 

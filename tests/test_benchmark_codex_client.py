@@ -66,6 +66,23 @@ def test_resume_rebuilds_missing_summary_without_repeating_a_session(
     run.assert_called_once_with("sha256:123", "tennis", "stock", "test", "medium", 300)
 
 
+def test_concurrent_invocation_cannot_repeat_a_session(
+    codex_client: Any, driver: tuple[Path, Mock]
+) -> None:
+    _, run = driver
+
+    def second_invocation(*_args: Any) -> dict[str, Any]:
+        run.side_effect = None
+        with pytest.raises(SystemExit, match="in use"):
+            codex_client.main()
+        return dict(run.return_value)
+
+    run.side_effect = second_invocation
+    codex_client.main()
+    codex_client.main()
+    assert run.call_count == 1
+
+
 def test_resume_rejects_incomplete_records(codex_client: Any, driver: tuple[Path, Mock]) -> None:
     out, run = driver
     out.mkdir()
@@ -147,3 +164,8 @@ def test_summary_of_an_interrupted_session_has_no_answer(codex_client: Any) -> N
 def test_a_truncated_event_stream_keeps_the_complete_events(codex_client: Any) -> None:
     stdout = '{"type": "thread.started"}\n{"type": "item.comp'
     assert codex_client._events(stdout) == [{"type": "thread.started"}]
+
+
+def test_unicode_line_separator_in_an_answer_stays_in_its_event(codex_client: Any) -> None:
+    event = _completed({"type": "agent_message", "text": "First\u2028second"})
+    assert codex_client._events(json.dumps(event, ensure_ascii=False) + "\n") == [event]

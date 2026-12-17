@@ -15,6 +15,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -79,7 +80,7 @@ def _text(output: str | bytes | None) -> str:
 
 def _events(stdout: str) -> list[dict[str, Any]]:
     events = []
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         try:
             events.append(json.loads(line))
         except json.JSONDecodeError:
@@ -165,6 +166,24 @@ def main() -> None:
     if not os.environ.get("CODEX_API_KEY"):
         raise SystemExit("Set CODEX_API_KEY to an API key for this study.")
     args.output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # A second driver must not launch the same paid session while the first runs.
+    fd = os.open(args.output / ".run.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "r+b") as lock:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise SystemExit(f"Cannot lock {args.output}. It may already be in use.") from error
+        _sessions(args)
+
+
+def _sessions(args: argparse.Namespace) -> None:
     config = {
         "image": subprocess.run(
             ["docker", "image", "inspect", args.image, "--format", "{{.Id}}"],
