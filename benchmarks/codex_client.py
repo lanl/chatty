@@ -34,7 +34,8 @@ def run(
 ) -> dict[str, Any]:
     codex = (
         "codex exec --json --ephemeral --skip-git-repo-check --sandbox read-only "
-        f"--model {model} -c model_reasoning_effort={effort} -c web_search=disabled "
+        f"--model {model} -c model_reasoning_effort={effort} -c web_search=disabled -c approval_policy=never "
+        "-c 'shell_environment_policy.exclude=[\"CODEX_API_KEY\"]' "
         '"$PROMPT"'
     )
     command = [
@@ -46,7 +47,9 @@ def run(
     ]  # fmt: skip
     start = time.monotonic()
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run(
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout
+        )
         stdout, stderr, status = done.stdout, done.stderr, done.returncode
     except subprocess.TimeoutExpired as error:
         stdout = error.stdout.decode() if isinstance(error.stdout, bytes) else error.stdout or ""
@@ -66,9 +69,11 @@ def summarize(session: dict[str, Any]) -> dict[str, Any]:
     commands = [i for i in items if i.get("type") == "command_execution"]
     messages = [i["text"] for i in items if i.get("type") == "agent_message"]
     usage = [e["usage"] for e in session["events"] if e.get("type") == "turn.completed"]
-    first = next(
-        (i for i in items if i.get("type") in ("command_execution", "agent_message")), None
-    )
+    # A commentary message announces a plan; the first action is a command or the answer.
+    actions = [
+        i for i in items if i.get("type") == "command_execution" or i.get("phase") == "final_answer"
+    ]
+    first = actions[0] if actions else None
     return {
         "task": session["task"],
         "condition": session["condition"],
