@@ -71,6 +71,13 @@ _NUMBER = re.compile(
 )
 _TRANSLATE = str.maketrans({"µ": "μ", "−": "-"})
 _UNIT_OPERATORS = "/·⋅*^⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹"
+# In flattened text cm−1 and cm-1 normalize to the same token. A space
+# can also multiply units, as in mg L−1 or mL min⁻¹. Exclude names like
+# IL-1 and CD-1 from the ASCII hyphen case.
+_UNIT_FACTOR = r"(?:[a-zμ][A-Za-z]{0,3}|[A-Z][a-z]{0,2}|[°Ω]C?)"
+_UNIT_POWER = r"(?:-[0-9]+|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+| *\^ *[+-]?[0-9]+)"
+_UNIT_END = re.compile(rf"[A-Za-zμΩ°%‰′″]{_UNIT_POWER}?$")
+_UNIT_CONTINUATION = re.compile(rf"(?:-[0-9]+| {_UNIT_FACTOR}{_UNIT_POWER})(?!\w)")
 _PERCENT_UNITS = ("%", "percent", "per cent")
 _PERCENT_AT_END = re.compile(r"(?:%|\bpercent|\bper cent)$")
 # Only > can finish an ASCII arrow (-> or =>). A minus may instead
@@ -169,6 +176,14 @@ def _positions(
                 (core[-1].isalnum() or core[-1] in "°%‰Ω′″")
                 and (
                     (after.isalnum() and after not in _UNIT_OPERATORS)
+                    or (
+                        _UNIT_CONTINUATION.match(text, end)
+                        # A number alone may precede a powered unit or start a range.
+                        and _UNIT_END.search(text, 0, end)
+                        and (
+                            unit_only or unit_claim or _ends_in_measurement(text, end, number_ends)
+                        )
+                    )
                     or (
                         suffix
                         and suffix[0] in _UNIT_OPERATORS
