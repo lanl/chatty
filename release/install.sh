@@ -1,5 +1,5 @@
 #!/bin/sh
-# Per-user Chatty laptop suite installer and lifecycle manager. Keep this file usable on its own.
+# Per-user Chatty Suite installer and lifecycle manager. Keep this file usable on its own.
 set -eu
 
 install_suite() (
@@ -22,7 +22,7 @@ install_suite() (
 Usage: install.sh [ACTION] [OPTIONS]
 
 Actions:
-  (default)             Install or upgrade the Chatty laptop suite
+  (default)             Install or upgrade Chatty Suite
   --status, status      Show installation status, versions, paths, and disk use
   --clean, clean        Remove inactive runtimes and report reclaimed space
   --uninstall, uninstall
@@ -197,7 +197,9 @@ EOF
                 runtimes/suite.*/commands|"$1"/runtimes/suite.*/commands) rm -f "$1/$runtime_link" ;;
             esac
         done
-        if [ -f "$1/install.log" ] && grep -q '^=== Chatty Suite laptop-' "$1/install.log"; then
+        if [ -f "$1/install.log" ] && [ ! -L "$1/install.log" ] &&
+            IFS= read -r header < "$1/install.log" &&
+            printf '%s\n' "$header" | grep -Eq '^=== Chatty Suite (laptop|chatty-suite)-[0-9]+\.[0-9]+\.[0-9]+ install ===$'; then
             rm -f "$1/install.log"
         fi
         if [ ! -L "$1/python" ] && [ -d "$1/python" ]; then
@@ -643,7 +645,7 @@ EOF
             exit 1
         fi
         if [ "$arch_name" != "arm64" ] || [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
-            echo 'The laptop suite requires macOS 14 or later in a native Apple Silicon terminal.' >&2
+            echo 'Chatty Suite requires macOS 14 or later in a native Apple Silicon terminal.' >&2
             exit 1
         fi
         platform_id=macos-arm64
@@ -665,7 +667,7 @@ EOF
             $1 == "glibc" { split($2, v, "."); ok = v[1]+0 > 2 || (v[1]+0 == 2 && v[2]+0 >= 34) }
             END { exit !ok }
         '; then
-            echo "The Linux laptop suite requires glibc 2.34 or later." >&2
+            echo "Chatty Suite requires glibc 2.34 or later on Linux." >&2
             exit 1
         fi
     else
