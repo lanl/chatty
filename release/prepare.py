@@ -15,6 +15,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from suite_version import PREFIX, check_manifest_version, suite_version
+
 HERE = Path(__file__).resolve().parent
 SOURCES = json.loads((HERE / "sources.json").read_text())
 PYTHON = (HERE / ".python-version").read_text().strip()
@@ -118,6 +120,7 @@ def reproduce(out: Path) -> None:
     if digest(manifest_path) != (HERE / "manifest.sha256").read_text().split()[0]:
         raise ValueError("Downloaded manifest differs from the reviewed digest")
     manifest = json.loads(manifest_path.read_bytes())
+    check_manifest_version(manifest, SOURCES["tag"])
     build(out)
     for name, source in SOURCES["projects"].items():
         published = manifest["projects"][name]
@@ -237,12 +240,15 @@ def write_lock(out: Path, name: str, projects: dict[str, dict[str, str]]) -> dic
 
 
 def assemble(out: Path) -> None:
+    version = suite_version(SOURCES["tag"])
     manifest: dict[str, Any] = {
         "tag": SOURCES["tag"],
         "python": PYTHON,
         "projects": {},
         "platforms": {},
     }
+    if SOURCES["tag"].startswith(PREFIX):
+        manifest["version"] = version
     for name, source in SOURCES["projects"].items():
         wheel = wheel_path(out, name)
         manifest["projects"][name] = {

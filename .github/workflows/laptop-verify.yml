@@ -52,6 +52,7 @@ jobs:
             release/.python-version
             release/manifest.sha256
             release/sources.json
+            release/suite_version.py
             release/install.sh
             release/install.ps1
             release/probe_data.py

@@ -3,14 +3,17 @@
 Chatty hosts the three application wheels, six pip requirements files (one for each installer
 platform, plus two for an existing CPython 3.14 on Linux x86_64 and arm64), the JSON
 manifest, the self-contained installers (`install.sh`, `install.ps1`) and runner
-evidence together. A suite tag such as `suite-YYYY.MM.N`
+evidence together. A suite tag such as `chatty-suite-1.0.0`
 identifies one set of bytes independently of the three Python package versions.
 The tag points at the Chatty application revision in the manifest. Each release's
 notes link the revision of the release tooling and the build and verification runs.
 
 Releases through 2026.12.6 retain their original `laptop-` tags and download
-URLs. Use **Chatty Suite YYYY.MM.N** for the display title of either tag format.
-Keep published manifests and assets intact.
+URLs. Keep all published manifests and assets intact. New releases use
+`chatty-suite-MAJOR.MINOR.PATCH` with a bare `MAJOR.MINOR.PATCH` in the
+manifest. For example, `chatty-suite-1.0.0` appears as **Chatty Suite 1.0.0**.
+GitHub's prerelease flag lets us test the final tag and asset URLs before
+promotion.
 
 ## Reproduce a published release
 
@@ -45,16 +48,15 @@ today's package index is only part of cutting a **new** set.
    revisions and verify that each wheel's metadata version agrees with its CLI.
    Update the application versions and full SHAs in `sources.json`. In `upgrade_from`,
    record the previous tag, manifest digest, and a README commit containing its published
-   installer commands. Allocate a new
-   `suite-YYYY.MM.N` tag and update the manifest link and both system-Python lock URLs
-   in the top-level README.
-   For the first `suite-` release, change both installers’ log ownership checks
-   to recognize both `=== Chatty Suite laptop-` and `=== Chatty Suite suite-`.
-   Update installer help and platform messages to say **Chatty Suite**. Keep
-   recognizing the existing shell profile comments so upgrades preserve PATH
-   and uninstall removes only managed entries. Test an upgrade from the last
-   `laptop-` tag and uninstall with each log prefix. The README pins the
-   current installer bytes, so make those changes when updating its pins.
+   installer commands. For the first SemVer release, use `laptop-2026.12.6`
+   as the upgrade baseline. Select a version using the
+   [compatibility policy](../docs/releases.md#compatibility-from-10). Use 0.x
+   if the stable contract is still evolving. Set `tag` in `sources.json` and
+   update the manifest link and both system-Python lock URLs in the README.
+   Update `benchmarks/series/release-features.json` and run
+   `python benchmarks/series_index.py`. Keep the measured versions in historical
+   registrations. Keep the shell profile marker `# Chatty laptop suite commands`
+   so upgrades recognize existing PATH entries and uninstall can remove them.
    If Python changes, update `.python-version`, the POSIX bootstrap's `python_version`, and the README version. Review the starter
    constraints against the upstream locks, especially the Windows FAISS and CPU
    Torch requirements. `SYSTEM_PYTHON` and the `-cp314` CPU Torch wheels in `prepare.py`
@@ -84,7 +86,7 @@ today's package index is only part of cutting a **new** set.
    revision=$(jq -r '.projects.chatty.revision' candidate/manifest.json)
    gh release create "$tag" candidate/*.whl candidate/*.txt candidate/manifest.json \
      release/install.sh release/install.ps1 \
-     -R lanl/chatty --target "$revision" --prerelease --title "Chatty Suite ${tag#suite-}" \
+     -R lanl/chatty --target "$revision" --prerelease --title "Chatty Suite ${tag#chatty-suite-}" \
      --notes "Chatty Suite release candidate. Build run $prepare_run."
    ```
 
@@ -133,8 +135,11 @@ today's package index is only part of cutting a **new** set.
    It checks the public asset digests (wheels, locks, manifest, and both
    `install.sh` and `install.ps1`) against the manifest and repository files,
    and checks the six evidence files against this run before attaching them and
-   marking the suite as latest.
-   Monitor the workflow through promotion and confirm the resulting release.
+   marking the suite as latest. It adds the UTC release date and the three
+   application versions to the notes, then checks GitHub's latest release.
+   If that last check fails, inspect `gh api repos/lanl/chatty/releases/latest --jq .tag_name`
+   before retrying. The release may already be public. Do not infer the newest
+   release by sorting calendar and semantic versions together.
 
 The evidence JSON files remain available as release assets after Actions
 artifact retention expires. The wheel and lock URLs stay the same on promotion.

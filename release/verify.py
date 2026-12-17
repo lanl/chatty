@@ -17,6 +17,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
+from suite_version import check_manifest_version
+
 HERE = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
 MACOS = sys.platform == "darwin"
@@ -469,14 +471,23 @@ def exercise_upgrade(
             baseline["manifest_sha256"],
         )
     )
-    assert previous_manifest["tag"] == baseline["tag"]
+    check_manifest_version(previous_manifest, baseline["tag"])
     first_linux = target.startswith("linux-") and target not in previous_manifest["platforms"]
+
+    def check_status() -> None:
+        if WINDOWS:
+            status = fresh_shell(command + " -Status", cwd, env)
+        else:
+            status = subprocess.check_output(
+                ["/bin/sh", str(HERE / "install.sh"), "--status"], cwd=cwd, env=env, text=True
+            )
+            assert "linked" in status, status
+        assert "Status:    installed" in status, status
+        assert f"Suite tag: {sources['tag']}" in status.splitlines(), status
+
+    check_status()
     if not WINDOWS:
         assert bin_dir is not None
-        status = subprocess.check_output(
-            ["/bin/sh", str(HERE / "install.sh"), "--status"], cwd=cwd, env=env, text=True
-        )
-        assert "Status:    installed" in status and "linked" in status, status
         check_posix_shells(bin_dir, user_home, work, env, expect_bashrc=not MACOS)
         # Exercise --uninstall on the clean install so baseline installs into a clean legacy state.
         if not first_linux:
@@ -561,6 +572,7 @@ def exercise_upgrade(
     assert not claude_guide.exists() and not shared_guide.exists()
     active = active_runtime()
     assert active != original and (active / "manifest.sha256").read_text().strip() == manifest_sha
+    check_status()
     if MACOS:
         assert not legacy_root.exists(), f"Legacy runtime was not migrated/removed: {legacy_root}"
     path = fresh_shell(path_command, work, env)
@@ -660,6 +672,7 @@ def exercise_upgrade(
             ["/bin/sh", str(HERE / "install.sh"), "--clean"], cwd=cwd, env=env, check=True
         )
     assert [p.resolve() for p in (root / "runtimes").glob("suite.*")] == [repaired.resolve()]
+    check_status()
 
     return repaired, {
         "baseline": "first-platform fixture" if first_linux else "published release",
@@ -698,7 +711,7 @@ def verify(target: str, evidence: Path) -> None:
     checked_download(urls[0], hashlib.sha256((HERE / installer).read_bytes()).hexdigest())
     manifest_sha = (HERE / "manifest.sha256").read_text().split()[0]
     manifest = json.loads(checked_download(f"{base}/manifest.json", manifest_sha))
-    assert manifest["tag"] == sources["tag"]
+    check_manifest_version(manifest, sources["tag"])
     assert manifest["python"] == (HERE / ".python-version").read_text().strip()
     for name, source in sources["projects"].items():
         project = manifest["projects"][name]

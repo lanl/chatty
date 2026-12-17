@@ -16,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from suite_version import check_manifest_version
 from verify import checked_download
 
 HERE = Path(__file__).resolve().parent
@@ -59,7 +60,7 @@ def verify(target: str, evidence: Path) -> None:
     base = f"https://github.com/lanl/chatty/releases/download/{sources['tag']}"
     manifest_sha = (HERE / "manifest.sha256").read_text().split()[0]
     manifest = json.loads(checked_download(f"{base}/manifest.json", manifest_sha))
-    assert manifest["tag"] == sources["tag"]
+    check_manifest_version(manifest, sources["tag"])
     system = manifest["system_python"]
     lock = system["platforms"][target]
     requirements = lock["requirements"]

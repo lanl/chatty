@@ -267,8 +267,8 @@ function Invoke-SuiteLifecycle {
                 Remove-EmptyDirectory $pythonHome
             }
         }
-        if ((Test-Path -LiteralPath $logFile -PathType Leaf) -and
-            (Get-Content -LiteralPath $logFile -TotalCount 1) -like '=== Chatty Suite laptop-*') {
+        if ((Test-Path -LiteralPath $logFile -PathType Leaf) -and -not (Test-Link $logFile) -and
+            (Get-Content -LiteralPath $logFile -TotalCount 1) -cmatch '^=== Chatty Suite (laptop|chatty-suite)-[0-9]+\.[0-9]+\.[0-9]+ install ===$') {
             Remove-Item -LiteralPath $logFile
         }
         if ((Test-Path -LiteralPath $homeMarker -PathType Leaf) -and
@@ -293,7 +293,7 @@ function Invoke-SuiteLifecycle {
     if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or
         [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64' -or
         -not [Environment]::Is64BitProcess) {
-        throw 'The laptop suite requires a 64-bit PowerShell on Windows x64.'
+        throw 'Chatty Suite requires a 64-bit PowerShell on Windows x64.'
     }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
