@@ -55,15 +55,48 @@ def test_audit_alters_each_measurement_and_reports_no_wrong_verdicts(
         "The dose was 5 mg/kg*week.",
         "The value was 1 × 105 µM.",
         "The dose was raised 5->10 mg.",
+        "The reduction was 44%−72%.",
+        "It was spun at 14’000 g for 15 minutes.",
+        "Rats got 5 mg kg−1·day−1 orally.",
+        "Rats got 5 mg kg bw−1 orally.",
+        "Rats got 5 mg kg^-1 orally.",
+        "Rats got 5 mg (kg−1) orally.",
     ],
 )
 def test_audit_labels_no_measurement_faithful_unless_quoted_whole(
     text: str, verify_audit: Any
 ) -> None:
-    assert [q for kind, q in verify_audit.claims(text) if kind.startswith("faithful")] == []
+    whole = {"faithful", "reformatted_value"}
+    assert [q for kind, q in verify_audit.claims(text) if kind in whole] == []
 
 
 def test_audit_quotes_a_spaced_compound_unit_whole(verify_audit: Any) -> None:
     claims = list(verify_audit.claims("The dose was 5 mg kg−1 daily."))
     assert ("faithful", {"quote": "5 mg kg−1", "value": 5, "unit": "mg kg−1"}) in claims
     assert ("crop_unit", {"quote": "5 mg", "value": 5, "unit": "mg"}) in claims
+
+
+@pytest.mark.parametrize(
+    "text", ["Mice were 20 g CD-1 males.", "Patients got 5 mg IL-1 antagonist."]
+)
+def test_audit_reads_a_name_after_a_unit_as_text(text: str, verify_audit: Any) -> None:
+    kinds = {kind for kind, _ in verify_audit.claims(text)}
+    assert "faithful" in kinds and "crop_unit" not in kinds
+
+
+def test_audit_alters_no_value_written_differently_from_the_source(verify_audit: Any) -> None:
+    claims = list(verify_audit.claims("Lead was 7.80 mg L−1 and Kd was 0.60 ± 0.20 µM."))
+    assert claims == [
+        ("reformatted_value", {"quote": "7.80 mg L−1", "value": 7.8, "unit": "mg L−1"})
+    ]
+
+
+def test_audit_leaves_formulas_out_of_paragraph_text(tmp_path: Path, verify_audit: Any) -> None:
+    paper = tmp_path / "PMC0000002.xml"
+    paper.write_text(
+        "<article><body><p>The ratio <inline-formula><tex-math>x \\times 1000</tex-math>"
+        "</inline-formula>μL of water was mixed with the buffer at room temperature.</p>"
+        "</body></article>",
+        encoding="utf-8",
+    )
+    assert [text for text in verify_audit.paragraphs(paper) if "1000" in text] == []
