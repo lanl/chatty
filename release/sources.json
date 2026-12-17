@@ -1,12 +1,12 @@
 {
-  "tag": "laptop-2026.12.6",
+  "tag": "chatty-suite-1.0.0",
   "upgrade_from": {
-    "tag": "laptop-2026.12.5",
-    "instructions_revision": "2d853eb79892c0ea20a2404021cb5a64bac762c7",
-    "manifest_sha256": "9f87e9676090ff2c8963e078541bb50795c42ee57be8e816e59ca78dd367f302"
+    "tag": "laptop-2026.12.6",
+    "instructions_revision": "469c30a4d885c0560d5d433b722adaa73cb1b972",
+    "manifest_sha256": "92cf9981d6ca89726c94186f9f7740080746a85a7356687ca7d7043aa78f90d3"
   },
   "projects": {
-    "chatty": {"version": "0.9.0", "revision": "3cd13f61c1bf9a6fe0499fa93d7d7a7861759622"},
+    "chatty": {"version": "0.10.0", "revision": "5188914917a42935c256bdeab1e2f3a63d58537e"},
     "text-fetch": {"version": "0.6.0", "revision": "1594c23aad887cb81b9085839d9e840787abe0a0"},
     "litkit": {"version": "0.6.0", "revision": "ade1f8af6140a84fcca51b6f4a1d0f2c963c065b"}
   }
