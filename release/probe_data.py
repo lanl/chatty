@@ -76,8 +76,9 @@ def check_corpora(create: bool) -> None:
         snapshot.write_text(json.dumps(records), encoding="utf-8")
     else:
         assert records == json.loads(snapshot.read_bytes())
-        wrong_case = cli("corpus", "status", "rain", exit_code=3)
-        assert wrong_case["error"]["code"] == "not_found"
+        for name in records:
+            wrong_case = cli("corpus", "status", name.lower(), exit_code=3)
+            assert wrong_case["error"]["code"] == "not_found"
         refused = cli("index", "--example", "--corpus", "Rain", exit_code=5)
         assert refused["error"]["code"] == "read_only"
 

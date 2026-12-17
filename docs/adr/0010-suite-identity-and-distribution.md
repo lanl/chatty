@@ -1,6 +1,7 @@
 # ADR 0010. Chatty Suite naming and distribution
 
-Proposed on 2026-12-16 for lanl/chatty, lanl/text-fetch and lanl/litkit.
+Partially implemented for lanl/chatty, lanl/text-fetch and lanl/litkit.
+Proposed on 2026-12-16. Distribution names approved on 2026-12-17.
 
 ## Context
 
@@ -21,29 +22,36 @@ the [release process](../../release/README.md), and the
 installation commands in the README and include them in the site from there.
 The component repositories own their detailed command and API references.
 
-Use [Semantic Versioning](https://semver.org/) for future suite releases.
-For example, **Chatty Suite 1.0.0** has Git tag `chatty-suite-1.0.0` and
+Use [Semantic Versioning](https://semver.org/) starting with
+**Chatty Suite 1.0.0**, which has Git tag `chatty-suite-1.0.0` and
 manifest version `1.0.0`. Record the UTC release date and all three component
 versions separately in the release notes. The full prefix identifies the
 product in download URLs, logs and benchmark records. Keep historical
 `laptop-YYYY.MM.N` tags, assets, digests and benchmark inputs intact.
 
 Choose the bump by the impact on the [suite interfaces](../releases.md#compatibility-from-10).
-The applications retain independent versions. Start at 1.0 when the documented
-compatibility promise is ready, or use 0.x while it evolves. Mark the promoted
+The applications retain independent versions. Mark the promoted
 release as latest explicitly because calendar versions sort above 1.x.
 Before publishing a metapackage, check version ordering for that distribution
 on its package index.
 
-## Possible PyPI distribution
+## PyPI distribution names
 
 The PyPI projects [chatty](https://pypi.org/project/chatty/) and
 [litkit](https://pypi.org/project/litkit/) are unrelated. Keep referring
-users to the verified suite installer. Pending approval of names and publisher
-accounts, the proposed distribution names are `lanl-chatty`, `lanl-text-fetch`
-and `lanl-litkit`, with a `chatty-suite` metapackage for the tested combination.
+users to the verified suite installer until the PyPI packages are published.
+The approved names apply to future PyPI distributions. The GitHub release
+of Chatty Suite 1.0.0 retains its existing wheel names.
 
-Before publishing, coordinate changes to wheel names, metadata lookups, extras,
+| PyPI distribution | Command | Purpose |
+| --- | --- | --- |
+| `lanl-chatty` | `chatty` | Chatty application |
+| `lanl-text-fetch` | `text-fetch` | Acquisition and conversion |
+| `lanl-litkit` | `litkit` | Indexing and retrieval |
+| `chatty-suite` | All three | Metapackage pinning the tested component versions |
+
+Confirm the PyPI publisher accounts and project availability before publication.
+Coordinate changes to wheel names, metadata lookups, extras,
 lock files and release checks. Replace Git references in published dependency
 metadata and test the wheels in clean environments. Verify the CPU builds and
 platform requirements separately from the installer. Use a trusted publisher
