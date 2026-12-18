@@ -2,6 +2,11 @@
 
 # Chatty Suite
 
+[![PyPI chatty-suite](https://img.shields.io/pypi/v/chatty-suite?label=PyPI%20chatty-suite)](https://pypi.org/project/chatty-suite/)
+[![PyPI chatty-cli](https://img.shields.io/pypi/v/chatty-cli?label=PyPI%20chatty-cli)](https://pypi.org/project/chatty-cli/)
+[![PyPI chatty-text-fetch](https://img.shields.io/pypi/v/chatty-text-fetch?label=PyPI%20chatty-text-fetch)](https://pypi.org/project/chatty-text-fetch/)
+[![PyPI chatty-litkit](https://img.shields.io/pypi/v/chatty-litkit?label=PyPI%20chatty-litkit)](https://pypi.org/project/chatty-litkit/)
+
 Collect, index, search, and explore scientific literature and other documents
 with verifiable citations. Search a folder of PDFs, Markdown or text files,
 follow references between papers, and open the passage behind a citation.
@@ -45,8 +50,45 @@ calendar versions to Semantic Versioning.
 <!-- --8<-- [start:install] -->
 ### Install Chatty Suite
 
-Use the installer below to get all three tools. The PyPI projects named
+Choose one way to install the suite. Both give you `chatty`, `text-fetch`
+and `litkit`, including indexing and MCP support.
+
+- Use the **[managed installer](#managed-installer)** for a private Python
+  and tested CPU builds. You don't need Python installed.
+- Choose **[PyPI](#install-from-pypi)** to use your own Python environment
+  or install a single application.
+
+### Install from PyPI
+
+In a fresh, activated Python 3.12+ virtual environment, install
+[Chatty Suite](https://pypi.org/project/chatty-suite/) and check the three commands.
+
+```sh
+python -m pip install chatty-suite
+chatty --version
+text-fetch --version
+litkit --version
+```
+
+`chatty-suite` pins the three application versions. Start with `chatty --help`.
+There is no separate `chatty-suite` command. Your Python installer resolves
+the other dependencies and may download CUDA libraries on Linux. Embedding
+models and system tools such as Tesseract are separate.
+
+For a single application, choose one row below. The PyPI projects named
 `chatty` and `litkit` belong to other authors.
+
+| Application | Install from PyPI | Command |
+| --- | --- | --- |
+| [Chatty](https://pypi.org/project/chatty-cli/) | `python -m pip install chatty-cli` | `chatty` |
+| [text-fetch](https://pypi.org/project/chatty-text-fetch/) | `python -m pip install chatty-text-fetch` | `text-fetch` |
+| [LitKit](https://pypi.org/project/chatty-litkit/) | `python -m pip install chatty-litkit` | `litkit` |
+
+`chatty-cli` includes the terminal UI (`chatty chat`). For collection,
+indexing and MCP together, install the suite. After installing the suite
+with pip, keep the environment active and [try it offline](#try-it-offline).
+
+### Managed installer
 
 Run the command for your platform from any directory. The installer downloads uv,
 provisions a private CPython 3.12.12, and verifies the release manifest, the platform
@@ -72,7 +114,9 @@ On a Linux NFS home with remote locking enabled, lifecycle commands use a privat
 
 ### Try it offline
 
-Chatty Suite 1.0.0 supplies Chatty 0.10.0, text-fetch 0.6.0 and LitKit 0.6.0. Follow the installer's PATH instructions, then try the bundled history collection in a fresh terminal. These two commands work offline.
+Chatty Suite 1.0.0 supplies Chatty 0.10.0, text-fetch 0.6.0 and LitKit 0.6.0.
+If you used the managed installer, follow its PATH instructions and open a
+fresh terminal. These two commands search the bundled history collection offline.
 
 ```sh
 chatty corpus create demo --example
@@ -82,6 +126,11 @@ chatty retrieve '"Black Beauties"' --corpus demo --mode exact
 The result names Gosling’s PDF and page 26. Open `sources/gosling-los-alamos-excerpt.pdf` inside the corpus directory printed by the first command. The kitchen photograph’s caption explains why Los Alamos residents used hotplates. Follow [Getting started](https://github.com/lanl/chatty/blob/main/docs/laptop-quickstart.md) to ask the same question with a model or index your own papers.
 
 ### Manage your installation
+
+For **PyPI**, activate your virtual environment and run
+`python -m pip install --upgrade chatty-suite` to update the suite.
+
+The following paths and maintenance commands apply to the **managed installer**.
 
 On Linux and macOS, commands are linked into `~/.local/bin`
 (`chatty`, `text-fetch`, `litkit`, refusing to overwrite unrelated files), and the private Python

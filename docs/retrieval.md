@@ -19,6 +19,9 @@ the same active collection returns its job ID.
 
 ## Installing RAG Dependencies
 
+The [full suite](install.md) includes these dependencies whether you use
+the managed installer or PyPI. The commands below are for development.
+
 RAG works on Python 3.12, 3.13 and 3.14. Python 3.12 keeps NumPy 1 and FAISS 1.8,
 as the suite installers do. Python 3.13 and later install NumPy 2 and FAISS 1.9 or
 later, which need macOS 15 or later on a Mac and glibc 2.28 or later on Linux.
