@@ -28,12 +28,12 @@ import sys
 from pathlib import Path
 
 stage = Path(sys.argv[1])
-wheel, = stage.glob("chatty-*.whl")
+wheel, = stage.glob("chatty_cli-*.whl")
 version = wheel.name.split("-")[1]
 with wheel.open("rb") as stream:
     digest = hashlib.file_digest(stream, "sha256").hexdigest()
 with (stage / "requirements.lock").open("a") as lock:
-    lock.write(f"\nchatty=={version} --hash=sha256:{digest}\n")
+    lock.write(f"\nchatty-cli=={version} --hash=sha256:{digest}\n")
 (stage / ".python-version").write_text(f"{sys.version_info.major}.{sys.version_info.minor}\n")
 PY
 

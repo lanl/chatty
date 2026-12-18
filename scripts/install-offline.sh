@@ -23,7 +23,7 @@ if [[ -d "$venv" ]]; then
 else
     uv venv --offline --python "$required_python" "$venv"
 fi
-uv pip install --offline --python "$venv/bin/python" --no-index --reinstall-package chatty \
+uv pip install --offline --python "$venv/bin/python" --no-index --reinstall-package chatty --reinstall-package chatty-cli \
     --find-links "$bundle" --require-hashes -r "$bundle/requirements.lock"
 
 # Chatty reads tiktoken's vocabularies from here unless TIKTOKEN_CACHE_DIR is set.

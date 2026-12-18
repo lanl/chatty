@@ -1,8 +1,8 @@
 [project]
-name = "chatty"
+name = "chatty-cli"
 version = "0.10.0"
 description = "Build and search a corpus of papers or your own documents with citations, from a terminal chat UI or a JSON CLI."
-readme = "README.md"
+readme = "PYPI.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
 authors = [
@@ -38,8 +38,8 @@ dependencies = [
 [project.optional-dependencies]
 mcp = ["mcp>=1.19,<2"]
 index = [
-    "chatty[rag,litkit]",
-    "text-fetch[docling,ocr-macos] @ git+https://github.com/lanl/text-fetch.git@1594c23aad887cb81b9085839d9e840787abe0a0",
+    "chatty-cli[rag,litkit]",
+    "chatty-text-fetch[docling,ocr-macos]==0.6.0",
     "filelock>=3.20.3",
 ]
 rag = [
@@ -52,7 +52,7 @@ rag = [
     "numpy>=2.1,<3; python_version >= '3.13'",
 ]
 litkit = [
-    "litkit @ git+https://github.com/lanl/litkit.git@ade1f8af6140a84fcca51b6f4a1d0f2c963c065b",
+    "chatty-litkit==0.6.0",
 ]
 
 [project.scripts]
@@ -62,9 +62,17 @@ chatty = "chatty.cli:app"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.hatch.metadata]
-# litkit is installed from GitHub (the "litkit" on PyPI is an unrelated package)
-allow-direct-references = true
+[project.urls]
+Documentation = "https://lanl.github.io/chatty/"
+Repository = "https://github.com/lanl/chatty"
+
+# uv uses reviewed sources in a checkout. Wheels carry version requirements only.
+[tool.uv.sources]
+chatty-litkit = { git = "https://github.com/lanl/litkit.git", rev = "98688815328db34c77a8360f8c5291255279b361" }
+chatty-text-fetch = { git = "https://github.com/lanl/text-fetch.git", rev = "b36c78d29da1b2f7fb0e15401c6bcd9139891c21" }
+
+[tool.hatch.build.targets.sdist]
+include = ["/src/chatty", "/docs/agent-skill/SKILL.md", "/docs/recipes/*.md", "/PYPI.md", "/LICENSE"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/chatty"]

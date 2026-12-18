@@ -10,7 +10,7 @@ from chatty import __version__
 def installed_guides(*, recipes: bool = False, research: bool = False) -> dict[str, bytes]:
     # Hatch copies these resources to site-packages even for editable installs.
     location = "chatty/recipes" if recipes else "chatty/agent_skill"
-    folder = cast(Traversable, distribution("chatty").locate_file(location))
+    folder = cast(Traversable, distribution("chatty-cli").locate_file(location))
     guide = (folder / "SKILL.md").read_bytes().replace(b"\r\n", b"\n")
     if research:
         guide = guide.split(b"## Local document examples", 1)[0].rstrip() + b"\n"

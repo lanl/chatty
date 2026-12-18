@@ -393,7 +393,7 @@ def _model_status(model: HubModel, cache: Path) -> DiagnosticResult:
         ready = model.ready(cache)
     except ImportError:
         return DiagnosticResult(
-            False, f"{model.repo}: indexing dependencies missing", "Install chatty[index]."
+            False, f"{model.repo}: indexing dependencies missing", "Install chatty-cli[index]."
         )
     except (ValueError, OSError) as exc:
         return DiagnosticResult(False, f"{model.repo}: cache unreadable", str(exc))
@@ -452,7 +452,7 @@ def ingestion_capabilities(workspace: Path, *, skip_network: bool) -> list[str]:
             is_vision_available,
         )
     except ImportError:
-        tesseract = "unavailable (install chatty[index])"
+        tesseract = "unavailable (install chatty-cli[index])"
     else:
         config = load_config()
         if not url and config.config_path:

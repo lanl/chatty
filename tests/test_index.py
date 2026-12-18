@@ -97,7 +97,7 @@ def test_index_missing_importer_has_install_instructions(
     monkeypatch.setattr("chatty.rag.indexing.sysconfig.get_path", lambda _: str(tmp_path))
     result = runner.invoke(app, ["index", str(tmp_path)])
     assert result.exit_code == 1
-    assert "text-fetch is missing" in result.output and "chatty[index]" in result.output
+    assert "text-fetch is missing" in result.output and "chatty-cli[index]" in result.output
 
 
 def write_archive(path: Path, documents: dict[str, bytes]) -> None:

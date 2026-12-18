@@ -82,7 +82,7 @@ def _command(name: str) -> str:
     executable = Path(sysconfig.get_path("scripts")) / (name + (".exe" if os.name == "nt" else ""))
     if not executable.is_file():
         raise RuntimeError(
-            f"{name} is missing. Install Chatty with the indexing dependencies (chatty[index])."
+            f"{name} is missing. Install Chatty with the indexing dependencies (chatty-cli[index])."
         )
     return str(executable)
 

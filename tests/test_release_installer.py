@@ -1423,3 +1423,37 @@ def test_readme_system_python_commands_install_the_release_locks() -> None:
         verify_system.system_command(readme, "windows-x64")
     # Release verification puts the models where the README tells an image build to.
     assert f"export HF_HOME={verify_system.MODELS}\nchatty models --download\n" in readme
+
+
+def test_release_distinguishes_repositories_from_distributions(tmp_path: Path) -> None:
+    import zipfile
+
+    prepare = _load_release_module("prepare")
+    projects = prepare.SOURCES["projects"]
+    names = {"chatty": "chatty-cli", "text-fetch": "chatty-text-fetch", "litkit": "chatty-litkit"}
+    packages = {}
+    for repo, distribution in names.items():
+        source = projects[repo]
+        source["distribution"] = distribution
+        wheel = prepare.wheel_path(tmp_path, repo)
+        assert (
+            wheel.name == f"{distribution.replace('-', '_')}-{source['version']}-py3-none-any.whl"
+        )
+        with zipfile.ZipFile(wheel, "w") as archive:
+            archive.writestr(
+                "package.dist-info/METADATA",
+                "Provides-Extra: mcp\nProvides-Extra: index\n"
+                "Provides-Extra: docling\nProvides-Extra: ocr-macos\n",
+            )
+        source.update(url=wheel.as_uri(), sha256=prepare.digest(wheel))
+        packages[distribution] = {key: source[key] for key in ("url", "sha256", "version")}
+
+    assert set(prepare.suite_roots(tmp_path)) == {
+        f"chatty-cli[rag,mcp] @ {projects['chatty']['url']}",
+        f"chatty-text-fetch[docling,ocr-macos] @ {projects['text-fetch']['url']}",
+        f"chatty-litkit @ {projects['litkit']['url']}",
+    }
+    packages["mcp"] = {"version": "1.19", "url": "https://example.org/mcp.whl", "sha256": "0" * 64}
+    (tmp_path / "native.json").write_text(json.dumps(packages))
+    prepare.write_lock(tmp_path, "native", projects)
+    assert "chatty-cli[rag,mcp] @ " in (tmp_path / "native.txt").read_text()
