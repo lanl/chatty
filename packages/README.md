@@ -30,20 +30,43 @@ This tests the known CPU dependency set. A normal index install may select
 other versions or download CUDA dependencies on Linux. The package index
 does not supply system tools such as Tesseract or embedding model weights.
 
-## Before a public upload
+## First PyPI publication
 
-1. Confirm ownership, name availability and version ordering on each index.
-   Follow [ADR 0010](../docs/adr/0010-suite-identity-and-distribution.md).
-   Configure narrowly scoped Trusted Publishers and protected GitHub
-   environments separately for TestPyPI and PyPI.
-2. Review the exact commits and the eight artifacts. Record their SHA-256
-   digests. Use a dedicated publishing workflow with explicit approval.
-   The PR workflow only rehearses the build and install.
-3. Test on TestPyPI first. Upload `chatty-text-fetch` and `chatty-litkit`,
-   then `chatty-cli`, then `chatty-suite`. Fetch only those four wheels
-   from TestPyPI with dependency resolution disabled. Verify their digests
-   and repeat the installation checks using the downloaded wheels. Keep
-   third-party dependencies separate from the test index.
-4. After approval for PyPI, publish the verified artifacts in the same
-   order and repeat clean installs from PyPI before advertising commands.
-   Preserve GitHub release assets, tags and installer pins.
+Use [Publish to PyPI](https://github.com/lanl/chatty/actions/workflows/publish-pypi.yml)
+on `main`. The default **rehearse** option checks the reviewed files without
+publishing. **components** and **suite** target production PyPI. Each upload
+uses a separate GitHub environment and requires a deployment review.
+Review the commit and file hashes in the run summary before approving.
+
+The first release uses the [tested archive from #261](https://github.com/lanl/chatty/actions/runs/50342630772).
+The workflow downloads artifact `17247990152` and [checks its SHA-256](publish.py)
+before opening it. It expires on March 18, 2027. If the artifact is unavailable,
+review a replacement build and update both the ID and digest in a PR. The
+publisher never builds packages. The GitHub release and installer remain separate.
+
+1. Confirm ownership and names per [ADR 0010](../docs/adr/0010-suite-identity-and-distribution.md).
+   Set up [pending GitHub publishers](https://pypi.org/manage/account/publishing/)
+   for the first three rows below. All use owner `lanl`, repository `chatty`
+   and workflow filename `publish-pypi.yml`. Pending publishers do not reserve names.
+2. Click **Run workflow**, leave the branch on **main**, select **components**
+   under **Publication target**, and click **Run workflow**. Open the run.
+   Under **Review deployments**, select the text-fetch and LitKit environments
+   and click **Approve and deploy**. Once both succeed, review and approve
+   the Chatty deployment. The final job compares the public file hashes.
+3. Once a component is published, its pending publisher slot opens up.
+   Add the fourth row on PyPI. After all three components are verified,
+   run the workflow again with **suite** and approve that deployment.
+4. Repeat clean installs from PyPI before advertising the installation commands.
+
+| PyPI project | Version | GitHub environment |
+| --- | --- | --- |
+| chatty-text-fetch | 0.6.0 | pypi-chatty-text-fetch |
+| chatty-litkit | 0.6.0 | pypi-chatty-litkit |
+| chatty-cli | 0.10.0 | pypi-chatty-cli |
+| chatty-suite | 1.0.0 | pypi-chatty-suite |
+
+After an interrupted upload, start a **new run** with the same target.
+Matching public files are skipped. A different file, digest, version or
+yanked release stops the first-release workflow for investigation. The suite
+requires all six public component files to match. Later releases need their
+own reviewed versions and artifacts.
