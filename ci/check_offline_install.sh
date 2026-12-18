@@ -51,6 +51,26 @@ echo 'exit 1' > .venv/bin/chatty
 UV_OFFLINE=1 UV_CACHE_DIR="$target/empty-cache" scripts/install-offline.sh
 .venv/bin/chatty --help
 
+# A legacy package and chatty-cli would both own the command and module.
+# Reproduce an old installation without needing an old wheel or a network.
+mkdir -p legacy/scripts
+cp scripts/install-offline.sh legacy/scripts/
+uv venv --offline --python .venv/bin/python legacy/.venv
+legacy/.venv/bin/python -I - <<'PY'
+import sysconfig
+from pathlib import Path
+
+metadata = Path(sysconfig.get_path("purelib")) / "chatty-0.10.0.dist-info"
+metadata.mkdir()
+(metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: chatty\nVersion: 0.10.0\n")
+PY
+if legacy/scripts/install-offline.sh "$target/wheelhouse" > legacy.log 2>&1; then
+    echo "Expected the existing chatty distribution to be protected" >&2
+    exit 1
+fi
+grep -F 'contains chatty. Move it aside' legacy.log
+test ! -e legacy/.venv/bin/chatty
+
 # Refuse to reuse a virtual environment for a different Python minor version.
 bundle="wheelhouse/$(cat wheelhouse/current)"
 echo "3.99" > "$bundle/.python-version"

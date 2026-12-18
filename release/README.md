@@ -25,7 +25,14 @@ and its platform requirements file before invoking pip. `--no-index` and explici
 wheel URLs select the intended projects even when the same names exist on PyPI. From 1.0.0 onward,
 all six locks must include MCP. The suite requests `chatty[rag,mcp]` and supplies
 the suite's LitKit wheel explicitly. For Chatty wheels that provide the indexing command, the resolver enables the pinned
-text-fetch wheel’s Docling and OCR extras. The source-development extras use Git.
+text-fetch wheel’s Docling and OCR extras. In a source checkout, uv reads Git pins from `tool.uv.sources`.
+
+For a future GitHub release built from the renamed distributions, keep the
+repository keys in `sources.json` and set `distribution` alongside each
+`revision` and `version`. Use `chatty-cli` for `chatty`, `chatty-text-fetch`
+for `text-fetch` and `chatty-litkit` for `litkit`. Omitting this field reproduces
+the original wheel names. The [package index rehearsal](../packages/README.md)
+builds the metapackage separately.
 
 To rebuild the application wheels on Ubuntu 24.04, start in the Chatty repository
 at the release-tooling revision. Use the CPython patch version in `.python-version`

@@ -189,7 +189,7 @@ Or use `chatty.toml` in the project directory.
 
 ### Known Caveats
 
-1. **Offline install scripts are bash-only** — For air-gapped Windows systems, use WSL or use a wheelhouse built for native Windows and the same Python minor version:
+1. **Offline install scripts are Bash-only** — For air-gapped Windows systems, use WSL or a wheelhouse built for native Windows and the same Python minor version. Run these commands in a fresh virtual environment. Older bundles install the `chatty` distribution, which shares files with `chatty-cli`.
    ```powershell
    $bundle = Join-Path wheelhouse (Get-Content wheelhouse/current)
    python -m pip install --no-index --find-links="$bundle" --require-hashes --force-reinstall -r "$bundle/requirements.lock"

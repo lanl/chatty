@@ -498,7 +498,7 @@ def _collect(
     except ImportError as exc:
         emit_error(
             "dependency_missing",
-            f"Install chatty[index] for literature collection: {exc}",
+            f"Install chatty-cli[index] for literature collection: {exc}",
             as_json=as_json,
         )
     except ValueError as exc:

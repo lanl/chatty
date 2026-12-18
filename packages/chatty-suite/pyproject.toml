@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chatty-suite"
+version = "1.0.0"
+description = "Collect, index and search papers and local documents with Chatty, text-fetch and LitKit."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "chatty-cli[index,mcp]==0.10.0",
+    "chatty-text-fetch[docling,ocr-macos]==0.6.0",
+    "chatty-litkit==0.6.0",
+]
+
+[project.urls]
+Documentation = "https://lanl.github.io/chatty/"
+Repository = "https://github.com/lanl/chatty"
+
+[tool.setuptools]
+py-modules = []

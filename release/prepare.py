@@ -62,9 +62,14 @@ def write_json(path: Path, data: object) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
+def distribution_name(project: str) -> str:
+    """The GitHub repositories and the original suite wheels share names."""
+    return str(SOURCES["projects"][project].get("distribution", project))
+
+
 def wheel_path(directory: Path, project: str) -> Path:
     version = SOURCES["projects"][project]["version"]
-    return directory / f"{project.replace('-', '_')}-{version}-py3-none-any.whl"
+    return directory / f"{distribution_name(project).replace('-', '_')}-{version}-py3-none-any.whl"
 
 
 def build(out: Path) -> None:
@@ -138,7 +143,7 @@ def wheel_extras(wheel: Path) -> set[str]:
 
 
 def suite_roots(out: Path) -> list[str]:
-    # Resolve all three local wheels directly. The source indexing extra contains
+    # Resolve all three local wheels directly. The original indexing extra contains
     # Git requirements that must never replace the suite's verified wheels.
     offered = wheel_extras(wheel_path(out, "chatty"))
     extras = {"chatty": "[rag,mcp]" if "mcp" in offered else "[rag]"}
@@ -147,7 +152,7 @@ def suite_roots(out: Path) -> list[str]:
             raise ValueError("Select a text-fetch revision with Docling and OCR support.")
         extras["text-fetch"] = "[docling,ocr-macos]"
     return [
-        f"{project}{extras.get(project, '')} @ {wheel_path(out, project).as_uri()}"
+        f"{distribution_name(project)}{extras.get(project, '')} @ {wheel_path(out, project).as_uri()}"
         for project in SOURCES["projects"]
     ]
 
@@ -164,7 +169,7 @@ def lock_name() -> str:
 
 def resolve(out: Path) -> None:
     target = lock_name()
-    projects = SOURCES["projects"]
+    repositories = {distribution_name(repo): repo for repo in SOURCES["projects"]}
     roots = suite_roots(out)
     if target in TORCH_CPU:
         url, sha = TORCH_CPU[target]
@@ -198,12 +203,13 @@ def resolve(out: Path) -> None:
         name = re.sub(r"[-_.]+", "-", metadata["name"]).lower()
         url = download["url"]
         sha = download["archive_info"]["hashes"]["sha256"]
-        if name in projects:
-            wheel = wheel_path(out, name)
+        if name in repositories:
+            repo = repositories[name]
+            wheel = wheel_path(out, repo)
             if (
                 url != wheel.as_uri()
                 or sha != digest(wheel)
-                or metadata["version"] != projects[name]["version"]
+                or metadata["version"] != SOURCES["projects"][repo]["version"]
             ):
                 raise ValueError(f"Unexpected release wheel for {name}")
             url = f"{BASE}/{wheel.name}"
@@ -221,15 +227,17 @@ def resolve(out: Path) -> None:
 def write_lock(out: Path, name: str, projects: dict[str, dict[str, str]]) -> dict[str, object]:
     packages = json.loads((out / f"{name}.json").read_text())
     for project, source in projects.items():
-        if any(source[key] != packages[project][key] for key in ("url", "sha256", "version")):
+        resolved = packages[source.get("distribution", project)]
+        if any(source[key] != resolved[key] for key in ("url", "sha256", "version")):
             raise ValueError(f"{name} resolved a different {project} wheel")
     lock = out / f"{name}.txt"
     if SOURCES["tag"].startswith(PREFIX) and "mcp" not in packages:
         raise ValueError(f"{name} is missing MCP")
+    chatty = distribution_name("chatty")
     chatty_extras = "[rag,mcp]" if "mcp" in packages else "[rag]"
     lock.write_text(
         "".join(
-            f"{package}{chatty_extras if package == 'chatty' else ''} @ {row['url']} --hash=sha256:{row['sha256']}\n"
+            f"{package}{chatty_extras if package == chatty else ''} @ {row['url']} --hash=sha256:{row['sha256']}\n"
             for package, row in sorted(packages.items())
         ),
         encoding="utf-8",

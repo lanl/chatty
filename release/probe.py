@@ -6,7 +6,7 @@ import os
 import platform
 import subprocess
 import sys
-from importlib.metadata import distribution, version
+from importlib.metadata import entry_points, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,7 +14,8 @@ import torch
 
 # Check a fresh Torch import before LitKit can preload any other wheel's DLLs.
 cpp_runtime = None
-if sys.platform == "win32":
+# Only the managed Windows installer supplies its own Visual C++ runtime.
+if sys.platform == "win32" and "--venv" not in sys.argv:
     import ctypes
     from _winapi import GetModuleFileName
 
@@ -26,7 +27,9 @@ if sys.platform == "win32":
     assert Path(cpp_runtime).samefile(Path(sys.prefix) / "Library/bin/msvcp140.dll"), cpp_runtime
 
 # Invoke the same callable as the generated chatty console script.
-(entry,) = distribution("chatty").entry_points.select(group="console_scripts", name="chatty")
+(entry,) = entry_points(group="console_scripts", name="chatty")
+assert entry.dist and entry.dist.name in {"chatty", "chatty-cli"}
+chatty_version = entry.dist.version
 entry.load()(args=["--version"], standalone_mode=False)
 
 import litkit.cli  # noqa: E402
@@ -74,7 +77,7 @@ async def check_mcp() -> None:
         )
         async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
             info = await client.initialize()
-            assert info.serverInfo.version == version("chatty")
+            assert info.serverInfo.version == chatty_version
             tools = (await client.list_tools()).tools
             assert all(t.outputSchema for t in tools)
             assert {t.name for t in tools} == {
