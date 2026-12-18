@@ -1,0 +1,145 @@
+name: Publish to PyPI
+run-name: PyPI ${{ inputs.target }} from ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Publication target
+        type: choice
+        required: true
+        default: rehearse
+        options:
+          - rehearse
+          - components
+          - suite
+
+permissions: {}
+
+concurrency:
+  group: chatty-pypi
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_ID: '17247990152'
+
+jobs:
+  prepare:
+    if: github.repository == 'lanl/chatty' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      libraries: ${{ steps.plan.outputs.libraries }}
+      last: ${{ steps.plan.outputs.last }}
+      artifact: ${{ steps.files.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the reviewed Python distributions archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/lanl/chatty/actions/artifacts/$CANDIDATE_ID/zip" > candidates.zip
+      - name: Verify the archive and check existing PyPI files
+        id: plan
+        env:
+          TARGET: ${{ inputs.target }}
+        run: python3 -I packages/publish.py stage "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: files
+        if: inputs.target == 'rehearse' || steps.plan.outputs.libraries != '[]' || steps.plan.outputs.last != ''
+        with:
+          name: reviewed-distributions-${{ github.run_attempt }}
+          path: staged/
+          if-no-files-found: error
+          retention-days: 7
+
+  rehearsal:
+    needs: prepare
+    if: inputs.target == 'rehearse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          merge-multiple: true
+          path: staged
+      - name: Check the four upload directories without requesting an identity token
+        run: |
+          for project in chatty-text-fetch chatty-litkit chatty-cli chatty-suite; do
+            sha256sum "staged/$project/"*.whl "staged/$project/"*.tar.gz
+          done
+
+  # These are the only jobs with OIDC. They never check out or run project code.
+  libraries:
+    needs: prepare
+    if: inputs.target == 'components' && needs.prepare.outputs.libraries != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.prepare.outputs.libraries) }}
+    name: Publish ${{ matrix.project }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi-${{ matrix.project }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          merge-multiple: true
+          path: staged
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: staged/${{ matrix.project }}/
+
+  application-or-suite:
+    needs: [prepare, libraries]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.libraries.result == 'success' || needs.prepare.outputs.libraries == '[]') &&
+      ((inputs.target == 'components' && needs.prepare.outputs.last == 'chatty-cli') ||
+       (inputs.target == 'suite' && needs.prepare.outputs.last == 'chatty-suite'))
+    name: Publish ${{ needs.prepare.outputs.last }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi-${{ needs.prepare.outputs.last }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          merge-multiple: true
+          path: staged
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: staged/${{ needs.prepare.outputs.last }}/
+
+  verify:
+    needs: [prepare, libraries, application-or-suite]
+    if: >-
+      !cancelled() && !failure() && needs.prepare.result == 'success' &&
+      (inputs.target == 'components' || inputs.target == 'suite')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the original archive for comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/lanl/chatty/actions/artifacts/$CANDIDATE_ID/zip" > candidates.zip
+      - name: Check public wheel and source archive hashes
+        env:
+          TARGET: ${{ inputs.target }}
+        run: python3 -I packages/publish.py verify "$TARGET"
