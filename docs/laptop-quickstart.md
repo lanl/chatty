@@ -77,18 +77,22 @@ Chatty stores SPECTER2 and all-MPNet-base-v2 in a shared Hugging Face cache unde
 
 ## Use a named corpus in Claude Desktop
 
-Chatty Suite 1.0.0 includes the MCP server. Run `chatty mcp` in a fresh
-terminal. If the server waits for input, stop it with Ctrl+C. Use the
-same installation to create and search your named corpus.
+Chatty Suite 1.0.0 includes the MCP server. Run `chatty mcp` in the
+environment where you installed the suite. If the server waits for input,
+stop it with Ctrl+C. Use the same installation to create and search your
+named corpus.
 
-- On macOS or Linux, use the path from `command -v chatty`. Keep the link
-  in `~/.local/bin` so your client follows upgrades.
-- On Windows, run `(Get-Command chatty.exe).Source` in a new PowerShell
+- For a [PyPI installation](https://lanl.github.io/chatty/install/#install-from-pypi), activate the
+  virtual environment first. Use the absolute path from `command -v chatty`
+  on macOS or Linux, or `(Get-Command chatty.exe).Source` in PowerShell.
+- With the managed installer on macOS or Linux, use the path from
+  `command -v chatty`. Keep the link in `~/.local/bin` so your client
+  follows upgrades.
+- With the Windows installer, run `(Get-Command chatty.exe).Source` in a new PowerShell
   window. Upgrades and repairs can change this path. Update the command
   in your client and restart it before removing old runtimes with `-Clean`.
 
-Chatty Suite 2026.12.6 and earlier omit the MCP dependency. The PyPI
-project named `chatty` is unrelated. For a source installation, install
+Chatty Suite 2026.12.6 and earlier omit the MCP dependency. For a source installation, install
 [uv](https://docs.astral.sh/uv/) and run these commands in a fresh directory.
 
 ```sh

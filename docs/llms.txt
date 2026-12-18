@@ -5,6 +5,7 @@
 ## Start here
 
 - [Install the suite](https://github.com/lanl/chatty#installation)
+- [Install from PyPI](https://github.com/lanl/chatty#install-from-pypi) — `chatty-suite` installs all three commands. The individual distributions are `chatty-cli`, `chatty-text-fetch` and `chatty-litkit`.
 - [Try an offline search](https://raw.githubusercontent.com/lanl/chatty/main/docs/laptop-quickstart.md)
 - [Corpus guide and suite exit statuses](https://raw.githubusercontent.com/lanl/chatty/main/docs/agent-skill/SKILL.md)
 - [Recipes](https://raw.githubusercontent.com/lanl/chatty/main/docs/recipes/SKILL.md)

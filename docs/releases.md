@@ -3,7 +3,9 @@
 A [Chatty Suite release](https://github.com/lanl/chatty/releases) identifies
 one tested set of tools. [Chatty Suite 1.0.0](https://github.com/lanl/chatty/releases/tag/chatty-suite-1.0.0)
 combines Chatty 0.10.0, text-fetch 0.6.0 and LitKit 0.6.0.
-Each application also has its own version.
+The [PyPI metapackage](https://pypi.org/project/chatty-suite/1.0.0/)
+pins the same application versions. The managed installer also pins Python
+and the third-party wheels. See [installation options](install.md).
 
 [Chatty Suite 2026.12.6](https://github.com/lanl/chatty/releases/tag/laptop-2026.12.6)
 shipped on December 12, 2026 with Chatty 0.9.0, text-fetch 0.6.0 and LitKit
@@ -25,7 +27,8 @@ describes how to reproduce a build.
 
 ## Upgrading from 2026.12.6
 
-Run the new [installer](install.md) and reopen your terminal. Your settings,
+Run the new [managed installer](https://lanl.github.io/chatty/install/#managed-installer)
+and reopen your terminal. Your settings,
 sessions and collections carry over. Check a saved agent guide with
 `chatty skill --check PATH` before replacing it. The suite now includes MCP.
 On Windows, update any saved executable path after an upgrade or repair.

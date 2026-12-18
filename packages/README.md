@@ -1,7 +1,7 @@
 # Rehearse the Python distributions
 
-The [GitHub installer](https://github.com/lanl/chatty#installation) remains
-the supported installation route while publisher setup is pending.
+For installation from PyPI or the managed installer, see the
+[installation guide](https://lanl.github.io/chatty/install/).
 The [Python distributions workflow](../.github/workflows/packages.yml) runs
 without publishing rights. It builds four source archives and wheels, checks
 their metadata and runs clean installs on Linux x86_64 and ARM64, macOS ARM64
@@ -31,6 +31,12 @@ other versions or download CUDA dependencies on Linux. The package index
 does not supply system tools such as Tesseract or embedding model weights.
 
 ## First PyPI publication
+
+The [components](https://github.com/lanl/chatty/actions/runs/50353397783)
+and [suite](https://github.com/lanl/chatty/actions/runs/50355951011)
+were published on December 18, 2026. The steps below document that first
+release. The publishers are registered. Future versions need new reviewed
+artifacts and version pins before running the workflow.
 
 Use [Publish to PyPI](https://github.com/lanl/chatty/actions/workflows/publish-pypi.yml)
 on `main`. The default **rehearse** option checks the reviewed files without
