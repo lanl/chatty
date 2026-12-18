@@ -1,7 +1,8 @@
 # ADR 0010. Chatty Suite naming and distribution
 
 Partially implemented for lanl/chatty, lanl/text-fetch and lanl/litkit.
-Proposed on 2026-12-16. Distribution names approved on 2026-12-17.
+Proposed on 2026-12-16. Distribution names first approved on 2026-12-17
+and revised on 2026-12-18.
 
 ## Context
 
@@ -40,15 +41,22 @@ on its package index.
 The PyPI projects [chatty](https://pypi.org/project/chatty/) and
 [litkit](https://pypi.org/project/litkit/) are unrelated. Keep referring
 users to the verified suite installer until the PyPI packages are published.
-The approved names apply to future PyPI distributions. The GitHub release
-of Chatty Suite 1.0.0 retains its existing wheel names.
 
-| PyPI distribution | Command | Purpose |
-| --- | --- | --- |
-| `lanl-chatty` | `chatty` | Chatty application |
-| `lanl-text-fetch` | `text-fetch` | Acquisition and conversion |
-| `lanl-litkit` | `litkit` | Indexing and retrieval |
-| `chatty-suite` | All three | Metapackage pinning the tested component versions |
+Use the `chatty-` prefix so users can find the whole family on PyPI.
+The application remains **Chatty**. The `-cli` suffix in `chatty-cli`
+reflects how users launch its interfaces through the `chatty` command.
+For example, `chatty chat` opens the TUI and `chatty mcp` starts the MCP
+server when the MCP extra is installed.
+
+| Approved PyPI distribution | Command | Python import | Purpose |
+| --- | --- | --- | --- |
+| `chatty-cli` | `chatty` | `chatty` | Chatty application |
+| `chatty-text-fetch` | `text-fetch` | `text_fetch` | Acquisition and conversion |
+| `chatty-litkit` | `litkit` | `litkit` | Indexing and retrieval |
+| `chatty-suite` | All three | No additional module | Metapackage pinning the tested component versions |
+
+These names apply to future PyPI distributions. The GitHub release of
+Chatty Suite 1.0.0 retains its existing wheel names.
 
 Confirm the PyPI publisher accounts and project availability before publication.
 Coordinate changes to wheel names, metadata lookups, extras,
