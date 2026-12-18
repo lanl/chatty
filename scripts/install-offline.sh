@@ -13,6 +13,14 @@ if [[ ! -s "$wheelhouse/current" ]]; then
 fi
 bundle="$wheelhouse/$(cat "$wheelhouse/current")"
 required_python="$(cat "$bundle/.python-version")"
+# Older transfers pinned chatty. Both distributions own the same command
+# and module, and pip can leave both sets of metadata in a reused environment.
+package=chatty-cli
+other=chatty
+if grep -q '^chatty==' "$bundle/requirements.lock"; then
+    package=chatty
+    other=chatty-cli
+fi
 
 if [[ -d "$venv" ]]; then
     installed_python="$("$venv/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
@@ -20,10 +28,21 @@ if [[ -d "$venv" ]]; then
         echo "$venv uses Python $installed_python. Move it aside to install the Python $required_python bundle." >&2
         exit 1
     fi
+    "$venv/bin/python" -I - "$other" <<'PY'
+import sys
+from importlib.metadata import PackageNotFoundError, distribution
+
+try:
+    distribution(sys.argv[1])
+except PackageNotFoundError:
+    pass
+else:
+    sys.exit(f"{sys.prefix} contains {sys.argv[1]}. Move it aside and run the installer again.")
+PY
 else
     uv venv --offline --python "$required_python" "$venv"
 fi
-uv pip install --offline --python "$venv/bin/python" --no-index --reinstall-package chatty --reinstall-package chatty-cli \
+uv pip install --offline --python "$venv/bin/python" --no-index --reinstall-package "$package" \
     --find-links "$bundle" --require-hashes -r "$bundle/requirements.lock"
 
 # Chatty reads tiktoken's vocabularies from here unless TIKTOKEN_CACHE_DIR is set.
