@@ -84,7 +84,7 @@ def _watch_corpus(workspace: Path) -> Iterator[Callable[[], None]]:
 
 def _discover(state: sqlite3.Connection, workspace: Path, terms: list[str]) -> None:
     state.execute(
-        "CREATE TEMP TABLE matches(handle TEXT PRIMARY KEY, paper TEXT, passage TEXT, chunk_id INTEGER)"
+        "CREATE TEMP TABLE matches(handle TEXT PRIMARY KEY, paper TEXT, passage TEXT, chunk_id INTEGER, retracted INTEGER)"
     )
     db_path = _require_db(workspace)
     with closing(open_readonly_db(db_path)) as source:
@@ -100,8 +100,8 @@ def _discover(state: sqlite3.Connection, workspace: Path, terms: list[str]) -> N
                         )
                     paper = hit["handle"].rsplit("#", 1)[0]
                     inserted = state.execute(
-                        "INSERT OR IGNORE INTO matches VALUES(?,?,?,?)",
-                        (handle, paper, hit["text"], hit["chunk_id"]),
+                        "INSERT OR IGNORE INTO matches VALUES(?,?,?,?,?)",
+                        (handle, paper, hit["text"], hit["chunk_id"], hit.get("retracted", False)),
                     )
                     if inserted.rowcount:
                         cited_passages(source, handle)
@@ -169,6 +169,8 @@ def _checked(
                 handle=handle, quote=row.quote, value=fields.get("value"), unit=fields.get("unit")
             )
             check = verify_claims(workspace, [claim])["claims"][0]
+            # Saved decisions outlive a reindex. The ledger reads the current status.
+            check.pop("retracted", None)
             if not check["supported"]:
                 reason = "The citation or measurement failed verification."
             elif any(v not in row.quote for k, v in fields.items() if k not in {"value", "unit"}):
@@ -272,8 +274,8 @@ def _export(
     path = out / "ledger.jsonl"
     temp = out / ".ledger.jsonl.tmp"
     with temp.open("w", encoding="utf-8") as stream:
-        for handle, paper, passage, started, saved in state.execute(
-            "SELECT m.handle, paper, passage, s.handle, rows FROM matches m LEFT JOIN screens s USING(handle) ORDER BY chunk_id"
+        for handle, paper, passage, retracted, started, saved in state.execute(
+            "SELECT m.handle, paper, passage, retracted, s.handle, rows FROM matches m LEFT JOIN screens s USING(handle) ORDER BY chunk_id"
         ):
             if saved is None:
                 status = "needs_decision" if started else "pending"
@@ -290,7 +292,13 @@ def _export(
                     rejected += 1
                 stream.write(
                     json.dumps(
-                        {"evidence_handle": handle, "paper": paper, **row}, ensure_ascii=False
+                        {
+                            "evidence_handle": handle,
+                            "paper": paper,
+                            **({"retracted": True} if retracted else {}),
+                            **row,
+                        },
+                        ensure_ascii=False,
                     )
                     + "\n"
                 )

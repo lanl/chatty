@@ -77,7 +77,8 @@
             "properties": {
               "rank": {"type": "integer"}, "handle": {"type": "string"},
               "evidence_handle": {"type": "string"}, "text": {"type": "string"},
-              "text_truncated": {"type": "boolean"}, "page": {"type": ["integer", "null"]}
+              "text_truncated": {"type": "boolean"}, "page": {"type": ["integer", "null"]},
+              "retracted": {"const": true, "description": "Present when the index marks the source paper as retracted."}
             }
           }
         }
@@ -117,7 +118,15 @@
       "required": ["ok", "code", "claims"],
       "properties": {
         "ok": {"type": "boolean"}, "code": {"enum": ["ok", "claim_not_supported"]},
-        "claims": {"type": "array", "items": {"type": "object", "required": ["handle", "supported"]}}
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["handle", "supported"],
+            "properties": {
+              "retracted": {"const": true, "description": "Present when the index marks the source paper as retracted."}
+            }
+          }
+        }
       }
     },
     "ask": {

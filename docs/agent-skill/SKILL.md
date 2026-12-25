@@ -73,6 +73,8 @@ Hybrid and semantic commands reuse the corpus’s model worker across calls. It 
 
 Check a quoted claim with `chatty verify HANDLE --quote TEXT --corpus NAME --json`. For several claims, pass `--claims FILE` with one JSON object per line containing `handle`, `quote`, and optionally `value` and `unit`. Inspect the complete report on stdout even on exit 7. Confirm interpretation and attribution against the source.
 
+A result with `"retracted": true` comes from a paper the index marks as retracted. `verify` can still report its quotation as `supported`. Tell the user about the retraction and do not present the finding as current evidence. A missing flag does not establish that a paper stands.
+
 ### Trace a citation and check a quotation
 
 In this example, the `optics` corpus contains a review and a lens study. Copy each handle from the JSON into the indicated shell variable.
