@@ -56,7 +56,9 @@ def _corpus(retracted: int | None) -> Path:
 def _run(*args: str) -> dict[str, Any]:
     result = runner.invoke(app, [*args, "--corpus", "trials", "--json"])
     assert result.exit_code == 0, result.output
-    return json.loads(result.stdout)
+    report = json.loads(result.stdout)
+    assert isinstance(report, dict)
+    return report
 
 
 @pytest.mark.parametrize("stored", [1, 0, None])
@@ -210,18 +212,19 @@ def test_a_retracted_arrival_keeps_the_running_reference_collection(
 
     job: dict[str, Any] = {}
     submitted: list[str] = []
+
+    def submit(_site: Any, _workspace: Path, operation: str, **_: Any) -> dict[str, str]:
+        submitted.append(operation)
+        return {"job_id": "1"}
+
     site = SimpleNamespace(executor="slurm", offline=False, hf_cache=None)
     monkeypatch.setattr(collection, "plan", lambda *_: plan)
     monkeypatch.setattr(collection, "_acquire", acquire)
     monkeypatch.setattr(collection, "read_job", lambda _: job)
     monkeypatch.setattr(hpc, "profile", lambda: site)
-    monkeypatch.setattr(
-        hpc,
-        "collection_submission",
-        lambda _site, _workspace, operation, **_: submitted.append(operation) or {"job_id": "1"},
-    )
+    monkeypatch.setattr(hpc, "collection_submission", submit)
     request = collection.Request(
-        topic=None,
+        topic="",
         seeds=(),
         sources=("europepmc",),
         expand=(),
