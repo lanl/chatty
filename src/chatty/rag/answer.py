@@ -26,7 +26,12 @@ from chatty.core.tokenizer import encoding
 from chatty.rag.coverage import expand_named_file, passage_id
 from chatty.rag.models import is_offline_mode
 from chatty.rag.retrieval import retrieve_passages
-from chatty.rag.verification import Claim, table_statement_measurement, verify_claims
+from chatty.rag.verification import (
+    Claim,
+    retraction_warnings,
+    table_statement_measurement,
+    verify_claims,
+)
 
 if TYPE_CHECKING:
     from tiktoken import Encoding
@@ -281,6 +286,7 @@ def _checked_answer(
             claim.model_dump(exclude_none=True, exclude_defaults=True) for claim in claims
         ],
         "verification": verification,
+        **retraction_warnings(verification["claims"]),
     }
 
 

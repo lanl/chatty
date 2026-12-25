@@ -38,7 +38,12 @@ from chatty.rag.retrieval import (
     search_papers,
     search_within_paper,
 )
-from chatty.rag.verification import PACKED_TABLE_BOUNDARY, Claim, verify_claims
+from chatty.rag.verification import (
+    PACKED_TABLE_BOUNDARY,
+    Claim,
+    retraction_warnings,
+    verify_claims,
+)
 
 _ReplyT = TypeVar("_ReplyT", bound=BaseModel)
 _PUBMED_URL = r"https?://pubmed\.ncbi\.nlm\.nih\.gov/"
@@ -640,6 +645,7 @@ def _result(
             "code": "insufficient_evidence" if missing else "ok",
             "claims": verified,
         },
+        **retraction_warnings(verified),
     }
 
 

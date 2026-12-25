@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from chatty.cli_json import EXIT_USAGE, StructuredCLIError
 from chatty.corpora import open_readonly_db
 from chatty.corpora.citations import quote_citations
-from chatty.rag.retrieval import RetrievalError, _require_db, cited_passages
+from chatty.rag.retrieval import RetrievalError, _require_db, cited_passages, is_retracted
 
 
 class Claim(BaseModel):
@@ -493,6 +493,8 @@ def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> d
             raise
         report.update(handle_status=exc.code, error=exc.to_dict()["error"])
         return report
+    if is_retracted(conn, passages[0]["paper_id"]):
+        report["retracted"] = True
     numbers: set[str] = set()
     best: tuple[bool, bool, bool] | None = None
     selected = None
@@ -545,6 +547,13 @@ def _check(conn: sqlite3.Connection, claim: Claim, visible_end: int | None) -> d
         supported = supported and (in_quote or report.get("measurement_unit_in_column", False))
     report["supported"] = supported
     return report
+
+
+def retraction_warnings(claims: list[dict[str, Any]]) -> dict[str, list[str]]:
+    numbers = [str(n) for n, claim in enumerate(claims, 1) if claim.get("retracted")]
+    if not numbers:
+        return {}
+    return {"warnings": [f"Citations from papers marked as retracted: {', '.join(numbers)}."]}
 
 
 def verify_claims(

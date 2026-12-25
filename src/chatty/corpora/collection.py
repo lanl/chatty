@@ -733,7 +733,7 @@ def collect(
                 {
                     k: v
                     for k, v in ref.items()
-                    if k not in {"paper_handle", "resolution", "in_corpus"}
+                    if k not in {"paper_handle", "resolution", "in_corpus", "retracted"}
                 }
                 for ref in listing["references"]
             ]

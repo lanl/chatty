@@ -930,6 +930,10 @@ def corpus_delete(
 # ---------------------------------------------------------------------------
 
 
+def _retracted_label(source: dict[str, Any]) -> str:
+    return "[RETRACTED] " if source.get("retracted") else ""
+
+
 def _print_retrieval_warnings(result: dict[str, Any]) -> None:
     for warning in result.get("warnings", []):
         typer.echo(f"Warning: {warning}", err=True)
@@ -1004,7 +1008,7 @@ def search_papers_cmd(
     for paper in papers:
         year_part = f" ({paper['year']})" if paper.get("year") else ""
         typer.echo(
-            f"[{paper['handle']}] {paper['title'] or 'Untitled'}{year_part} "
+            f"[{paper['handle']}] {_retracted_label(paper)}{paper['title'] or 'Untitled'}{year_part} "
             f"({paper['chunk_count']} chunks)"
         )
         if paper.get("abstract"):
@@ -1100,6 +1104,7 @@ def ask(
             emit_json(result)
     else:
         typer.echo(result["answer"])
+        _print_retrieval_warnings(result)
         for n, (citation, check) in enumerate(
             zip(result["citations"], result["verification"]["claims"], strict=True), 1
         ):
@@ -1314,7 +1319,10 @@ def retrieve(
                 ],
             )
         )
-        typer.echo(f"{source or 'Untitled source'} [chunk {hit['chunk_id']}]\n{hit['text']}\n")
+        typer.echo(
+            f"{_retracted_label(hit)}{source or 'Untitled source'} "
+            f"[chunk {hit['chunk_id']}]\n{hit['text']}\n"
+        )
 
 
 CitationCorpus = Annotated[
@@ -1414,7 +1422,10 @@ def refs(
     if as_json:
         emit_json(data)
         return
-    typer.echo(f"{data['paper']['title']} — bibliography {data['bibliography']}")
+    typer.echo(
+        f"{_retracted_label(data['paper'])}{data['paper']['title']} "
+        f"— bibliography {data['bibliography']}"
+    )
     for ref in data["references"]:
         label = (
             ref.get("title")
@@ -1423,7 +1434,9 @@ def refs(
             or ref.get("pmcid")
             or ref.get("external_id")
         )
-        typer.echo(f"  {label}  [{ref['paper_handle'] or ref['resolution']}]")
+        typer.echo(
+            f"  {_retracted_label(ref)}{label}  [{ref['paper_handle'] or ref['resolution']}]"
+        )
 
 
 @app.command(name="cited-by")
@@ -1455,8 +1468,12 @@ def incoming(
         emit_json(data)
         return
     typer.echo(f"{data['total']} citing papers (citation index {data['citation_index']})")
+    if data["paper"].get("retracted"):
+        typer.echo("  cited paper is marked as retracted")
     for hit in data["cited_by"]:
-        typer.echo(f"  {hit['paper']['handle']}  {hit['paper']['title']}")
+        typer.echo(
+            f"  {hit['paper']['handle']}  {_retracted_label(hit['paper'])}{hit['paper']['title']}"
+        )
         for handle in hit["passages"]:
             typer.echo(f"    {handle}")
 
@@ -1581,6 +1598,8 @@ def verify(
             typer.echo(
                 f"{verdict}  {row['handle']}  ({row['handle_status']}, quote {row['quote_match']})"
             )
+            if row.get("retracted"):
+                typer.echo("  source paper is marked as retracted")
             context = row.get("citation_context", {})
             if context.get("passage_references"):
                 for scope in ("sentence", "passage"):
@@ -1596,7 +1615,8 @@ def verify(
                         typer.echo(
                             f"  {label} references: "
                             + ", ".join(
-                                str(ref.get("title") or ref.get("citation") or ref["id"])
+                                _retracted_label(ref)
+                                + str(ref.get("title") or ref.get("citation") or ref["id"])
                                 for ref in refs
                             )
                         )
@@ -1661,7 +1681,9 @@ def context(
 
     _print_retrieval_warnings(result)
     paper_info = result["paper"]
-    typer.echo(f"{paper_info['title'] or 'Untitled'} [{paper_info['handle']}]")
+    typer.echo(
+        f"{_retracted_label(paper_info)}{paper_info['title'] or 'Untitled'} [{paper_info['handle']}]"
+    )
     for ch in result["chunks"]:
         marker = " *" if ch["is_center"] else ""
         sec = f" ({ch['section']})" if ch.get("section") else ""
@@ -1716,7 +1738,7 @@ def paper(
 
     _print_retrieval_warnings(result)
     info = result["paper"]
-    typer.echo(f"{info['title'] or 'Untitled'} [{info['handle']}]")
+    typer.echo(f"{_retracted_label(info)}{info['title'] or 'Untitled'} [{info['handle']}]")
     meta_parts = [
         f"Year: {info['year']}" if info.get("year") else "",
         f"DOI: {info['doi']}" if info.get("doi") else "",

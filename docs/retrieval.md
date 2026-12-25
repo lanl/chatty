@@ -170,6 +170,8 @@ For table measurements, add `--table-row North --table-column Wet` to check the 
 
 For matched quotes, `citation_context` lists the indexed bibliography entries for the passage. It reports indexed references in a single-sentence passage. For a multi-sentence passage, it marks the attribution as inferred when a visible bracketed bibliography label occurs only within the matched sentence. Other markers remain at passage scope, since the index records cited IDs per chunk. A citation marker invites a check of the original source. The report checks literal evidence and leaves its interpretation to the reader.
 
+When the index marks a paper as retracted, its records in `retrieve`, `search papers`, `context`, `paper`, `refs`, `cited-by`, `verify` and the `census` ledger carry `"retracted": true`. References in `citation_context` carry it when they resolve to such a paper in the corpus, and `ask` adds a warning naming the affected citations. The flag does not change `supported`, which only says that the quotation is in the source. LitKit records the status when it indexes the paper, so a later retraction appears only after the updated record is collected and indexed. A missing flag does not establish that a paper stands. `corpus graph` and interactive chat do not report the status.
+
 
 `search papers` also takes `--year-from` and `--year-to`. Use them when the index contains publication years. Check `metadata_columns.papers` in the corpus status report. Older indexes without a `year` column return an empty result and a warning for year filters.
 

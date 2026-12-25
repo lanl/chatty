@@ -43,7 +43,9 @@ def _paper(db: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
             "year",
             "source_path",
             "doc_id",
+            "retracted",
         )
+        if k in info
     }
 
 
@@ -135,6 +137,7 @@ def _targets(db: sqlite3.Connection, refs: list[dict[str, Any]]) -> list[dict[st
                 "paper_handle": handle,
                 "resolution": state,
                 "in_corpus": True if handle else False if state == "missing" else None,
+                **({"retracted": True} if owner and owner.get("retracted") else {}),
             }
         )
     return out
@@ -455,6 +458,11 @@ def quote_citations(
     bibliography = _bibliography(db, passage["paper_id"]) or []
     entries = {ref["id"]: ref for ref in bibliography if ref.get("id")}
     refs = [entries.get(rid, {"id": rid}) for rid in dict.fromkeys(ids)]
+    if "retracted" in _table_columns(db, "papers"):
+        refs = [
+            {**ref, "retracted": True} if target.get("retracted") else ref
+            for ref, target in zip(refs, _targets(db, refs), strict=True)
+        ]
     context["passage_references"] = refs
     text = passage["text"]
     # Split at visible sentence endings and line boundaries. Work only with text

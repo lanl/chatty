@@ -276,6 +276,7 @@ def _paper_select_sql(paper_cols: set[str], alias: str = "p") -> str:
             opt("year"),
             opt("authors"),
             opt("journal"),
+            opt("retracted"),
         ]
     )
 
@@ -520,7 +521,7 @@ def _row_to_paper_dict(row: sqlite3.Row, *, chunk_count: int = 0) -> dict[str, A
     doi = _clean_str(row["doi"])
     source_path = _clean_str(row["source_path"])
     doc_id = _clean_str(row["doc_id"])
-    return {
+    info: dict[str, Any] = {
         "paper_id": paper_id,
         "handle": paper_handle(
             paper_id,
@@ -542,6 +543,9 @@ def _row_to_paper_dict(row: sqlite3.Row, *, chunk_count: int = 0) -> dict[str, A
         "source_path": source_path,
         "chunk_count": chunk_count,
     }
+    if row["retracted"]:
+        info["retracted"] = True
+    return info
 
 
 def _apply_paper_char_budget(
@@ -871,11 +875,12 @@ class PassageHit:
     doc_id: str | None
     score: float
     match_type: str
+    retracted: bool = False
 
     def to_dict(
         self, *, rank: int, text: str | None = None, text_truncated: bool = False
     ) -> dict[str, Any]:
-        return {
+        result: dict[str, Any] = {
             "rank": rank,
             "handle": chunk_handle(
                 self.paper_id,
@@ -904,6 +909,9 @@ class PassageHit:
             "text": self.text if text is None else text,
             "text_truncated": text_truncated,
         }
+        if self.retracted:
+            result["retracted"] = True
+        return result
 
 
 def _enrich_semantic_chunks(
@@ -955,6 +963,7 @@ def _enrich_semantic_chunks(
                 doc_id=_clean_str(chunk.doc_id) or (_clean_str(row["doc_id"]) if row else None),
                 score=chunk.score if chunk.score is not None else (1.0 / (60.0 + rank)),
                 match_type="semantic",
+                retracted=bool(row["retracted"]) if row else False,
             )
         )
     return hits
@@ -977,6 +986,7 @@ def _exact_hit(row: sqlite3.Row, score: float) -> PassageHit:
         doc_id=_clean_str(row["doc_id"]),
         score=score,
         match_type="exact",
+        retracted=bool(row["retracted"]),
     )
 
 
@@ -1484,6 +1494,7 @@ def _rank_passages(
                     doc_id=base.doc_id,
                     score=rrf_scores[cid],
                     match_type=match_type,
+                    retracted=base.retracted,
                 )
             )
 
@@ -1696,6 +1707,13 @@ def _checked_paper_row(
             details={"handle": identifier},
             remedies=remedies,
         ) from exc
+
+
+def is_retracted(conn: sqlite3.Connection, paper_id: int) -> bool:
+    if "retracted" not in _table_columns(conn, "papers"):
+        return False
+    row = conn.execute("SELECT retracted FROM papers WHERE id=?", (paper_id,)).fetchone()
+    return bool(row and row[0])
 
 
 def cited_passages(conn: sqlite3.Connection, handle: str) -> list[sqlite3.Row]:
